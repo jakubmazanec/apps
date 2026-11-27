@@ -212,9 +212,9 @@ the owner "for now", expected to change with testing.
   icon, counted in the room that shortens a sound's name like the rest of the transport. The items
   are 6 px apart and the last one ends at x 475.
 - **A message** replaces the transport group, in red for errors (Storage full. Not saved; kick.wav
-  not imported: library full; Library can't be read) and in the accent for notices (2 samples
-  missing; Loading library; No unused sounds), until a later press of a button clears it **(owner's
-  choice)**:
+  not imported: library full; Library can't be read; Undo lost) and in the accent for notices (2
+  samples missing; Loading library; No unused sounds; Undo; Redo; Nothing to undo), until a later
+  press of a button clears it **(owner's choice)**:
   - The presses that clear it are the 22 function buttons, a step and an encoder push. The press
     that caused the message does not count, and the clearing press still acts. Pads, MIDI notes,
     turns and the volume do not clear it.
@@ -344,7 +344,8 @@ grid's left line, and nothing is drawn past the grid's end, as on STEP.
   "Delete Kick?" (text), "On 2 pads, 24 notes" (dim; "On 1 pad" for one), counting every track and
   left out when nothing uses the sound; and "OK deletes, Cancel keeps" (dim), as in `question.png`;
   "Remove 3 unused sounds?" or "Remove 1 unused sound?" (text) and "OK removes, Cancel keeps" (dim).
-  With no unused sound there is no question: the header says "No unused sounds" in the accent.
+  With no unused sound there is no question: the header says "No unused sounds" in the accent. A cut
+  too big to keep for undo opens its line with "Can't undo.", as in "Can't undo. Delete 24 notes?".
 - **The NOTE panel** is a box over the main area of STEP or ROLL, as a question's is: 124 × 77 px at
   x 178, in the middle of the main area (y 96), filled black with a 1 px outline in the line grey.
   It holds the cell's four values as parameter items, 118 px wide and 18 px apart from (181, 99),

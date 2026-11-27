@@ -766,15 +766,35 @@ Rejected: adding the new note next to the old one, and cutting notes where the l
 
 **(owner's choice)**, as on the OP-XY and the electribe.
 
-- **SHIFT + CANCEL** undoes the last action, and pressing it again redoes it.
-- **One action** is:
-  - a whole recording pass, from REC on to REC off;
+- **SHIFT + CANCEL** undoes the last action, and pressing it again redoes it, until the next action
+  begins.
+  - It acts at the press on every screen, since notes change from every screen: the steps, recording
+    and PATTERN's Bars page. On SAMPLES it does not go up a folder.
+  - With a picker or a question open it stays CANCEL there; under MENU or PAGE it is dropped, as
+    every CANCEL is.
+  - With the NOTE panel open or a step held it does nothing, since that action is still going: close
+    the panel or let go of the step first.
+  - Its release does nothing, whichever of SHIFT and CANCEL goes up first.
+- **One action** is every change to the notes from its first until nothing keeps it going. Recording
+  keeps it going, and so do a held step, the open NOTE panel and a held erase. A change made while
+  none of these lasts is an action by itself. A hold is every strip turn and every pad that adds or
+  removes under it, and a step tapped meanwhile. An action begins at its first change, so a pass
+  that recorded nothing, or a hold that changed nothing, leaves the action before it undoable.
+  Separate actions inside a pass would each replace the pass's undo, so a pass is one. The actions
+  are:
+  - a whole recording pass, from REC on to REC off, on any track and whether by pads, steps or the
+    NOTE panel;
   - adding or removing notes;
   - editing notes' values, all clicks while one NOTE strip or panel is shown counting as one;
   - an erase, for as long as it is held;
   - a paste;
   - a clear;
   - a length or signature change.
+- **Undoing while recording** **(owner's choice)** takes back everything the pass recorded so far,
+  and REC stays on. What is played from then on is a new action: a second press at once puts the
+  take back (redo), and once a new note goes in, a press takes back only the notes since the undo. A
+  pad held over the undo goes in at its release as that new action. An undo or redo clears FULL, so
+  the pass records again until a note finds no room.
 - **Notes only.** Sounds, effects, the mix and projects are not covered: a value can be turned back
   by hand, and deleting a sound already asks first. Deleting a sound also empties undo and redo,
   since they could hold its notes (Project model).
@@ -783,6 +803,9 @@ Rejected: adding the new note next to the old one, and cutting notes where the l
   during the pass, its undo is dropped first and the header shows UNDO LOST; if there is still no
   room, the pads keep sounding, nothing more is stored and the header shows FULL for the rest of the
   pass. Step entry and a paste that do not fit are refused with NOT ENOUGH MEMORY.
+- **A length or signature change that cuts notes** asks in the same way. When its undo would be too
+  big to keep, the question opens "Can't undo. Delete 24 notes?" and its OK changes without undo;
+  otherwise it is "Delete 24 notes?" and its OK keeps the undo (Project model).
 - More levels can grow from this later; one level is a history of length one.
 
 Rejected: no undo, since autosave keeps every mistake; several levels in version 1, which cost more
@@ -941,7 +964,7 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | OK                        | Use the item under the cursor; on STEP and ROLL, add a note on an empty cell or open the NOTE panel on a cell with notes                                                                                                     |
 | CANCEL                    | Back out; on STEP and ROLL, remove the cell's notes; a tap acts when you let go                                                                                                                                              |
 | CANCEL held + pad, key    | While playing, erase that sound's or pitch's notes as the music passes; while stopped, clear them, after a question; the pad or key only points                                                                              |
-| SHIFT + CANCEL            | Undo; again to redo                                                                                                                                                                                                          |
+| SHIFT + CANCEL            | Undo; again to redo; on every screen, but nothing with the NOTE panel open or a step held                                                                                                                                    |
 | − and +                   | Change the value under the cursor; nothing on STEP and ROLL cells                                                                                                                                                            |
 | Encoders 1–4              | The items they hold on the page, shown in the strip; while a step is held, the note's values; while TEMPO is held, TEMPO, GRID, SWING and QUANTIZE; nothing in a picker or a question                                        |
 | Encoder press             | OK on the item it holds; nothing while a step is held                                                                                                                                                                        |
@@ -965,7 +988,9 @@ TEMPO, and screens 11 to 16.
 - the bar the step buttons show and the bar playing;
 - recording armed or running;
 - the metronome, when it is on;
-- the messages UNDO LOST, FULL and NOT ENOUGH MEMORY (Project model).
+- the messages UNDO LOST, FULL and NOT ENOUGH MEMORY (Project model);
+- the notices Undo and Redo after SHIFT + CANCEL, and Nothing to undo when there is nothing to take
+  back (Look).
 
 ## Testing
 

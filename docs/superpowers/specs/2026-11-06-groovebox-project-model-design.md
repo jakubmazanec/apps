@@ -351,18 +351,20 @@ a whole-pattern or track paste is a version that points at the clipboard's block
 copies one bar's blocks; pasting a sound's notes onto another sound copies every note it moves,
 since each note's sound number changes. A clear publishes an empty version.
 
-**A length or signature change publishes only a new pattern record.** Notes past a bar's new end or
-past the pattern's new end are skipped by the sound side, not drawn and not saved, so to the user
-they are deleted; their blocks are reclaimed in the background once undo has moved on, and until
-undo is built they are reclaimed before the next event is handled. Copying every block instead would
-need old and new to fit at once, so a pattern over half the pool could never be changed. This is
-also the substrate Workflow B's later hidden notes need. While stopped, a new length or signature
-applies at once. While playing it takes hold at the next bar line from the input's moment plus the
-edit lead, so the bar being played never changes under the playhead, and a playhead past a new
-shorter length wraps to bar 1 at that bar line **(my call)**. A change made while another still
-waits for its bar line takes that same bar line and replaces it, so at most one waits; one that
-reaches the sound side after its bar line has passed takes hold at once, from where the music is,
-and starts nothing that has started already.
+**A length or signature change removes the notes it no longer fits at once.** Notes past a bar's new
+end or past the pattern's new end are removed from the trees like any deleted notes, copying only
+the blocks on the way to them, so a pattern over half the pool can still be changed. The kept
+version holds the old trees as for any action, so its undo puts back the old length or signature and
+the notes with it. While stopped, a new length or signature applies at once. While playing it takes
+hold at the next bar line from the input's moment plus the edit lead, so the bar being played never
+changes under the playhead, and a playhead past a new shorter length wraps to bar 1 at that bar line
+**(my call)**. A change made while another still waits for its bar line takes that same bar line and
+replaces it, so at most one waits; one that reaches the sound side after its bar line has passed
+takes hold at once, from where the music is, and starts nothing that has started already.
+
+Rejected: leaving the cut notes in the trees, hidden, until undo has moved on. Every reader on the
+screen side (STEP, ROLL, the strip, the step lights, the counts) would have to skip them, and a
+later lengthening would show them again.
 
 Notes already sounding keep their own end, copied at the moment they start: versions decide only
 when notes start.
@@ -406,20 +408,32 @@ the on-screen pads have none.
 
 ## Undo, the clipboard and running out of memory
 
-**Undo is a kept-back version.** Before an action, the current version of each track it touches is
-kept; SHIFT + CANCEL publishes the kept version again, and a second press publishes the one it
-replaced. One level means one kept action. Keeping costs only the blocks the old and new versions do
-not share: a few blocks for a note edit, about one block per bar recorded into for a recording pass,
-the replaced bar's blocks for a bar paste, and everything removed for a clear, which is the one case
-that can be big. Undoing a length or signature change is just the old pattern record; the notes it
-hid are still there, because background reclaiming waits until undo has moved on.
+**Undo is a kept-back version.** Before an action's first change, the project's notes are kept: the
+signature and, of every pattern, its length and the four trees of its tracks, each held by the kept
+version. There is one kept version at a time: the undo, or after an undo the redo. SHIFT + CANCEL
+publishes the kept version and keeps the one it replaced, so a second press puts back what the first
+took away, and the next action's first change lets go of it. One level means one kept action.
+Keeping costs only the blocks the old and new versions do not share: a few blocks for a note edit,
+about one block per bar recorded into for a recording pass, the replaced bar's blocks for a bar
+paste, and everything removed for a clear or for a length or signature change, which are the cases
+that can be big. Undoing a length or signature change puts back the old length or signature and the
+old trees, and with them the notes it removed (see "Big edits"). A kept tree let go of waits for the
+report of the latest version sent, since the sound side may read a tree it has switched away from
+until then, and is free at once when every version is reported.
 
 **An undo budget decides "too big".** Undo may hold at most a budget-profile number of blocks,
 provisionally a quarter of the pool **(my call)**. Before a clear, a paste or a length or signature
 change, the screen side counts what its undo would hold; if that exceeds the budget it asks "CAN'T
 UNDO. CLEAR?" and, on OK, runs without an undo entry. The count depends only on the notes, so it is
-the same in every build. A recording pass cannot ask mid-pass: it stays undoable as long as it fits,
-and if memory runs out during the pass its undo is dropped first and the header shows UNDO LOST.
+the same in every build. For a length or signature change that cuts notes the count is at most the
+blocks its undo would hold and its removal would copy: twice each block on the way to a cut note (a
+block left short joins a neighbour) and each cut note's curve block, over every tree the change
+cuts. When it is over the budget, or over the free blocks less `RESERVE`, the question reads "Can't
+undo. Delete 24 notes?" and its OK changes without undo, letting go of the kept version. Otherwise
+it is "Delete 24 notes?" and its OK keeps the undo. Both are decided when the question opens, and
+Cancel changes nothing. A recording pass, a held step and the NOTE panel cannot ask: such an action
+stays undoable as long as it fits, and if memory runs out during it, its undo is dropped first and
+the header shows UNDO LOST.
 
 **The clipboard keeps hold, it does not copy.** COPY makes the clipboard point at the blocks of what
 was copied, so copying a whole pattern costs nothing until the original is edited. One clipboard,
@@ -435,13 +449,17 @@ memory" in red; removals may use the reserve. Everything in the pool is one of: 
 versions on their way to the sound side, the undo and redo versions, the clipboard, the autosave
 snapshot and free blocks.
 
-**When an action does not fit,** things give way in this order, each shown in the header: the redo
-version; then the undo version, with the question for a deliberate action and UNDO LOST during
-recording; then the action is refused: step entry and paste say NOT ENOUGH MEMORY, a paste being all
-or nothing; recording keeps the pad sounding but stores nothing and shows FULL for the rest of the
-pass; a pressure curve that does not fit is dropped before its note. **The clipboard is never taken
+**When an action does not fit,** things give way in this order, each shown in the header: the kept
+version of an action that has ended (the redo version after an undo), silently, since the change
+replaces it anyway; then that of the action going on, when it differs from the live notes, with the
+question for a deliberate action and UNDO LOST during recording, a held step or the NOTE panel; then
+the action is refused: step entry and paste say NOT ENOUGH MEMORY, a paste being all or nothing;
+recording keeps the pad sounding but stores nothing and shows FULL for the rest of the pass; a
+pressure curve that does not fit is dropped before its note. The action going on then lasts without
+undo, so a press of SHIFT + CANCEL after it says "Nothing to undo". **The clipboard is never taken
 away** for memory; only deleting a sound whose notes it holds empties it (see "Deleting a sound in
-use"). Length and signature changes only ever free memory.
+use"). A length or signature change frees memory only without undo; with it, the question makes sure
+it fits, and its removal makes the same check as any change.
 
 ## The files and their format
 
