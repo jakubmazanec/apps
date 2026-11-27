@@ -806,10 +806,13 @@ impl Control {
                     .expect("writing to a label never fails");
                     "OK removes, Cancel keeps"
                 }
-                Question::DeleteNotes { count, .. } => {
+                Question::DeleteNotes {
+                    count, undoable, ..
+                } => {
                     write!(
                         question,
-                        "Delete {count} note{}?",
+                        "{}Delete {count} note{}?",
+                        if undoable { "" } else { "Can't undo. " },
                         if count == 1 { "" } else { "s" }
                     )
                     .expect("writing to a label never fails");

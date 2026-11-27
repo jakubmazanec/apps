@@ -134,6 +134,20 @@ impl Store<'_> {
         Tree(Some(root))
     }
 
+    /// At most the blocks that a `remove` with the same arguments takes, and those that `tree`
+    /// frees once let go of after it: two for each block on the way to a note it takes, as a block
+    /// left short joins a neighbour, and one for each such note's curve.
+    pub fn cut_cost(
+        &self,
+        tree: Tree,
+        from: Key,
+        to: Key,
+        mut take: impl FnMut(&Note) -> bool,
+    ) -> usize {
+        tree.0
+            .map_or(0, |root| self.cut_cost_in(root, from, to, &mut take))
+    }
+
     /// A reader for the control side, which may read every block.
     pub fn reader(&self) -> NoteReader<'_> {
         NoteReader { ram: self.ram }
@@ -183,9 +197,7 @@ impl Store<'_> {
                 continue;
             }
             let child = child_at(&block, i);
-            let reached =
-                key_at(&block, i) < to && (i + 1 == count(&block) || key_at(&block, i + 1) > from);
-            let kept = match reached
+            let kept = match reached(&block, i, from, to)
                 .then(|| self.remove_in(child, from, to, take))
                 .flatten()
             {
@@ -210,6 +222,32 @@ impl Store<'_> {
             }
         }
         lost.then(|| Tree((count(&work) > 0).then(|| self.split(&work).0)))
+    }
+
+    /// `cut_cost` of the subtree of `b`, walked as `remove_in` walks it: 0 when it loses no note.
+    fn cut_cost_in(
+        &self,
+        b: Block,
+        from: Key,
+        to: Key,
+        take: &mut impl FnMut(&Note) -> bool,
+    ) -> usize {
+        let block = self.block(b);
+        let (mut cost, mut lost) = (0, false);
+        for i in 0..count(block) {
+            if block[0] == 0 {
+                let note = note_at(block, i);
+                if (from..to).contains(&note.key()) && take(&note) {
+                    lost = true;
+                    cost += usize::from(note.curve.is_some());
+                }
+            } else if reached(block, i, from, to) {
+                let below = self.cut_cost_in(child_at(block, i), from, to, take);
+                lost |= below > 0;
+                cost += below;
+            }
+        }
+        if lost { cost + 2 } else { 0 }
     }
 
     /// Two neighbouring blocks of one level in one block, or in two halves when they do not fit
@@ -354,6 +392,11 @@ fn find(block: &[u8], key: Key) -> usize {
             .take_while(|&i| key_at(block, i) <= key)
             .count()
     }
+}
+
+/// Whether the subtree of an index's child `i` may hold keys in `from..to`.
+fn reached(block: &[u8], i: usize, from: Key, to: Key) -> bool {
+    key_at(block, i) < to && (i + 1 == count(block) || key_at(block, i + 1) > from)
 }
 
 /// Puts `new` entries in place of the entries `at..at + gone` of a working block.
@@ -682,6 +725,79 @@ mod tests {
                 (next < 600).then_some(next)
             );
         }
+    }
+
+    #[test]
+    fn cut_cost_bounds_what_a_removal_copies_and_lets_go_of() {
+        let ram = NoteRam::boxed();
+        // SAFETY: the test is the only store.
+        let mut store = unsafe { ram.store() };
+        // A bar's tail, which leaves its leaf short, the bars from 2 on and every note of sound 2.
+        let cuts = [
+            (Key::at(1, 480), Key::at(2, 0), None),
+            (Key::at(1, 0), Key::MAX, None),
+            (Key::at(0, 0), Key::MAX, Some(SoundNumber(2))),
+        ];
+        for n in [1, 40, 3_000] {
+            for (from, to, sound) in cuts {
+                // 16 notes a bar of 3 sounds, every other one with a curve.
+                let notes: Vec<Note> = (0..n)
+                    .map(|i| Note {
+                        curve: (i % 2 == 0)
+                            .then(|| Curve::start(&mut store, 0, 1).unwrap().block()),
+                        ..note((i / 16) as u16, (i % 16 * 480) as u16, 1 + i % 3, 60)
+                    })
+                    .collect();
+                let tree = build(&mut store, notes);
+                let take = |note: &Note| sound.is_none_or(|sound| note.sound == sound);
+                let cost = store.cut_cost(tree, from, to, take);
+
+                let ready = store.ready();
+                let new = store.remove(tree, from, to, take);
+                let taken = ready - store.ready();
+                store.hold(new);
+                let ready = store.ready();
+                store.release(tree, None);
+                let freed = store.ready() - ready;
+
+                assert!(
+                    taken <= cost && freed <= cost,
+                    "{n} notes, {from:?}: took {taken}, freed {freed}, cost {cost}"
+                );
+                store.release(new, None);
+            }
+        }
+        assert_eq!(store.ready(), NOTE_BLOCKS);
+    }
+
+    #[test]
+    fn cut_cost_counts_twice_each_block_on_the_way_and_each_curve() {
+        let ram = NoteRam::boxed();
+        // SAFETY: the test is the only store.
+        let mut store = unsafe { ram.store() };
+        let all = |_: &Note| true;
+        assert_eq!(store.cut_cost(Tree(None), Key::at(0, 0), Key::MAX, all), 0);
+        let one = build(&mut store, [note(0, 0, 1, 60), note(1, 0, 1, 60)]);
+        assert_eq!(store.cut_cost(one, Key::at(2, 0), Key::MAX, all), 0);
+        assert_eq!(store.cut_cost(one, Key::at(1, 0), Key::MAX, all), 2);
+
+        let curve = Curve::start(&mut store, 0, 1).unwrap().block();
+        let curved = build(
+            &mut store,
+            [
+                note(0, 0, 1, 60),
+                Note {
+                    curve: Some(curve),
+                    ..note(1, 0, 1, 60)
+                },
+            ],
+        );
+        assert_eq!(store.cut_cost(curved, Key::at(1, 0), Key::MAX, all), 3);
+
+        // 40 notes: two leaves under a root.
+        let two_levels = build(&mut store, (0..40).map(|bar| note(bar, 0, 1, 60)));
+        assert_eq!(store.block(two_levels.0.unwrap())[0], 1);
+        assert_eq!(store.cut_cost(two_levels, Key::at(39, 0), Key::MAX, all), 4);
     }
 
     #[test]

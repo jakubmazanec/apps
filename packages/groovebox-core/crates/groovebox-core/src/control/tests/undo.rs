@@ -4,7 +4,9 @@
 
 use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
 use super::sample_sounds::library;
+use super::timing::{SYN_1, THREE_FOUR, bar_at, bars_page, choose, meter, on_bars, playing_4_bars};
 use super::*;
+use crate::project::FOUR_FOUR;
 use crate::store::Tree;
 use crate::store::note::Note;
 use view::StepCursor;
@@ -541,4 +543,342 @@ fn a_kept_version_waits_for_the_latest_report_before_its_blocks_are_reused() {
     rig.applied(removed.number, 500);
 
     assert!(ready(&rig) > before);
+}
+
+/// A note of `sound` at C4 at the start of bar `bar`, from 0.
+fn in_bar(bar: u16, sound: SoundNumber) -> Note {
+    Note {
+        bar,
+        ..entered(0, sound, 60)
+    }
+}
+
+/// Puts `notes` on track 1 of pattern 1 one at a time by hand and counts them in their sounds, as
+/// `put` does, but lets go of each tree it replaces.
+#[allow(unsafe_code)]
+fn put_each(rig: &mut Rig<'_>, notes: impl IntoIterator<Item = Note>) {
+    // SAFETY: the store lives while no step runs.
+    let mut store = unsafe { rig.notes.store() };
+    for note in notes {
+        let tree = &mut rig.control.project.patterns[0].tracks[0];
+        let (next, _) = store.insert(*tree, note);
+        store.hold(next);
+        store.release(*tree, None);
+        *tree = next;
+        rig.control.counted(0, 0, note.sound, 1);
+    }
+}
+
+#[test]
+fn undo_brings_back_the_notes_a_shorter_length_cut() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 4;
+    let notes = [in_bar(0, syn_1), in_bar(2, syn_1), in_bar(3, syn_1)];
+    put(&mut rig, 0, 0, &notes);
+    put(&mut rig, 0, 1, &[in_bar(3, syn_2)]);
+    rig.control.view.steps.bar = 3;
+    on_bars(&mut rig, 0);
+    // 2 bars, the row above 4 bars.
+    choose(&mut rig, 100, 0, &[Button::Up]);
+    rig.step(110);
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::DeleteNotes {
+            count: 3,
+            change: Change::Length(2),
+            undoable: true
+        })
+    );
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+    assert_eq!(
+        (on(&rig, 0), on(&rig, 1)),
+        (Vec::from([notes[0]]), Vec::new())
+    );
+    assert_eq!(rig.control.view.steps.bar, 1);
+
+    shift_cancel(&mut rig, 300);
+    assert_eq!(rig.control.project.patterns[0].bars, 4);
+    assert_eq!(
+        (on(&rig, 0), on(&rig, 1)),
+        (notes.to_vec(), Vec::from([in_bar(3, syn_2)]))
+    );
+    assert_eq!((count(&rig, syn_1), count(&rig, syn_2)), (3, 1));
+    assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+    assert_eq!(rig.control.view.steps.bar, 1);
+
+    shift_cancel(&mut rig, 400);
+    assert_eq!(rig.control.project.patterns[0].bars, 2);
+    assert_eq!(
+        (on(&rig, 0), on(&rig, 1)),
+        (Vec::from([notes[0]]), Vec::new())
+    );
+    assert_eq!((count(&rig, syn_1), count(&rig, syn_2)), (1, 0));
+    assert_eq!(said(&rig), Some(("Redo", ACCENT)));
+}
+
+#[test]
+fn undo_of_a_length_cut_while_playing_takes_hold_at_the_next_bar_line() {
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    let synth = rig.synth_on(0);
+    put(&mut rig, 0, 0, &[in_bar(3, synth)]);
+    let cut = rig.control.project.patterns[0].tracks[0];
+    // In bar 1: 2 bars, the row above 4 bars, and OK on "Delete 1 note?".
+    choose(&mut rig, 50_000, 0, &[Button::Up]);
+    rig.tap(50_100, Button::Ok);
+    rig.step(50_200);
+    assert_eq!(on(&rig, 0), []);
+    rig.sent();
+    versions(&mut rig);
+    // The music wraps after bar 2.
+    assert_eq!(bar_at(&mut rig, 192_099), Some(1));
+    assert_eq!(bar_at(&mut rig, 192_100), Some(0));
+
+    // In bar 2 of the second pass, which ends at 384,100: the version at once and 4 bars from that
+    // bar line on.
+    shift_cancel(&mut rig, 300_000);
+    assert_eq!(
+        versions(&mut rig),
+        [Version {
+            number: 4,
+            moment: 300_000 + budget::EDIT_LEAD as u64,
+            track: 0,
+            tree: cut
+        }]
+    );
+    assert_eq!(
+        rig.sent(),
+        [message(5, 300_000, meter(30_720, 2, 4, FOUR_FOUR))]
+    );
+    assert_eq!(bar_at(&mut rig, 384_100), Some(2));
+    assert_eq!(bar_at(&mut rig, 480_100), Some(3));
+    rig.step(480_200);
+    assert!(
+        rig.control
+            .player
+            .sounding()
+            .any(|note| note.sound == synth)
+    );
+}
+
+#[test]
+fn undo_brings_back_every_patterns_notes_a_signature_cut() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    let last = entered(15, syn_1, 60);
+    put(&mut rig, 0, 0, &[last]);
+    put(&mut rig, 1, 2, &[last]);
+    on_bars(&mut rig, 0);
+    // 3/4, the row above 4/4, and OK on "Delete 2 notes?".
+    choose(&mut rig, 100, 1, &[Button::Up]);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+    assert_eq!(on(&rig, 0), []);
+    assert_eq!(rig.control.project.patterns[1].tracks[2], Tree(None));
+    rig.sent();
+    versions(&mut rig);
+
+    shift_cancel(&mut rig, 300);
+
+    assert_eq!(rig.control.project.signature, FOUR_FOUR);
+    assert_eq!(on(&rig, 0), [last]);
+    assert_eq!(
+        notes_in(&rig, rig.control.project.patterns[1].tracks[2]),
+        [last]
+    );
+    assert_eq!(count(&rig, syn_1), 2);
+    // Pattern 2's tree is swapped without a version.
+    assert_eq!(
+        versions(&mut rig)
+            .iter()
+            .map(|version| version.track)
+            .collect::<Vec<_>>(),
+        [0]
+    );
+    assert_eq!(rig.sent(), [message(3, 300, meter(0, 0, 1, FOUR_FOUR))]);
+}
+
+#[test]
+fn undo_of_a_lengthening_shortens_it_again() {
+    let queue = Queue::new();
+    let (mut rig, _, _) = two_synths(&queue);
+    on_bars(&mut rig, 0);
+    // 4 bars, two rows below 1 bar.
+    choose(&mut rig, 100, 0, &[Button::Down, Button::Down]);
+    rig.step(110);
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(rig.control.project.patterns[0].bars, 4);
+    rig.sent();
+
+    shift_cancel(&mut rig, 200);
+
+    assert_eq!(rig.control.project.patterns[0].bars, 1);
+    assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+    assert_eq!(rig.sent(), [message(1, 200, meter(0, 0, 1, FOUR_FOUR))]);
+}
+
+#[test]
+fn a_length_change_during_a_pass_undoes_with_the_pass() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    rig.control.settings.set(COUNT_IN.id, 0);
+    on_bars(&mut rig, 0);
+    choose(&mut rig, 60, 0, &[Button::Down, Button::Down]);
+    rig.step(70);
+    put(&mut rig, 0, 0, &[in_bar(3, syn_1)]);
+    rig.press(100, Button::Rec);
+    rig.press(100, Button::Play);
+    rig.let_go(101, Button::Rec);
+    rig.let_go(101, Button::Play);
+    hit_and_release(&mut rig, 24_100, 25_100);
+    // 2 bars and OK on "Delete 1 note?".
+    choose(&mut rig, 30_000, 0, &[Button::Up]);
+    rig.tap(30_100, Button::Ok);
+    hit_and_release(&mut rig, 48_100, 49_100);
+    rig.tap(60_000, Button::Rec);
+    rig.step(61_000);
+    assert_eq!(rig.control.project.patterns[0].bars, 2);
+    assert_eq!(on(&rig, 0).len(), 2);
+
+    shift_cancel(&mut rig, 70_000);
+
+    assert_eq!(rig.control.project.patterns[0].bars, 4);
+    assert_eq!(on(&rig, 0), [in_bar(3, syn_1)]);
+    assert_eq!(count(&rig, syn_1), 1);
+}
+
+#[test]
+fn a_cut_over_the_undo_budget_asks_cant_undo() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 4;
+    // Notes in bars 3 and 4 on every tick at pitch 0, then at pitch 1 and so on.
+    let mut notes = (0..).map(|i: u32| Note {
+        bar: 2 + (i / 7_680 % 2) as u16,
+        place: (i % 7_680) as u16,
+        pitch: (i / 15_360) as u8,
+        ..in_bar(0, syn_1)
+    });
+    let mut put_in = 0;
+    while {
+        // SAFETY: the store lives while no step runs.
+        #[allow(unsafe_code)]
+        let store = unsafe { rig.notes.store() };
+        rig.control.undo_cost(Change::Length(2), &store) <= budget::UNDO_BLOCKS
+    } {
+        put_each(&mut rig, notes.by_ref().take(1_000));
+        put_in += 1_000;
+    }
+    rig.tap(100, Button::Step(4));
+    rig.step(110);
+    let tapped = rig.control.project.patterns[0].tracks[0];
+    on_bars(&mut rig, 200);
+    choose(&mut rig, 300, 0, &[Button::Up]);
+    rig.step(310);
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::DeleteNotes {
+            count: put_in,
+            change: Change::Length(2),
+            undoable: false
+        })
+    );
+
+    rig.tap(400, Button::Cancel);
+    rig.step(410);
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(rig.control.project.patterns[0].bars, 4);
+    assert_eq!(rig.control.project.patterns[0].tracks[0], tapped);
+    shift_cancel(&mut rig, 500);
+    assert_eq!(on(&rig, 0).len() as u32, put_in);
+    assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+
+    choose(&mut rig, 600, 0, &[Button::Up]);
+    rig.tap(700, Button::Ok);
+    rig.step(710);
+    assert_eq!(rig.control.project.patterns[0].bars, 2);
+    assert_eq!(on(&rig, 0), []);
+    shift_cancel(&mut rig, 800);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
+    assert_eq!(rig.control.project.patterns[0].bars, 2);
+}
+
+#[test]
+fn a_cut_short_of_room_for_its_undo_asks_cant_undo_too() {
+    // One leaf with a cut note, whose undo costs 2: with 2 + `RESERVE` blocks free it is kept.
+    for (free, undoable) in [(RESERVE + 1, false), (RESERVE + 2, true)] {
+        let queue = Queue::new();
+        let (mut rig, syn_1, _) = two_synths(&queue);
+        put(&mut rig, 0, 0, &[entered(15, syn_1, 60)]);
+        fill_until(&rig, free);
+        on_bars(&mut rig, 0);
+
+        choose(&mut rig, 100, 1, &[Button::Up]);
+        rig.step(110);
+
+        assert_eq!(
+            rig.control.view.question,
+            Some(Question::DeleteNotes {
+                count: 1,
+                change: Change::Signature(THREE_FOUR),
+                undoable
+            }),
+            "{free}"
+        );
+    }
+}
+
+#[test]
+fn the_usual_question_keeps_the_undo() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    let tail = [entered(12, syn_1, 60), entered(14, syn_1, 60)];
+    put(&mut rig, 0, 0, &tail);
+    on_bars(&mut rig, 0);
+    choose(&mut rig, 100, 1, &[Button::Up]);
+    rig.step(110);
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::DeleteNotes {
+            count: 2,
+            change: Change::Signature(THREE_FOUR),
+            undoable: true
+        })
+    );
+
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+    assert_eq!(on(&rig, 0), []);
+    shift_cancel(&mut rig, 300);
+
+    assert_eq!(on(&rig, 0), tail);
+    assert_eq!(rig.control.project.signature, FOUR_FOUR);
+}
+
+#[test]
+fn the_cant_undo_question_draws_its_first_line() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.synth_on(0);
+    on_bars(&mut rig, 0);
+    rig.step(20);
+
+    rig.control.view.question = Some(Question::DeleteNotes {
+        count: 24,
+        change: Change::Signature(THREE_FOUR),
+        undoable: false,
+    });
+
+    assert!(shows(
+        &rig.control,
+        &bars_page(
+            SYN_1,
+            "1 bar",
+            "4/4",
+            0,
+            Some("Can't undo. Delete 24 notes?")
+        )
+    ));
 }

@@ -454,10 +454,13 @@ fn recording(queue: &Queue<Message, MESSAGE_QUEUE>, bars: u16) -> (Rig<'_>, Soun
     let synth = rig.synth_on(0);
     rig.control.settings.set(COUNT_IN.id, 0);
     // SAFETY: the store lives while no step runs.
-    rig.control
-        .reshape(Change::Length(bars), 0, &mut rig.producer, &unsafe {
-            rig.notes.store()
-        });
+    rig.control.reshape(
+        Change::Length(bars),
+        true,
+        0,
+        &mut rig.producer,
+        &mut unsafe { rig.notes.store() },
+    );
     rig.press(0, Button::Rec);
     rig.press(0, Button::Play);
     rig.let_go(1, Button::Rec);

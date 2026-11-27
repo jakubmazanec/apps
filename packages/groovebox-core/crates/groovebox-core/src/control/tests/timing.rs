@@ -678,9 +678,9 @@ fn a_long_sound_name_stops_short_of_the_metronome() {
 
 /// The selected pad's piece of the header: pad 1 empty, or Syn 1 on it.
 const PAD_1: (&str, Color) = ("1", DIM);
-const SYN_1: (&str, Color) = ("Syn 1", TEXT);
+pub(super) const SYN_1: (&str, Color) = ("Syn 1", TEXT);
 
-const THREE_FOUR: Signature = Signature { beats: 3, unit: 4 };
+pub(super) const THREE_FOUR: Signature = Signature { beats: 3, unit: 4 };
 
 /// The header of PATTERN's Bars page on T1 in PADS mode with `sound` selected, with `bar` as the
 /// transport's bar ("1/4" or "2/4 ▶3"), at 120 BPM.
@@ -716,7 +716,7 @@ fn bars_header_shows(control: &Control, sound: (&str, Color), bar: &str) -> bool
 /// PATTERN's Bars page of a stopped project with `sound` selected and the cursor on item `cursor`,
 /// with Length at `length` and Signature at `signature`: the strip shows both, or while `question`
 /// is open it is empty and the question shows over the page.
-fn bars_page(
+pub(super) fn bars_page(
     sound: (&str, Color),
     length: &str,
     signature: &str,
@@ -797,13 +797,13 @@ pub(super) fn playing_4_bars(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
 }
 
 /// The bar the control part's own sequencer has the music in at `sample`, once stepped there.
-fn bar_at(rig: &mut Rig<'_>, sample: u64) -> Option<u16> {
+pub(super) fn bar_at(rig: &mut Rig<'_>, sample: u64) -> Option<u16> {
     rig.step(sample);
     rig.control.player.at(sample).map(|(bar, _)| bar)
 }
 
 /// A `Meter` from tick `tick`, the start of bar `bar`, of `bars` bars of `signature`.
-fn meter(tick: u64, bar: u16, bars: u16, signature: Signature) -> MessageKind {
+pub(super) fn meter(tick: u64, bar: u16, bars: u16, signature: Signature) -> MessageKind {
     MessageKind::Meter {
         meter: Meter {
             tick,
@@ -989,7 +989,8 @@ fn a_choice_that_would_delete_notes_asks_first() {
         rig.control.view.question,
         Some(Question::DeleteNotes {
             count: 2,
-            change: Change::Signature(THREE_FOUR)
+            change: Change::Signature(THREE_FOUR),
+            undoable: true
         })
     );
     assert!(shows(
@@ -1038,7 +1039,8 @@ fn one_note_asks_for_1_note() {
         rig.control.view.question,
         Some(Question::DeleteNotes {
             count: 1,
-            change: Change::Signature(THREE_FOUR)
+            change: Change::Signature(THREE_FOUR),
+            undoable: true
         })
     );
     assert!(shows(
@@ -1077,7 +1079,8 @@ fn a_signature_change_counts_the_notes_of_every_pattern() {
         rig.control.view.question,
         Some(Question::DeleteNotes {
             count: 2,
-            change: Change::Signature(THREE_FOUR)
+            change: Change::Signature(THREE_FOUR),
+            undoable: true
         })
     );
 }
@@ -1109,7 +1112,8 @@ fn a_length_change_counts_the_current_patterns_bars_past_the_end() {
         rig.control.view.question,
         Some(Question::DeleteNotes {
             count: 3,
-            change: Change::Length(2)
+            change: Change::Length(2),
+            undoable: true
         })
     );
     assert_eq!(rig.sent(), []);
@@ -1489,14 +1493,13 @@ fn a_removal_short_of_ready_blocks_publishes_and_waits() {
     rig.step(220);
     rig.sent();
     versions(&mut rig);
-    // Version 4 is not heard: the removal's first change lets go of the last tap's undo, whose
-    // leaf then waits for its report.
-    for number in 1..=3 {
+    for number in 1..=4 {
         rig.applied(number, 1_300);
     }
-    // Nothing waits, and by hand exactly `RESERVE` blocks are free: the first removal, which
-    // copies the track's leaf, leaves fewer.
-    fill_until(&rig, RESERVE);
+    // Nothing waits, and by hand one block fewer than `RESERVE` is free, so the question asks
+    // "Can't undo." (S9). The change lets go of the last tap's undo, whose leaf is free at once,
+    // and the first removal, which copies the track's leaf, leaves fewer than `RESERVE` again.
+    fill_until(&rig, RESERVE - 1);
     choose(&mut rig, 300, 1, &[Button::Up]);
     rig.tap(400, Button::Ok);
     // The next event: STOP while stopped.
@@ -1505,7 +1508,7 @@ fn a_removal_short_of_ready_blocks_publishes_and_waits() {
     rig.step(600);
 
     // Bar 1's tail is gone and published while bar 2's waits: fewer than `RESERVE` blocks are
-    // ready and the undo's leaf waits for version 4. STOP is not handled.
+    // ready and the old leaf, which no undo holds, waits for version 6. STOP is not handled.
     assert_eq!(rig.sent(), [message(5, 400, meter(0, 0, 2, THREE_FOUR))]);
     let bar_2 = |sixteenth| Note {
         bar: 1,
@@ -1526,7 +1529,7 @@ fn a_removal_short_of_ready_blocks_publishes_and_waits() {
     assert_eq!(rig.sent(), []);
     assert_eq!(versions(&mut rig), []);
 
-    rig.applied(4, 1_500);
+    rig.applied(6, 1_500);
     rig.step(800);
 
     assert_eq!(
@@ -1602,12 +1605,12 @@ fn a_removal_short_of_ready_blocks_with_none_waiting_goes_on() {
     rig.tap(10, Button::Step(14));
     rig.step(20);
     versions(&mut rig);
-    // Version 1 is not heard, yet nothing waits: the undo of the second tap holds the first tap's
-    // tree, which that version let go of.
     rig.applied(0, 1_100);
+    rig.applied(1, 1_100);
     // Nothing waits, and fewer than `RESERVE` blocks are ready, as an insert may leave them: there
-    // is no report to wait for.
-    fill_until(&rig, RESERVE - 1);
+    // is no report to wait for. By hand two fewer are ready, so the question asks "Can't undo."
+    // (S9), and the change lets go of the last tap's undo, whose leaf is free at once.
+    fill_until(&rig, RESERVE - 2);
     on_bars(&mut rig, 30);
     choose(&mut rig, 100, 1, &[Button::Up]);
     rig.tap(200, Button::Ok);
@@ -1615,8 +1618,8 @@ fn a_removal_short_of_ready_blocks_with_none_waiting_goes_on() {
 
     rig.step(300);
 
-    // The removal uses the reserve and publishes at once. Its first change let go of the undo,
-    // whose leaf waits for version 1's report, and so does STOP.
+    // The removal uses the reserve and publishes at once, then waits for that version's report:
+    // no undo holds the old leaf.
     assert_eq!(rig.sent(), [message(2, 200, meter(0, 0, 1, THREE_FOUR))]);
     assert_eq!(
         versions(&mut rig),
@@ -1628,7 +1631,7 @@ fn a_removal_short_of_ready_blocks_with_none_waiting_goes_on() {
         }]
     );
 
-    rig.applied(1, 1_300);
+    rig.applied(3, 1_300);
     rig.step(400);
     assert_eq!(rig.sent(), [message(4, 202, MessageKind::Silence)]);
 }

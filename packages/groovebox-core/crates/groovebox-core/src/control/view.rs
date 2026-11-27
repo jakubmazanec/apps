@@ -168,8 +168,13 @@ pub enum Question {
     DeleteSound(SoundNumber),
     /// "Remove 3 unused sounds?"
     RemoveUnused,
-    /// "Delete 24 notes?": the `count` notes that `change` no longer fits (S12).
-    DeleteNotes { count: u32, change: Change },
+    /// "Delete 24 notes?": the `count` notes that `change` no longer fits (S12). "Can't undo.
+    /// Delete 24 notes?" unless its undo is `undoable` (S9).
+    DeleteNotes {
+        count: u32,
+        change: Change,
+        undoable: bool,
+    },
 }
 
 /// STEP and ROLL's shared cursor, from 0: a bar and a step of it (S5).

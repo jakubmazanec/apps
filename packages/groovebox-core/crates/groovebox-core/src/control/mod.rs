@@ -1205,12 +1205,14 @@ impl Control {
     /// closing the picker take the arrows, - and + that are held, as a counted MENU or PAGE does
     /// (`end_held_repeats`). In the Length and Signature pickers the current value changes nothing,
     /// and another applies at once (`reshape`) unless it no longer fits some notes (`doomed`),
-    /// which opens the Delete notes question (S12). In the Type picker the slot's own effect
-    /// changes nothing, and another clears the slot and starts it at its defaults (S15). While a
-    /// question is open only OK and a tap of CANCEL answer it. OK on SAMPLES' DELETE deletes the
-    /// file (`delete_file`) unless the import replaces a file; on POOL's DELETE it deletes the sound
-    /// (`delete_sound`) and moves the cursor to the row above (S16); on Remove unused it deletes
-    /// every sound unused at that moment; on Delete notes it applies the change (`reshape`). The
+    /// which opens the Delete notes question (S12), "Can't undo." first when its undo would hold
+    /// more than `UNDO_BLOCKS` or more than the free blocks less `RESERVE` (`undo_cost`, S9). In
+    /// the Type picker the slot's own effect changes nothing, and another clears the slot and
+    /// starts it at its defaults (S15). While a question is open only OK and a tap of CANCEL answer
+    /// it. OK on SAMPLES' DELETE deletes the file (`delete_file`) unless the import replaces a
+    /// file; on POOL's DELETE it deletes the sound (`delete_sound`) and moves the cursor to the row
+    /// above (S16); on Remove unused it deletes every sound unused at that moment; on Delete notes
+    /// it applies the change (`reshape`), keeping its undo unless it asked "Can't undo.". The
     /// arrows, - and + are taken too, and the other controls act as with a picker open. While the
     /// NOTE panel is open the controls act as with a picker open, but the arrows, - and + move its
     /// cursor and change its item (`nudge`). They do so with SHIFT held too, though not under
@@ -1275,7 +1277,7 @@ impl Control {
             {
                 self.buttons.take(button);
                 if !panel && self.held_steps().next().is_none() {
-                    self.undo(sample, versions, store);
+                    self.undo(sample, messages, versions, store);
                 }
             }
             Button::Up
@@ -1330,9 +1332,13 @@ impl Control {
                     self.project.delete_sound(sound);
                 }
             }
-            Button::Ok if let Some(Question::DeleteNotes { change, .. }) = self.view.question => {
+            Button::Ok
+                if let Some(Question::DeleteNotes {
+                    change, undoable, ..
+                }) = self.view.question =>
+            {
                 self.view.question = None;
-                self.reshape(change, sample, messages, store);
+                self.reshape(change, undoable, sample, messages, store);
             }
             Button::Ok if matches!(self.view.picker, Some((Picker::Sample(_), _))) => {
                 self.ok_in_samples(sample, messages);
@@ -1358,10 +1364,15 @@ impl Control {
                         .contains(&change)
                         {
                             match self.doomed(change, store) {
-                                0 => self.reshape(change, sample, messages, store),
+                                0 => self.reshape(change, true, sample, messages, store),
                                 count => {
-                                    self.view.question =
-                                        Some(Question::DeleteNotes { count, change });
+                                    let cost = self.undo_cost(change, store);
+                                    self.view.question = Some(Question::DeleteNotes {
+                                        count,
+                                        change,
+                                        undoable: cost <= budget::UNDO_BLOCKS
+                                            && store.free() >= cost + RESERVE,
+                                    });
                                 }
                             }
                         }

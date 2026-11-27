@@ -78,27 +78,81 @@ impl Control {
         }
     }
 
-    /// Applies `change` (S13): the project's record changes at once and the cursor's bar and step
-    /// stay inside the new length and bar; both sequencers get the new meter. Stopped, they take
-    /// it at once. Playing, it takes hold at the first bar line `EDIT_LEAD` after `sample`, or at
-    /// that of a meter already waiting (S14), so the bar under the music keeps its length; the
-    /// pattern goes on there with the bar after the one ending there (in the count-in the start
-    /// bar, S4), or with bar 1 when that is past the new length. Then the removal of the notes the
+    /// At most the blocks that the undo of `change` holds and its removal copies (S9): `cut_cost`
+    /// over every tree it cuts, as `doomed` counts their notes.
+    pub(super) fn undo_cost(&self, change: Change, store: &Store<'_>) -> usize {
+        match change {
+            Change::Length(bars) => self.project.patterns[usize::from(self.project.pattern)]
+                .tracks
+                .iter()
+                .map(|&tree| store.cut_cost(tree, Key::at(bars, 0), Key::MAX, |_| true))
+                .sum(),
+            Change::Signature(signature) => self
+                .project
+                .patterns
+                .iter()
+                .flat_map(|pattern| pattern.tracks)
+                .map(|tree| {
+                    store.cut_cost(tree, Key::at(0, 0), Key::MAX, |note| {
+                        u32::from(note.place) >= signature.bar_ticks()
+                    })
+                })
+                .sum(),
+        }
+    }
+
+    /// Applies `change` (S13), a change to the notes that begins or joins the action (`changes`)
+    /// and whose undo is let go of unless it `keep`s it (S9): the project's record changes at once
+    /// and both sequencers get the new meter (`send_meter`). Then the removal of the notes the
     /// change no longer fits starts, which `step` runs before any later event (`next_removal`,
-    /// S15).
+    /// S15), and which keeps the action going.
     pub(super) fn reshape(
         &mut self,
         change: Change,
+        keep: bool,
         sample: u64,
         messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
-        store: &Store<'_>,
+        store: &mut Store<'_>,
     ) {
+        self.changes(store);
+        if !keep {
+            self.forget(store);
+        }
         let pattern = &mut self.project.patterns[usize::from(self.project.pattern)];
         match change {
             Change::Length(bars) => pattern.bars = bars,
             Change::Signature(signature) => self.project.signature = signature,
         }
-        let (bars, signature) = (pattern.bars, self.project.signature);
+        self.send_meter(sample, messages, store);
+        self.trim = Some(Trim {
+            change,
+            sample,
+            pattern: match change {
+                Change::Length(_) => self.project.pattern,
+                Change::Signature(_) => 0,
+            },
+            track: 0,
+            bar: 0,
+            tree: None,
+        });
+    }
+
+    /// Sends the meter of the current pattern's length and the signature, which both sequencers
+    /// get, and keeps the cursor's bar and step inside them. Stopped, they take it at once.
+    /// Playing, it takes hold at the first bar line `EDIT_LEAD` after `sample`, or at that of a
+    /// meter already waiting (S14), so the bar under the music keeps its length; the pattern goes
+    /// on there with the bar after the one ending there (in the count-in the start bar, S4), or
+    /// with bar 1 when that is past the new length.
+    pub(super) fn send_meter(
+        &mut self,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+        store: &Store<'_>,
+    ) {
+        let (bars, signature) = (
+            self.project.patterns[usize::from(self.project.pattern)].bars,
+            self.project.signature,
+        );
         let steps = &mut self.view.steps;
         steps.bar = steps.bar.min(bars - 1);
         // A bar has 64 sixteenths at most, which fits.
@@ -121,17 +175,6 @@ impl Control {
         };
         self.send(sample, MessageKind::Meter { meter }, messages);
         self.player.meter(meter, &store.reader());
-        self.trim = Some(Trim {
-            change,
-            sample,
-            pattern: match change {
-                Change::Length(_) => self.project.pattern,
-                Change::Signature(_) => 0,
-            },
-            track: 0,
-            bar: 0,
-            tree: None,
-        });
     }
 
     /// The removal's next move (S15), or `Break` with nothing done when a removal is due while

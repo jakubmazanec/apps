@@ -3,17 +3,19 @@
 
 use super::Control;
 use super::record::Rec;
-use crate::message::{VERSION_QUEUE, Version};
+use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
 use crate::palette::ACCENT;
-use crate::project::Pattern;
+use crate::project::{Pattern, Signature};
 use crate::queue::Producer;
 use crate::store::Store;
 use crate::store::note::Key;
 
-/// The kept notes, each tree held by it, and whether the next press redoes (S2): the version from
-/// before the last action, or after an undo the one it took back.
+/// The kept notes, each tree held by it, each pattern's length, the signature and whether the next
+/// press redoes (S2): the version from before the last action, or after an undo the one it took
+/// back.
 pub(super) struct Kept {
     pub patterns: [Pattern; 16],
+    pub signature: Signature,
     pub redo: bool,
 }
 
@@ -51,22 +53,31 @@ impl Control {
 
     /// SHIFT + CANCEL (S4 to S7): with no kept version it says "Nothing to undo" in the accent.
     /// Otherwise each track whose tree the kept version holds another of takes that one back
-    /// (`replace`), its own notes counted off their sounds and the kept tree's on (`counted`), and
-    /// the notes it let go of become the kept version, which the next press puts back. The action
+    /// (`replace`), its own notes counted off their sounds and the kept tree's on (`counted`), each
+    /// pattern takes back its kept length and the project the kept signature, with a new meter when
+    /// the current pattern's length or the signature changed (`send_meter`, S6), and the notes it
+    /// let go of become the kept version, which the next press puts back. The action
     /// ends, so the next change begins another, and a full pass records again (S5). "Undo" or
     /// "Redo" shows in the accent.
     pub(super) fn undo(
         &mut self,
         sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) {
-        let Some(Kept { patterns, redo }) = self.kept else {
+        let Some(Kept {
+            patterns,
+            signature,
+            redo,
+        }) = self.kept
+        else {
             self.say("Nothing to undo", ACCENT);
             return;
         };
         let live = self.hold_notes(!redo, store);
         for (pattern, kept) in (0..).zip(patterns) {
+            self.project.patterns[usize::from(pattern)].bars = kept.bars;
             for (track, tree) in (0..).zip(kept.tracks) {
                 let old = live.patterns[usize::from(pattern)].tracks[usize::from(track)];
                 if tree == old {
@@ -81,6 +92,11 @@ impl Control {
                 }
                 self.replace(pattern, track, tree, sample, versions, store);
             }
+        }
+        self.project.signature = signature;
+        let current = usize::from(self.project.pattern);
+        if (live.patterns[current].bars, live.signature) != (patterns[current].bars, signature) {
+            self.send_meter(sample, messages, store);
         }
         self.forget(store);
         self.kept = Some(live);
@@ -98,6 +114,7 @@ impl Control {
         }
         Kept {
             patterns: self.project.patterns,
+            signature: self.project.signature,
             redo,
         }
     }
