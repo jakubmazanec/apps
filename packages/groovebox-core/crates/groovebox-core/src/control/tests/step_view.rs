@@ -1033,7 +1033,8 @@ fn shift_and_cancel_remove_nothing_on_step() {
     put(&mut rig, 0, 0, &[entered(4, syn_1, 60)]);
     rig.step(10);
 
-    // SHIFT + CANCEL stays free for Milestone 4's undo, whichever button goes up first.
+    // SHIFT + CANCEL undoes at its press, whichever button goes up first, and a note put by hand
+    // is no action: there is nothing to undo.
     rig.press(100, Button::Shift);
     rig.tap(110, Button::Cancel);
     rig.let_go(120, Button::Shift);
@@ -1083,6 +1084,8 @@ fn ok_and_cancel_let_go_of_the_trees_they_replace() {
 
     // OK in sixteenths 5 and 9, CANCEL in the 5th and OK in the 13th: two notes, in one block, are
     // left, and every tree that each version replaced is free once its report is heard.
+    // Under a hold of step 16 they are one action, whose undo keeps the empty track.
+    rig.press(5, Button::Step(15));
     rig.tap(10, Button::Ok);
     rig.step(20);
     rig.control.view.steps = place(0, 8);
@@ -1093,6 +1096,7 @@ fn ok_and_cancel_let_go_of_the_trees_they_replace() {
     rig.step(60);
     rig.control.view.steps = place(0, 12);
     rig.tap(70, Button::Ok);
+    rig.let_go(75, Button::Step(15));
     rig.step(80);
     assert_eq!(versions(&mut rig).len(), 4);
 
@@ -1122,7 +1126,8 @@ fn cleared_and_added_chain_into_one_tree_and_one_version() {
         .control
         .cleared(track_1(&rig), place(0, 4), syn_1, None, &mut store);
     let tree = rig.control.added(tree, place(0, 5), syn_1, 64, &mut store);
-    rig.control.edit(0, 0, tree, 10, &mut sent, &mut store);
+    // `replace`, as `edit` would keep the tree put by hand for undo.
+    rig.control.replace(0, 0, tree, 10, &mut sent, &mut store);
     store.release(tree, None);
 
     assert_eq!(removed, 1);
@@ -1644,19 +1649,22 @@ fn a_moved_note_replaces_one_it_lands_on() {
         ..entered(2, syn_1, 60)
     };
     put(&mut rig, 0, 0, &[entered(0, syn_1, 60), outside]);
-    let ready_before = ready(&rig);
     rig.press(10, Button::Step(0));
+    // The hold's first click is its first change, whose undo keeps the tree put by hand.
+    rig.turn(20, 3, 1);
+    rig.step(25);
+    let ready_before = ready(&rig);
 
-    rig.turn(20, 3, 2);
-    rig.step(30);
+    rig.turn(30, 3, 1);
+    rig.step(40);
 
     assert_eq!(notes_in(&rig, track_1(&rig)), [entered(2, syn_1, 60)]);
     assert_eq!(count(&rig, syn_1), 1);
     assert_eq!(on_tracks(&rig, syn_1), [1, 0, 0, 0]);
     // The new tree's one block takes the old one's place once the version is heard, and the trees
     // between them are free.
-    assert_eq!(versions(&mut rig).len(), 1);
-    rig.applied(0, 40);
+    assert_eq!(versions(&mut rig).len(), 2);
+    rig.applied(1, 50);
     assert_eq!(ready(&rig), ready_before);
 
     // A note of another pitch stays, and the held step edits it with the moved one.

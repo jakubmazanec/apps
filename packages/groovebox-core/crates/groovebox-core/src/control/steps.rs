@@ -230,10 +230,25 @@ impl Control {
             [usize::from(self.project.track)]
     }
 
+    /// A change to the notes, which begins or joins the action (`changes`): track `track` of
+    /// pattern `pattern` takes `tree` (`replace`).
+    pub(super) fn edit(
+        &mut self,
+        pattern: u8,
+        track: u8,
+        tree: Tree,
+        sample: u64,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        self.changes(store);
+        self.replace(pattern, track, tree, sample, versions, store);
+    }
+
     /// Track `track` of pattern `pattern` takes `tree` in place of its own, which it lets go of at
     /// once: a version reaches the old tree only through the audio part's own hold (`publish`).
     /// The current pattern's track is published.
-    pub(super) fn edit(
+    pub(super) fn replace(
         &mut self,
         pattern: u8,
         track: u8,
@@ -257,7 +272,8 @@ impl Control {
     /// the messages' count. Its moment is `EDIT_LEAD` after `sample` and never before the moment
     /// before it, or the sample of its replay record (`stamped`, S18). The audio part holds the
     /// tree from now on, and the blocks of the tree it held before wait for this version's report.
-    /// The control part's own sequencer plays the tree at once.
+    /// It is the latest version sent until that report (`unreported`). The control part's own
+    /// sequencer plays the tree at once.
     fn publish(
         &mut self,
         track: u8,
@@ -268,6 +284,7 @@ impl Control {
     ) {
         let number = self.next_number;
         self.next_number += 1;
+        self.unreported = Some(number);
         self.moment = self.stamped(number, (sample + budget::EDIT_LEAD as u64).max(self.moment));
         versions
             .push(Version {

@@ -808,10 +808,13 @@ fn two_quick_taps_free_the_first_trees_blocks_only_after_both_reports() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     rig.synth_on(0);
+    // Under a hold of step 16 both taps are one action, whose undo keeps the empty track.
+    rig.press(50, Button::Step(15));
     rig.tap(100, Button::Step(0));
     rig.step(150);
     let first = track_1(&rig);
     rig.tap(200, Button::Step(1));
+    rig.let_go(250, Button::Step(15));
     rig.step(300);
     // Each tree is one block, and both versions are in flight.
     assert_eq!(versions(&mut rig).len(), 2);
@@ -831,8 +834,11 @@ fn the_step_waits_for_reports_while_the_reserve_waits() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     let synth = rig.synth_on(0);
+    // Under a hold of step 16 both taps are one action, whose undo keeps the empty track.
+    rig.press(50, Button::Step(15));
     rig.tap(100, Button::Step(0));
     rig.tap(200, Button::Step(1));
+    rig.let_go(250, Button::Step(15));
     rig.step(300);
     versions(&mut rig);
     // The first tree's block waits for version 1's report, and one block fewer than the reserve is
@@ -1083,5 +1089,6 @@ fn the_dev_page_shows_note_memory() {
     }
     rig.step(700);
     assert_eq!(count(&rig, other), 16);
-    assert_eq!(rig.control.note_memory, 3 * 520);
+    // The undo of the last tap holds the leaf of 31 notes from before it.
+    assert_eq!(rig.control.note_memory, 4 * 520);
 }

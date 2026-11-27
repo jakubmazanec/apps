@@ -948,7 +948,8 @@ fn shift_cancel_is_taken_on_roll() {
     put(&mut rig, 0, 1, &[entered(3, bass, 43)]);
     at_cell(&mut rig, 43, 3);
 
-    // SHIFT + CANCEL stays free for undo, whichever button goes up first.
+    // SHIFT + CANCEL undoes at its press, whichever button goes up first, and a note put by hand
+    // is no action: there is nothing to undo.
     rig.press(100, Button::Shift);
     rig.tap(110, Button::Cancel);
     rig.let_go(120, Button::Shift);

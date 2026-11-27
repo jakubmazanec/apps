@@ -501,14 +501,6 @@ fn moments(rig: &mut Rig<'_>) -> Vec<(u8, u64)> {
         .collect()
 }
 
-/// The header's message and its colour.
-fn said<'a>(rig: &'a Rig<'_>) -> Option<(&'a str, Color)> {
-    rig.control
-        .message
-        .as_ref()
-        .map(|message| (message.text.as_str(), message.color))
-}
-
 #[test]
 fn a_hit_goes_in_at_its_release_snapped_to_the_nearest_sixteenth() {
     let queue = Queue::new();

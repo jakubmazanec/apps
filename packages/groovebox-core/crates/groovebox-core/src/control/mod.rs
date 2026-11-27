@@ -12,6 +12,7 @@ pub mod samples;
 pub(crate) mod step_view;
 mod steps;
 mod transport;
+mod undo;
 pub mod view;
 
 use crate::budget;
@@ -60,6 +61,7 @@ use samples::Deleting;
 use step_view::{
     CELL, GRID_CELLS, LANES_SHOWN, PAGE, cell_of, cells, grid_left, note_end, place_of,
 };
+use undo::Kept;
 use view::{
     Cursor, Pick, Picker, Question, Screen, StepCursor, View, menu_tiles, moved, page_tiles,
 };
@@ -225,6 +227,13 @@ pub struct Control {
     rec: Rec,
     /// Whether the recording pass stores no more notes, as the note memory had no room (S14).
     full: bool,
+    /// The notes SHIFT + CANCEL puts back: the version from before the last action, or after an
+    /// undo the one it took back (S2).
+    kept: Option<Kept>,
+    /// Whether the current action began and lasts, so that every change joins it (S1).
+    open: bool,
+    /// The number of the latest version sent, until its report (S12).
+    unreported: Option<u32>,
     /// The samples the platform's output takes to sound what the audio part renders, as the latest
     /// `Input::OutputDelay` said; 0 until one comes (S8).
     output_delay: u16,
@@ -301,6 +310,9 @@ impl Control {
             previewing: false,
             rec: Rec::Off,
             full: false,
+            kept: None,
+            open: false,
+            unreported: None,
             output_delay: 0,
             player: Sequencer::new(),
             moment: 0,
@@ -356,10 +368,12 @@ impl Control {
 
     /// Hears that the audio part applied the message or version with this number at `sample`. The
     /// blocks of the note memory that the version let go of are free once its group is the oldest
-    /// that waits (`Store::applied`). The report of a message the control part waits for becomes
-    /// an event at that sample; others are dropped.
+    /// that waits (`Store::applied`), and once every version sent is reported a kept tree let go of
+    /// is free at once (`unreported`, S12). The report of a message the control part waits for
+    /// becomes an event at that sample; others are dropped.
     pub fn applied(&mut self, number: u32, sample: u64, store: &mut Store<'_>) {
         store.applied(number);
+        self.unreported.take_if(|&mut latest| latest == number);
         if self
             .awaited
             .iter()
@@ -387,7 +401,8 @@ impl Control {
     /// `MAX_VERSIONS_PER_EVENT` versions (S18), and not while fewer than `RESERVE` blocks of the
     /// note memory in `store` are ready and some wait for a version's report (S19). Otherwise the
     /// step stops before it and leaves it and every later event for a later step, which goes on
-    /// exactly where this one stopped. Before any later event the missing sounds of a file the
+    /// exactly where this one stopped. Before anything else of each round, an action that nothing
+    /// keeps going ends (`going`, S1). Before any later event the missing sounds of a file the
     /// import listed take it, one sound at a time with the same room (`relink`). Before both, the
     /// `DeleteSound`s of deleted sounds go out, oldest first, as far as the queue has room for them
     /// (`delete_sound`, S17); while any is left the step handles no event and stops there. After
@@ -461,6 +476,9 @@ impl Control {
         };
         let shown = header(self, self.now);
         loop {
+            // Before this round's changes, so that a tap and the takes of the first beat after it
+            // are two actions.
+            self.open &= self.going();
             while messages.free() > 0
                 && let Some(sound) = self.unsent.pop()
             {
@@ -1164,6 +1182,9 @@ impl Control {
     ///   or PAGE is open or a step is held, and the current track stays (`set_on`, S4).
     /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC, SHIFT + an encoder push and SHIFT + a step do
     ///   nothing, though a step under MENU or PAGE still shows its screen or page.
+    /// - SHIFT + CANCEL undoes or redoes the last action on the notes (`undo`) on every screen, and
+    ///   does nothing with the NOTE panel open or a step held (S3). With a picker or a question
+    ///   open it is CANCEL there, and under MENU or PAGE it is taken.
     /// - PADS/KEYS held + up or down moves the octave in KEYS mode, stopping at C0 and C8, and in
     ///   PADS mode does nothing. PADS/KEYS held + left or right does nothing. Each arrow under
     ///   PADS/KEYS is taken, so it does not repeat, and like any press it still counts as another
@@ -1193,7 +1214,7 @@ impl Control {
     /// arrows, - and + are taken too, and the other controls act as with a picker open. While the
     /// NOTE panel is open the controls act as with a picker open, but the arrows, - and + move its
     /// cursor and change its item (`nudge`). They do so with SHIFT held too, though not under
-    /// PADS/KEYS, which takes them. OK is taken. SHIFT + CANCEL is taken as on STEP and ROLL.
+    /// PADS/KEYS, which takes them. OK is taken. SHIFT + CANCEL does nothing.
     /// SHIFT + PLAY acts. A tap of CANCEL closes the panel (`release`, S12). Opening and closing it
     /// take the held arrows, - and + (`end_held_repeats`).
     ///
@@ -1245,15 +1266,17 @@ impl Control {
             {
                 self.buttons.take(button);
             }
-            // SHIFT + CANCEL on STEP and ROLL stays free for undo (Milestone 4), as CANCEL alone
-            // removes.
+            // With the panel open or a step held, the action it would undo is still going (S3).
             Button::Cancel
-                if matches!(self.view.screen, Screen::Step | Screen::Roll)
-                    && !picker
+                if !picker
                     && !question
+                    && overlay.is_none()
                     && self.buttons.is_held(Button::Shift) =>
             {
                 self.buttons.take(button);
+                if !panel && self.held_steps().next().is_none() {
+                    self.undo(sample, versions, store);
+                }
             }
             Button::Up
             | Button::Down

@@ -1489,7 +1489,9 @@ fn a_removal_short_of_ready_blocks_publishes_and_waits() {
     rig.step(220);
     rig.sent();
     versions(&mut rig);
-    for number in 1..=4 {
+    // Version 4 is not heard: the removal's first change lets go of the last tap's undo, whose
+    // leaf then waits for its report.
+    for number in 1..=3 {
         rig.applied(number, 1_300);
     }
     // Nothing waits, and by hand exactly `RESERVE` blocks are free: the first removal, which
@@ -1503,7 +1505,7 @@ fn a_removal_short_of_ready_blocks_publishes_and_waits() {
     rig.step(600);
 
     // Bar 1's tail is gone and published while bar 2's waits: fewer than `RESERVE` blocks are
-    // ready and the old leaf waits for version 6. STOP is not handled.
+    // ready and the undo's leaf waits for version 4. STOP is not handled.
     assert_eq!(rig.sent(), [message(5, 400, meter(0, 0, 2, THREE_FOUR))]);
     let bar_2 = |sixteenth| Note {
         bar: 1,
@@ -1524,7 +1526,7 @@ fn a_removal_short_of_ready_blocks_publishes_and_waits() {
     assert_eq!(rig.sent(), []);
     assert_eq!(versions(&mut rig), []);
 
-    rig.applied(6, 1_500);
+    rig.applied(4, 1_500);
     rig.step(800);
 
     assert_eq!(
@@ -1600,8 +1602,9 @@ fn a_removal_short_of_ready_blocks_with_none_waiting_goes_on() {
     rig.tap(10, Button::Step(14));
     rig.step(20);
     versions(&mut rig);
+    // Version 1 is not heard, yet nothing waits: the undo of the second tap holds the first tap's
+    // tree, which that version let go of.
     rig.applied(0, 1_100);
-    rig.applied(1, 1_100);
     // Nothing waits, and fewer than `RESERVE` blocks are ready, as an insert may leave them: there
     // is no report to wait for.
     fill_until(&rig, RESERVE - 1);
@@ -1612,7 +1615,8 @@ fn a_removal_short_of_ready_blocks_with_none_waiting_goes_on() {
 
     rig.step(300);
 
-    // The removal uses the reserve and publishes at once, then waits for that version's report.
+    // The removal uses the reserve and publishes at once. Its first change let go of the undo,
+    // whose leaf waits for version 1's report, and so does STOP.
     assert_eq!(rig.sent(), [message(2, 200, meter(0, 0, 1, THREE_FOUR))]);
     assert_eq!(
         versions(&mut rig),
@@ -1624,7 +1628,7 @@ fn a_removal_short_of_ready_blocks_with_none_waiting_goes_on() {
         }]
     );
 
-    rig.applied(3, 1_300);
+    rig.applied(1, 1_300);
     rig.step(400);
     assert_eq!(rig.sent(), [message(4, 202, MessageKind::Silence)]);
 }
@@ -1648,15 +1652,16 @@ fn note_memory_falls_after_a_change_that_deletes() {
     }
     rig.step(500);
     // 32 notes pass a leaf's 31: two leaves of 16 and their root, which the Dev page shows.
-    assert_eq!(rig.control.note_memory, 3 * 520);
+    // The undo of the last tap holds the leaf of 31 notes from before it.
+    assert_eq!(rig.control.note_memory, 4 * 520);
 
     // 1 bar, the row above 2 bars.
     choose(&mut rig, 600, 0, &[Button::Up]);
     rig.tap(700, Button::Ok);
     rig.step(710);
 
-    // Bar 1's leaf alone.
-    assert_eq!(rig.control.note_memory, 520);
+    // Bar 1's leaf, and the undo holds the root and bar 2's leaf from before the change.
+    assert_eq!(rig.control.note_memory, 3 * 520);
 }
 
 /// A `Play` of a run from tick `tick` anchored at `anchor`, at 120 BPM.

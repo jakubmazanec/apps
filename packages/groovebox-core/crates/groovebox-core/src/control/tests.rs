@@ -32,6 +32,7 @@ mod sample_sounds;
 mod sound;
 mod step_view;
 mod timing;
+mod undo;
 
 /// A control part with its own storage, I/O buffer, block tables, sample RAM, version queue and
 /// note memory. The control part is copied straight onto the heap: a debug build of
@@ -173,6 +174,14 @@ impl<'a> Rig<'a> {
 
 fn message(number: u32, at: u64, kind: MessageKind) -> Message {
     Message { number, at, kind }
+}
+
+/// The header's message and its colour.
+fn said<'a>(rig: &'a Rig<'_>) -> Option<(&'a str, Color)> {
+    rig.control
+        .message
+        .as_ref()
+        .map(|message| (message.text.as_str(), message.color))
 }
 
 fn note_on(note: u32, track: u8, sound: SoundNumber, pitch: u8, velocity: u8) -> MessageKind {

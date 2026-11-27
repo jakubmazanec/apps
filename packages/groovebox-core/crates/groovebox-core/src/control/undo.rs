@@ -1,0 +1,104 @@
+//! SHIFT + CANCEL takes back the last action on the notes and a second press puts it back. One
+//! action is every change to the notes from its first until nothing keeps it going (Workflow B).
+
+use super::Control;
+use super::record::Rec;
+use crate::message::{VERSION_QUEUE, Version};
+use crate::palette::ACCENT;
+use crate::project::Pattern;
+use crate::queue::Producer;
+use crate::store::Store;
+use crate::store::note::Key;
+
+/// The kept notes, each tree held by it, and whether the next press redoes (S2): the version from
+/// before the last action, or after an undo the one it took back.
+pub(super) struct Kept {
+    pub patterns: [Pattern; 16],
+    pub redo: bool,
+}
+
+impl Control {
+    /// A change begins or joins the action (S1, S2). Unless one is open, it lets go of the kept
+    /// version (`forget`), keeps the project's notes as they are before the change and opens one.
+    pub(super) fn changes(&mut self, store: &mut Store<'_>) {
+        if !self.open {
+            self.forget(store);
+            self.kept = Some(self.hold_notes(false, store));
+            self.open = true;
+        }
+    }
+
+    /// Lets go of the kept version's trees, which wait for the report of the latest version sent
+    /// (`unreported`, S12): the audio part may read a tree it switched away from until then, and
+    /// the kept version's hold kept those blocks out of the waiting ring when the audio part let
+    /// go.
+    pub(super) fn forget(&mut self, store: &mut Store<'_>) {
+        if let Some(kept) = self.kept.take() {
+            for tree in kept.patterns.iter().flat_map(|pattern| pattern.tracks) {
+                store.release(tree, self.unreported);
+            }
+        }
+    }
+
+    /// Whether something keeps the action going (S1): REC on, a held step, the open NOTE panel or
+    /// the removal a length or signature change runs.
+    pub(super) fn going(&self) -> bool {
+        self.rec == Rec::On
+            || self.held_steps().next().is_some()
+            || self.view.note_panel.is_some()
+            || self.trim.is_some()
+    }
+
+    /// SHIFT + CANCEL (S4 to S7): with no kept version it says "Nothing to undo" in the accent.
+    /// Otherwise each track whose tree the kept version holds another of takes that one back
+    /// (`replace`), its own notes counted off their sounds and the kept tree's on (`counted`), and
+    /// the notes it let go of become the kept version, which the next press puts back. The action
+    /// ends, so the next change begins another, and a full pass records again (S5). "Undo" or
+    /// "Redo" shows in the accent.
+    pub(super) fn undo(
+        &mut self,
+        sample: u64,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        let Some(Kept { patterns, redo }) = self.kept else {
+            self.say("Nothing to undo", ACCENT);
+            return;
+        };
+        let live = self.hold_notes(!redo, store);
+        for (pattern, kept) in (0..).zip(patterns) {
+            for (track, tree) in (0..).zip(kept.tracks) {
+                let old = live.patterns[usize::from(pattern)].tracks[usize::from(track)];
+                if tree == old {
+                    continue;
+                }
+                // shortcut: both trees are read in full; count only the leaves they do not share
+                // if a long pattern's undo is too slow on the device.
+                for (counted, change) in [(old, -1), (tree, 1)] {
+                    for note in store.reader().notes(counted, Key::at(0, 0)) {
+                        self.counted(pattern, track, note.sound, change);
+                    }
+                }
+                self.replace(pattern, track, tree, sample, versions, store);
+            }
+        }
+        self.forget(store);
+        self.kept = Some(live);
+        self.open = false;
+        self.full = false;
+        self.say(if redo { "Redo" } else { "Undo" }, ACCENT);
+    }
+
+    /// The project's notes as they are now, kept, with every tree held.
+    fn hold_notes(&self, redo: bool, store: &mut Store<'_>) -> Kept {
+        for pattern in &self.project.patterns {
+            for &tree in &pattern.tracks {
+                store.hold(tree);
+            }
+        }
+        Kept {
+            patterns: self.project.patterns,
+            redo,
+        }
+    }
+}
