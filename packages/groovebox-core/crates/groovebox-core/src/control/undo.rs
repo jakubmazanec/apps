@@ -42,20 +42,19 @@ impl Control {
         }
     }
 
-    /// Whether at least `blocks` are free once the kept version gave way (S10). With fewer, that of
-    /// an ended action goes silently, since the change replaces it anyway, and that of the open
-    /// action, when some kept tree differs from the live one and is not empty, with "Undo lost" in
-    /// red: the action then lasts without undo. Only such a tree frees memory when let go of.
+    /// Whether at least `blocks` are free once the kept version gave way (S10). With fewer, it gives
+    /// way when some kept tree differs from the live one and is not empty, as only such a tree
+    /// frees memory when let go of: that of an ended action silently, since the change replaces it
+    /// anyway, and that of the open action with "Undo lost" in red, which then lasts without undo.
     pub(super) fn room(&mut self, blocks: usize, store: &mut Store<'_>) -> bool {
         if store.free() < blocks
             && let Some(kept) = &self.kept
-            && (!self.open
-                || kept
-                    .patterns
-                    .iter()
-                    .zip(&self.project.patterns)
-                    .flat_map(|(kept, live)| kept.tracks.into_iter().zip(live.tracks))
-                    .any(|(kept, live)| kept != live && kept.0.is_some()))
+            && kept
+                .patterns
+                .iter()
+                .zip(&self.project.patterns)
+                .flat_map(|(kept, live)| kept.tracks.into_iter().zip(live.tracks))
+                .any(|(kept, live)| kept != live && kept.0.is_some())
         {
             self.forget(store);
             if self.open {

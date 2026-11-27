@@ -1045,6 +1045,25 @@ fn the_kept_version_of_an_ended_action_gives_way_without_a_word() {
 }
 
 #[test]
+fn the_kept_version_of_an_ended_action_that_would_free_nothing_stays() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    // The tap's undo keeps the empty track, which frees no block when let go of.
+    rig.tap(100, Button::Step(4));
+    rig.step(110);
+    fill_until(&rig, RESERVE - 1);
+
+    rig.tap(200, Button::Step(8));
+    rig.step(210);
+
+    assert_eq!(on(&rig, 0), [entered(4, syn_1, 60)]);
+    assert_eq!(said(&rig), Some(("Not enough memory", RECORD)));
+    shift_cancel(&mut rig, 300);
+    assert_eq!(on(&rig, 0), []);
+    assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+}
+
+#[test]
 fn a_tap_still_short_is_refused_with_not_enough_memory() {
     let queue = Queue::new();
     let (mut rig, _) = cancelled_chord(&queue);
