@@ -493,10 +493,7 @@ fn a_pad_held_over_an_undo_while_recording_goes_in_as_the_next_action() {
 fn an_undo_while_recording_lets_a_full_pass_record_again() {
     let queue = Queue::new();
     let (mut rig, syn_1, _) = recording(&queue);
-    // The pass begins with 2 bars, the row below 1 bar, rather than a note: an undo that differs
-    // from the live notes would give way before the pass is full (S10).
-    on_bars(&mut rig, 10_000);
-    choose(&mut rig, 10_100, 0, &[Button::Down]);
+    hit_and_release(&mut rig, 24_000, 25_000);
     rig.hit(30_000, 0, 100);
     rig.step(30_128);
     fill_until(&rig, RESERVE);
@@ -504,7 +501,7 @@ fn an_undo_while_recording_lets_a_full_pass_record_again() {
     let block = unsafe { rig.notes.store() }.take();
     rig.release(31_000, 0);
     rig.step(31_128);
-    assert_eq!(on(&rig, 0), []);
+    assert_eq!(on(&rig, 0), [played(1_920, 80, syn_1)]);
     assert_eq!(said(&rig), Some(("Full", RECORD)));
 
     // SAFETY: as above. The block goes back, so the note memory has room again.
@@ -512,7 +509,7 @@ fn an_undo_while_recording_lets_a_full_pass_record_again() {
     store.hold(Tree(Some(block)));
     store.release(Tree(Some(block)), None);
     shift_cancel(&mut rig, 32_000);
-    assert_eq!(rig.control.project.patterns[0].bars, 1);
+    assert_eq!(on(&rig, 0), []);
     hit_and_release(&mut rig, 48_000, 49_000);
     rig.step(50_000);
 
