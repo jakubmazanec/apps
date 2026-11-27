@@ -776,12 +776,12 @@ Rejected: adding the new note next to the old one, and cutting notes where the l
     the panel or let go of the step first.
   - Its release does nothing, whichever of SHIFT and CANCEL goes up first.
 - **One action** is every change to the notes from its first until nothing keeps it going. Recording
-  keeps it going, and so do a held step, the open NOTE panel and a held erase. A change made while
-  none of these lasts is an action by itself. A hold is every strip turn and every pad that adds or
-  removes under it, and a step tapped meanwhile. An action begins at its first change, so a pass
-  that recorded nothing, or a hold that changed nothing, leaves the action before it undoable.
-  Separate actions inside a pass would each replace the pass's undo, so a pass is one. The actions
-  are:
+  keeps it going, and so do a held step, the open NOTE panel, a held erase and the removal a length
+  or signature change runs. A change made while none of these lasts is an action by itself. A hold
+  is every strip turn and every pad that adds or removes under it, and a step tapped meanwhile. An
+  action begins at its first change, so a pass that recorded nothing, or a hold that changed
+  nothing, leaves the action before it undoable. Separate actions inside a pass would each replace
+  the pass's undo, so a pass is one. The actions are:
   - a whole recording pass, from REC on to REC off, on any track and whether by pads, steps or the
     NOTE panel;
   - adding or removing notes;

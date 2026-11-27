@@ -449,17 +449,18 @@ memory" in red; removals may use the reserve. Everything in the pool is one of: 
 versions on their way to the sound side, the undo and redo versions, the clipboard, the autosave
 snapshot and free blocks.
 
-**When an action does not fit,** things give way in this order, each shown in the header: the kept
-version of an action that has ended (the redo version after an undo), silently, since the change
-replaces it anyway; then that of the action going on, when it differs from the live notes, with the
-question for a deliberate action and UNDO LOST during recording, a held step or the NOTE panel; then
-the action is refused: step entry and paste say NOT ENOUGH MEMORY, a paste being all or nothing;
-recording keeps the pad sounding but stores nothing and shows FULL for the rest of the pass; a
-pressure curve that does not fit is dropped before its note. The action going on then lasts without
-undo, so a press of SHIFT + CANCEL after it says "Nothing to undo". **The clipboard is never taken
-away** for memory; only deleting a sound whose notes it holds empties it (see "Deleting a sound in
-use"). A length or signature change frees memory only without undo; with it, the question makes sure
-it fits, and its removal makes the same check as any change.
+**When an action does not fit,** things give way in this order: the kept version of an action that
+has ended (the redo version after an undo), silently, since the change replaces it anyway; then that
+of the action going on, when it differs from the live notes, with the question for a deliberate
+action and UNDO LOST during recording, a held step or the NOTE panel; then the action is refused:
+step entry and paste say NOT ENOUGH MEMORY, a paste being all or nothing; recording keeps the pad
+sounding but stores nothing and shows FULL for the rest of the pass; a pressure curve that does not
+fit is dropped before its note. The first step is silent; the lost undo and the refusals are shown
+in the header. The action going on then lasts without undo, so a press of SHIFT + CANCEL after it
+says "Nothing to undo". **The clipboard is never taken away** for memory; only deleting a sound
+whose notes it holds empties it (see "Deleting a sound in use"). A length or signature change frees
+memory only without undo; with it, the question makes sure it fits, and its removal makes the same
+check as any change.
 
 ## The files and their format
 
