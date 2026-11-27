@@ -62,9 +62,11 @@ impl Control {
     }
 
     /// Deletes `sound` from the project (S14) and keeps its number, so that `step` sends its
-    /// `DeleteSound`, stamped with `sample`, before any later event (S17). First every track of
-    /// every pattern loses the sound's notes, each changed track through `edit` (S21), whose
-    /// versions play `EDIT_LEAD` later: the audio part forgets the sound before they apply (S22).
+    /// `DeleteSound`, stamped with `sample`, before any later event (S17). First it lets go of the
+    /// kept version, undo or redo (`forget`, S11), and every track of every pattern loses the
+    /// sound's notes, each changed track through `replace` (S21), which begins no action, and
+    /// whose versions play `EDIT_LEAD` later: the audio part forgets the sound before they apply
+    /// (S22).
     pub(super) fn delete_sound(
         &mut self,
         sound: SoundNumber,
@@ -72,14 +74,16 @@ impl Control {
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) {
+        self.forget(store);
         for pattern in 0..16 {
             for track in 0..4 {
                 let tree = self.project.patterns[usize::from(pattern)].tracks[usize::from(track)];
-                // shortcut: a delete whose copies need more blocks than are free panics; Milestone
-                // 4's give-way order replaces it
+                // shortcut: a delete whose copies need more blocks than are free even once undo
+                // gave way panics; make it run in steps that wait for reports, as a length
+                // change's removal does, if a project can be that full
                 let kept = store.remove(tree, Key::at(0, 0), Key::MAX, |note| note.sound == sound);
                 if kept != tree {
-                    self.edit(pattern, track, kept, sample, versions, store);
+                    self.replace(pattern, track, kept, sample, versions, store);
                 }
             }
         }

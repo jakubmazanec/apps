@@ -2,7 +2,9 @@
 //! tap, OK or CANCEL on a cell, everything under one hold of the steps, the NOTE panel from open to
 //! close and a whole recording pass. At 120 BPM in 4/4 a beat is 24,000 samples and a tick 12.5.
 
+use super::library::row;
 use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
+use super::pool::asking;
 use super::sample_sounds::library;
 use super::timing::{SYN_1, THREE_FOUR, bar_at, bars_page, choose, meter, on_bars, playing_4_bars};
 use super::*;
@@ -491,7 +493,10 @@ fn a_pad_held_over_an_undo_while_recording_goes_in_as_the_next_action() {
 fn an_undo_while_recording_lets_a_full_pass_record_again() {
     let queue = Queue::new();
     let (mut rig, syn_1, _) = recording(&queue);
-    hit_and_release(&mut rig, 24_000, 25_000);
+    // The pass begins with 2 bars, the row below 1 bar, rather than a note: an undo that differs
+    // from the live notes would give way before the pass is full (S10).
+    on_bars(&mut rig, 10_000);
+    choose(&mut rig, 10_100, 0, &[Button::Down]);
     rig.hit(30_000, 0, 100);
     rig.step(30_128);
     fill_until(&rig, RESERVE);
@@ -499,7 +504,7 @@ fn an_undo_while_recording_lets_a_full_pass_record_again() {
     let block = unsafe { rig.notes.store() }.take();
     rig.release(31_000, 0);
     rig.step(31_128);
-    assert_eq!(on(&rig, 0), [played(1_920, 80, syn_1)]);
+    assert_eq!(on(&rig, 0), []);
     assert_eq!(said(&rig), Some(("Full", RECORD)));
 
     // SAFETY: as above. The block goes back, so the note memory has room again.
@@ -507,7 +512,7 @@ fn an_undo_while_recording_lets_a_full_pass_record_again() {
     store.hold(Tree(Some(block)));
     store.release(Tree(Some(block)), None);
     shift_cancel(&mut rig, 32_000);
-    assert_eq!(on(&rig, 0), []);
+    assert_eq!(rig.control.project.patterns[0].bars, 1);
     hit_and_release(&mut rig, 48_000, 49_000);
     rig.step(50_000);
 
@@ -881,4 +886,349 @@ fn the_cant_undo_question_draws_its_first_line() {
             Some("Can't undo. Delete 24 notes?")
         )
     ));
+}
+
+/// Hears the report of every version sent, at `sample`.
+fn report(rig: &mut Rig<'_>, sample: u64) {
+    for version in versions(rig) {
+        rig.applied(version.number, sample);
+    }
+}
+
+/// `recording` with a note put on T1 by hand before the pass, whose first hit went in at 25,000
+/// with its version reported: only the pass's undo holds the put note's leaf.
+fn one_hit_in(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber) {
+    let (mut rig, syn_1, _) = recording(queue);
+    put(&mut rig, 0, 0, &[entered(12, syn_1, 60)]);
+    hit_and_release(&mut rig, 24_000, 25_000);
+    rig.step(26_000);
+    report(&mut rig, 27_000);
+    (rig, syn_1)
+}
+
+#[test]
+fn a_pass_short_of_room_drops_its_undo_and_says_undo_lost() {
+    let queue = Queue::new();
+    let (mut rig, syn_1) = one_hit_in(&queue);
+    // The put note's leaf brings the note memory to `RESERVE` free.
+    fill_until(&rig, RESERVE - 1);
+
+    hit_and_release(&mut rig, 48_000, 49_000);
+    rig.step(50_000);
+
+    assert_eq!(
+        on(&rig, 0),
+        [
+            played(1_920, 80, syn_1),
+            played(3_840, 80, syn_1),
+            entered(12, syn_1, 60)
+        ]
+    );
+    assert_eq!(said(&rig), Some(("Undo lost", RECORD)));
+    report(&mut rig, 51_000);
+    rig.tap(60_000, Button::Rec);
+    shift_cancel(&mut rig, 70_000);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
+}
+
+#[test]
+fn a_pass_still_short_once_its_undo_is_gone_is_full() {
+    let queue = Queue::new();
+    let (mut rig, syn_1) = one_hit_in(&queue);
+    fill_until(&rig, RESERVE - 2);
+
+    hit_and_release(&mut rig, 48_000, 49_000);
+    rig.step(50_000);
+
+    assert_eq!(
+        on(&rig, 0),
+        [played(1_920, 80, syn_1), entered(12, syn_1, 60)]
+    );
+    assert_eq!(versions(&mut rig), []);
+    assert_eq!(said(&rig), Some(("Full", RECORD)));
+    rig.tap(60_000, Button::Rec);
+    shift_cancel(&mut rig, 70_000);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
+}
+
+#[test]
+fn a_take_dropped_short_of_room_costs_the_pass_no_undo() {
+    let queue = Queue::new();
+    let (mut rig, _) = one_hit_in(&queue);
+    rig.hit(72_000, 0, 100);
+    on_bars(&mut rig, 73_000);
+    // 3/4, the row above 4/4, cuts the put note, and the held take starts past the new bar's end.
+    choose(&mut rig, 73_100, 1, &[Button::Up]);
+    rig.tap(73_200, Button::Ok);
+    rig.step(74_000);
+    report(&mut rig, 75_000);
+    fill_until(&rig, RESERVE - 1);
+
+    rig.release(76_000, 0);
+    rig.step(77_000);
+
+    assert_eq!(said(&rig), None);
+    rig.tap(80_000, Button::Rec);
+    shift_cancel(&mut rig, 81_000);
+    assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+}
+
+#[test]
+fn pressure_short_of_room_drops_the_passs_undo_before_its_curve() {
+    let queue = Queue::new();
+    let (mut rig, _) = one_hit_in(&queue);
+    // A curve's first block needs one more than `RESERVE` free, which the put note's leaf brings.
+    fill_until(&rig, RESERVE);
+
+    rig.hit(48_000, 0, 100);
+    rig.queue(
+        48_250,
+        Input::PadPressure {
+            pad: 0,
+            pressure: 40,
+        },
+    );
+    rig.step(48_400);
+    assert_eq!(said(&rig), Some(("Undo lost", RECORD)));
+    rig.release(49_000, 0);
+    rig.step(50_000);
+
+    assert!(on(&rig, 0)[1].curve.is_some());
+}
+
+#[test]
+fn pressure_on_a_started_curve_costs_no_undo() {
+    let queue = Queue::new();
+    let (mut rig, _) = one_hit_in(&queue);
+    let pressure = |pressure| Input::PadPressure { pad: 0, pressure };
+    rig.hit(48_000, 0, 100);
+    rig.queue(48_250, pressure(40));
+    rig.step(48_400);
+    // A new curve would need one more block than is free, a point of a started one none.
+    fill_until(&rig, RESERVE);
+
+    rig.queue(48_500, pressure(60));
+    rig.step(48_600);
+
+    assert_eq!(said(&rig), None);
+}
+
+/// `two_synths` whose CANCEL on step 4 took out a chord put there by hand, with its version
+/// reported: only the CANCEL's undo holds the chord's leaf.
+fn cancelled_chord(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber) {
+    let (mut rig, syn_1, _) = two_synths(queue);
+    put(
+        &mut rig,
+        0,
+        0,
+        &[entered(3, syn_1, 60), entered(3, syn_1, 64)],
+    );
+    rig.control.view.steps = StepCursor { bar: 0, step: 3 };
+    rig.tap(100, Button::Cancel);
+    rig.step(110);
+    assert_eq!(on(&rig, 0), []);
+    report(&mut rig, 200);
+    (rig, syn_1)
+}
+
+#[test]
+fn the_kept_version_of_an_ended_action_gives_way_without_a_word() {
+    let queue = Queue::new();
+    let (mut rig, syn_1) = cancelled_chord(&queue);
+    fill_until(&rig, RESERVE - 1);
+
+    rig.tap(300, Button::Step(4));
+    rig.step(310);
+
+    assert_eq!(on(&rig, 0), [entered(4, syn_1, 60)]);
+    assert_eq!(said(&rig), None);
+    shift_cancel(&mut rig, 400);
+    assert_eq!(on(&rig, 0), []);
+    assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+}
+
+#[test]
+fn a_tap_still_short_is_refused_with_not_enough_memory() {
+    let queue = Queue::new();
+    let (mut rig, _) = cancelled_chord(&queue);
+    fill_until(&rig, RESERVE - 2);
+
+    rig.tap(300, Button::Step(4));
+    rig.step(310);
+
+    assert_eq!(on(&rig, 0), []);
+    assert_eq!(said(&rig), Some(("Not enough memory", RECORD)));
+    shift_cancel(&mut rig, 400);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
+}
+
+#[test]
+fn a_strip_turn_short_of_room_drops_the_holds_undo() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    put(&mut rig, 0, 0, &[entered(4, syn_1, 60)]);
+    rig.press(100, Button::Step(4));
+    // VELOCITY is encoder 2.
+    rig.turn(200, 1, -1);
+    rig.step(300);
+    report(&mut rig, 400);
+    fill_until(&rig, RESERVE - 1);
+
+    rig.turn(500, 1, -1);
+    rig.step(600);
+
+    assert_eq!(
+        on(&rig, 0),
+        [Note {
+            velocity: 125,
+            ..entered(4, syn_1, 60)
+        }]
+    );
+    assert_eq!(said(&rig), Some(("Undo lost", RECORD)));
+}
+
+#[test]
+fn a_removal_short_of_room_drops_the_length_changes_undo() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 2;
+    put(&mut rig, 0, 0, &[in_bar(0, syn_1), in_bar(1, syn_1)]);
+    on_bars(&mut rig, 0);
+    // 1 bar, the row above 2 bars.
+    choose(&mut rig, 100, 0, &[Button::Up]);
+    rig.step(110);
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::DeleteNotes {
+            count: 1,
+            change: Change::Length(1),
+            undoable: true
+        })
+    );
+    // The removal's copy of T1's leaf leaves one block short of `RESERVE`, and once T1 has it only
+    // the undo holds the old leaf.
+    fill_until(&rig, RESERVE);
+
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+    // The old leaf waits for the removal's version.
+    report(&mut rig, 300);
+    rig.step(310);
+
+    assert!(rig.control.trim.is_none());
+    assert_eq!(on(&rig, 0), [in_bar(0, syn_1)]);
+    assert_eq!(said(&rig), Some(("Undo lost", RECORD)));
+    shift_cancel(&mut rig, 400);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
+    assert_eq!(rig.control.project.patterns[0].bars, 1);
+}
+
+#[test]
+fn deleting_a_sound_empties_undo_and_redo() {
+    // Syn 2's note only in the redo, only in the undo, and on T1, which the delete changes as no
+    // action.
+    for (taps, undone, uses) in [
+        (1, true, "On 1 pad"),
+        (2, false, "On 1 pad"),
+        (1, false, "On 1 pad, 1 note"),
+    ] {
+        let queue = Queue::new();
+        let (mut rig, _, _) = two_synths(&queue);
+        rig.hit(10, 1, 100);
+        rig.release(20, 1);
+        for tap in 0..taps {
+            rig.tap(100 + 10 * tap, Button::Step(4));
+        }
+        if undone {
+            shift_cancel(&mut rig, 200);
+        }
+        // POOL opens on the selected Syn 2, whose DELETE's question OK answers.
+        rig.menu(300, 5);
+        rig.tap(310, Button::Ok);
+        rig.tap(320, Button::Ok);
+        rig.step(330);
+        assert!(
+            shows(
+                &rig.control,
+                &asking(
+                    &rig,
+                    ("Syn 2", TEXT),
+                    &[
+                        row("Syn 1", Some("synth  pad 1")),
+                        row("Syn 2", Some("synth  pad 2"))
+                    ],
+                    &[
+                        ("Delete Syn 2?", TEXT),
+                        (uses, DIM),
+                        ("OK deletes, Cancel keeps", DIM),
+                    ]
+                )
+            ),
+            "{taps} {undone}"
+        );
+
+        rig.tap(400, Button::Ok);
+        rig.step(410);
+        shift_cancel(&mut rig, 500);
+
+        assert_eq!(
+            said(&rig),
+            Some(("Nothing to undo", ACCENT)),
+            "{taps} {undone}"
+        );
+        assert_eq!(on(&rig, 0), [], "{taps} {undone}");
+    }
+}
+
+#[test]
+fn remove_unused_empties_undo_and_redo() {
+    // Syn 2's note only in the redo, then only in the undo.
+    for undone in [true, false] {
+        let queue = Queue::new();
+        let (mut rig, _, syn_2) = two_synths(&queue);
+        rig.hit(10, 1, 100);
+        rig.release(20, 1);
+        rig.tap(100, Button::Step(4));
+        if undone {
+            shift_cancel(&mut rig, 200);
+        } else {
+            rig.tap(200, Button::Step(4));
+        }
+        rig.step(210);
+        // Pad 2 emptied by hand leaves Syn 2 unused, and POOL opens on Remove unused.
+        rig.control.project.put(1, None);
+        rig.menu(300, 5);
+        rig.tap(310, Button::Ok);
+        rig.tap(320, Button::Ok);
+        rig.step(330);
+        assert!(rig.control.project.pool.get(syn_2).is_none(), "{undone}");
+
+        shift_cancel(&mut rig, 400);
+
+        assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)), "{undone}");
+    }
+}
+
+#[test]
+fn a_sound_deleted_while_recording_leaves_the_pass_without_undo() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = recording(&queue);
+    hit_and_release(&mut rig, 24_000, 25_000);
+    // POOL opens on the selected Syn 1, and DELETE's question on Syn 2 below it.
+    rig.menu(30_000, 5);
+    rig.tap(30_100, Button::Down);
+    rig.tap(30_200, Button::Ok);
+    rig.tap(30_300, Button::Ok);
+    rig.tap(30_400, Button::Ok);
+    hit_and_release(&mut rig, 48_000, 49_000);
+    rig.tap(60_000, Button::Rec);
+    rig.step(61_000);
+    assert_eq!(
+        on(&rig, 0),
+        [played(1_920, 80, syn_1), played(3_840, 80, syn_1)]
+    );
+
+    shift_cancel(&mut rig, 70_000);
+
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
 }

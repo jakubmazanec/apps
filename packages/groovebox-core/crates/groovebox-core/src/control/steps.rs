@@ -119,8 +119,8 @@ impl Control {
     /// Enters a note of the selected sound in the sixteenth of `place`. It starts the sixteenth, is
     /// a sixteenth long, has velocity 127 and no pressure curve, and its pitch is `pitch`, or where
     /// the sound plays unchanged in PADS mode, and in KEYS mode the last key played, or the C of
-    /// the octave before any key. With fewer than `RESERVE` blocks free no note goes in, and "Not
-    /// enough memory" shows in red instead (S19).
+    /// the octave before any key. With fewer than `RESERVE` blocks free once undo gave way
+    /// (`room`), no note goes in, and "Not enough memory" shows in red instead (S19).
     pub(super) fn enter_note(
         &mut self,
         place: StepCursor,
@@ -129,10 +129,10 @@ impl Control {
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) {
-        let Some(sound) = self.selected() else {
+        let Some(&sound) = self.selected() else {
             return;
         };
-        if store.free() < RESERVE {
+        if !self.room(RESERVE, store) {
             self.say("Not enough memory", RECORD);
             return;
         }

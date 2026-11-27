@@ -1211,7 +1211,8 @@ impl Control {
     /// starts it at its defaults (S15). While a question is open only OK and a tap of CANCEL answer
     /// it. OK on SAMPLES' DELETE deletes the file (`delete_file`) unless the import replaces a
     /// file; on POOL's DELETE it deletes the sound (`delete_sound`) and moves the cursor to the row
-    /// above (S16); on Remove unused it deletes every sound unused at that moment; on Delete notes
+    /// above (S16); on Remove unused it lets go of the kept version (`forget`, S11) and deletes
+    /// every sound unused at that moment; on Delete notes
     /// it applies the change (`reshape`), keeping its undo unless it asked "Can't undo.". The
     /// arrows, - and + are taken too, and the other controls act as with a picker open. While the
     /// NOTE panel is open the controls act as with a picker open, but the arrows, - and + move its
@@ -1317,6 +1318,7 @@ impl Control {
             }
             Button::Ok if self.view.question == Some(Question::RemoveUnused) => {
                 self.view.question = None;
+                self.forget(store);
                 for sound in self.project.unused() {
                     self.unsent
                         .push(sound)

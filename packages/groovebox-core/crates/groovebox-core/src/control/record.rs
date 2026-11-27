@@ -108,7 +108,8 @@ impl Control {
 
     /// Pressure `value` at `sample` from `source`, or from the channel for every held note with
     /// `None`: it goes into the curve of each such note that records, which starts at its first
-    /// pressure (`Curve::start`, S15). Its ticks are counted from the hit's.
+    /// pressure (`Curve::start`, S15) once undo gave way to its first block (`room`, S10). Its
+    /// ticks are counted from the hit's.
     pub(super) fn pressure(
         &mut self,
         source: Option<Source>,
@@ -119,6 +120,18 @@ impl Control {
         // Notes record only while the player plays, which alone has ticks.
         if self.notes.taken().next().is_none() {
             return;
+        }
+        let starts = |take: &mut Take| take.curve.is_none() && !take.pressed;
+        if match source {
+            Some(source) => self.notes.take_mut(source).is_some_and(starts),
+            None => self
+                .notes
+                .taken()
+                .filter_map(|note| note.take.as_mut())
+                .any(starts),
+        } {
+            // `Curve::start` takes a block only while more than `RESERVE` are free.
+            self.room(RESERVE + 1, store);
         }
         let tick = self.played_tick(sample);
         let press = |take: &mut Take| {
@@ -256,25 +269,28 @@ impl Control {
     /// it lets go of `tree`, unless that is the track's, replaces a note of the same sound, pitch
     /// and start (counting it only when it replaced none) and raises `moment` past the start's
     /// sample in its pass (S12). The note takes the take's curve, which goes back first when fewer
-    /// than `RESERVE` blocks are free with it (Project model: the curve gives way first). It gives
-    /// `tree` itself for a take it drops: one whose sound left the pool or whose bar or place no
-    /// longer fits the pattern, and any once the pass is full or with fewer than `RESERVE` blocks
-    /// free even without its curve, which make the pass full and show "Full" (S13, S14). A dropped
-    /// take gives its curve back.
+    /// than `RESERVE` blocks are free with it once undo gave way (`room`, S10; Project model: the
+    /// curve gives way first). It gives `tree` itself for a take it drops: one whose sound left the
+    /// pool or whose bar or place no longer fits the pattern, and any once the pass is full or with
+    /// fewer than `RESERVE` blocks free even without its curve, which make the pass full and show
+    /// "Full" (S13, S14). A dropped take gives its curve back.
     fn recorded(&mut self, tree: Tree, note: notes::Note, end: u64, store: &mut Store<'_>) -> Tree {
         let take = note.take.expect("a recorded note has a take");
         let pattern = self.project.patterns[usize::from(take.pattern)];
         let bar_ticks = self.project.signature.bar_ticks();
+        let fits = self.project.pool.get(take.sound).is_some()
+            && take.bar < pattern.bars
+            && u32::from(take.place) < bar_ticks;
         let mut curve = take.curve.map(|curve| curve.block());
-        if store.free() < RESERVE
+        // A dropped take gives its curve back below, so it costs no undo.
+        if fits
+            && !self.full
+            && !self.room(RESERVE, store)
             && let Some(block) = curve.take()
         {
             store.give_back(block);
         }
-        let fits = self.project.pool.get(take.sound).is_some()
-            && take.bar < pattern.bars
-            && u32::from(take.place) < bar_ticks;
-        if fits && (self.full || store.free() < RESERVE) {
+        if fits && (self.full || !self.room(RESERVE, store)) {
             self.full = true;
             self.say("Full", RECORD);
         }

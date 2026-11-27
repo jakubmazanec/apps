@@ -182,9 +182,10 @@ impl Control {
     /// waits for reports.
     ///
     /// Its decisions count the free blocks (`Store::free`), which reports do not change, so when
-    /// they come changes nothing it sends. Unless fewer than `RESERVE` are free while it holds a
-    /// tree of its own, it removes the track's next range from its tree, or from the track's: the
-    /// bars past a new length, or the tail of a bar past a new bar's end. Each note goes off its
+    /// they come changes nothing it sends. Unless fewer than `RESERVE` are free once undo gave way
+    /// (`room`, S10) while it holds a tree of its own, it removes the track's next range from its
+    /// tree, or from the track's: the bars past a new length, or the tail of a bar past a new
+    /// bar's end. Each note goes off its
     /// sound's count. `remove` gives a root nobody holds, so it holds the new tree before it lets
     /// go of the one it replaces. Once the track is done, or with fewer than `RESERVE` free, its
     /// tree takes the track's place (`edit`): the current pattern's is published, another's is
@@ -196,7 +197,7 @@ impl Control {
         store: &mut Store<'_>,
     ) -> ControlFlow<()> {
         let mut trim = self.trim.expect("`step` removes only while a removal runs");
-        let short = store.free() < RESERVE;
+        let short = !self.room(RESERVE, store);
         if !short || trim.tree.is_none() {
             if store.ready() < RESERVE && store.waiting() {
                 return ControlFlow::Break(());

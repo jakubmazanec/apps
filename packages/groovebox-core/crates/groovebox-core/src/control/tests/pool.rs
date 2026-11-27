@@ -63,7 +63,12 @@ fn pool_saying(
 }
 
 /// `pool` under the question of these `lines`.
-fn asking(rig: &Rig<'_>, sound: (&str, Color), rows: &[Row], lines: &[(&str, Color)]) -> Screen {
+pub(super) fn asking(
+    rig: &Rig<'_>,
+    sound: (&str, Color),
+    rows: &[Row],
+    lines: &[(&str, Color)],
+) -> Screen {
     let mut screen = pool(rig, sound, rows);
     draw_question(&mut screen, lines);
     screen

@@ -4,7 +4,7 @@
 use super::Control;
 use super::record::Rec;
 use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
-use crate::palette::ACCENT;
+use crate::palette::{ACCENT, RECORD};
 use crate::project::{Pattern, Signature};
 use crate::queue::Producer;
 use crate::store::Store;
@@ -40,6 +40,28 @@ impl Control {
                 store.release(tree, self.unreported);
             }
         }
+    }
+
+    /// Whether at least `blocks` are free once the kept version gave way (S10). With fewer, that of
+    /// an ended action goes silently, since the change replaces it anyway, and that of the open
+    /// action, when some kept tree differs from the live one, with "Undo lost" in red: the action
+    /// then lasts without undo.
+    pub(super) fn room(&mut self, blocks: usize, store: &mut Store<'_>) -> bool {
+        if store.free() < blocks
+            && let Some(kept) = &self.kept
+            && (!self.open
+                || kept
+                    .patterns
+                    .iter()
+                    .zip(&self.project.patterns)
+                    .any(|(kept, live)| kept.tracks != live.tracks))
+        {
+            self.forget(store);
+            if self.open {
+                self.say("Undo lost", RECORD);
+            }
+        }
+        store.free() >= blocks
     }
 
     /// Whether something keeps the action going (S1): REC on, a held step, the open NOTE panel or

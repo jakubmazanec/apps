@@ -131,12 +131,13 @@ impl Control {
     /// (S18); PITCH stops all of them where the first note reaches 0 or 127, and
     /// POSITION where the first edited cell, with notes or without, reaches the pattern's first or
     /// last grid position, so no edited note lands on another. A turn that changes nothing does
-    /// nothing, and with fewer than `RESERVE` blocks free none changes and "Not enough memory"
-    /// shows in red. The edited notes leave the track's tree and go back changed, read from the old
-    /// tree, which the track holds until `edit`. A moved note replaces a note of the sound and
-    /// pitch where it lands, which goes off its counts, and every held step moves by the same
-    /// number (`held`), so each stands for the sixteenth its notes moved to. The NOTE panel's cell
-    /// moves with its notes too: POSITION moves the step cursor and, on ROLL, PITCH its row.
+    /// nothing, and with fewer than `RESERVE` blocks free once undo gave way (`room`) none changes
+    /// and "Not enough memory" shows in red. The edited notes leave the track's tree and go back
+    /// changed, read from the old tree, which the track holds until `edit`. A moved note replaces a
+    /// note of the sound and pitch where it lands, which goes off its counts, and every held step
+    /// moves by the same number (`held`), so each stands for the sixteenth its notes moved to. The
+    /// NOTE panel's cell moves with its notes too: POSITION moves the step cursor and, on ROLL,
+    /// PITCH its row.
     pub(super) fn turn_held(
         &mut self,
         kind: ItemKind,
@@ -198,7 +199,7 @@ impl Control {
         } {
             return;
         }
-        if store.free() < RESERVE {
+        if !self.room(RESERVE, store) {
             self.say("Not enough memory", RECORD);
             return;
         }
@@ -286,7 +287,8 @@ impl Control {
     /// A hit of `sound` at `pitch` under held steps (S15). On each sixteenth the held steps stand
     /// for, the earlier step owning one that two share, it removes the notes of `sound` there, of
     /// `pitch` in KEYS mode and of every pitch in PADS mode, or where it removed none adds a
-    /// step-entered note at `pitch`. Once fewer than `RESERVE` blocks are free no note goes in and
+    /// step-entered note at `pitch`. Once fewer than `RESERVE` blocks are free even when undo gave
+    /// way (`room`) no note goes in and
     /// "Not enough memory" shows in red, while the removals go ahead. The changes are one new tree
     /// and one version, and a hit that changes nothing sends none.
     pub(super) fn toggle_held(
@@ -319,7 +321,7 @@ impl Control {
             if removed > 0 {
                 continue;
             }
-            if store.free() < RESERVE {
+            if !self.room(RESERVE, store) {
                 self.say("Not enough memory", RECORD);
             } else {
                 tree = self.added(tree, place, sound, pitch, store);
