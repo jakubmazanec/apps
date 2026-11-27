@@ -184,13 +184,12 @@ impl Control {
     /// Its decisions count the free blocks (`Store::free`), which reports do not change, so when
     /// they come changes nothing it sends. Unless fewer than `RESERVE` are free once undo gave way
     /// (`room`, S10) while it holds a tree of its own, it removes the track's next range from its
-    /// tree, or from the track's: the bars past a new length, or the tail of a bar past a new
-    /// bar's end. Each note goes off its
-    /// sound's count. `remove` gives a root nobody holds, so it holds the new tree before it lets
-    /// go of the one it replaces. Once the track is done, or with fewer than `RESERVE` free, its
-    /// tree takes the track's place (`edit`): the current pattern's is published, another's is
-    /// swapped at once. Then it goes on to the next track, of the current pattern for a length and
-    /// of every pattern for a signature, or ends.
+    /// tree, or from the track's: the bars past a new length, or the tail of a bar past a new bar's
+    /// end. Each note goes off its sound's count. `remove` gives a root nobody holds, so it holds
+    /// the new tree before it lets go of the one it replaces. Once the track is done, or with fewer
+    /// than `RESERVE` free, its tree takes the track's place (`edit`): the current pattern's is
+    /// published, another's is swapped at once. Then it goes on to the next track, of the current
+    /// pattern for a length and of every pattern for a signature, or ends.
     pub(super) fn next_removal(
         &mut self,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,

@@ -1212,14 +1212,13 @@ impl Control {
     /// it. OK on SAMPLES' DELETE deletes the file (`delete_file`) unless the import replaces a
     /// file; on POOL's DELETE it deletes the sound (`delete_sound`) and moves the cursor to the row
     /// above (S16); on Remove unused it lets go of the kept version (`forget`, S11) and deletes
-    /// every sound unused at that moment; on Delete notes
-    /// it applies the change (`reshape`), keeping its undo unless it asked "Can't undo.". The
-    /// arrows, - and + are taken too, and the other controls act as with a picker open. While the
-    /// NOTE panel is open the controls act as with a picker open, but the arrows, - and + move its
-    /// cursor and change its item (`nudge`). They do so with SHIFT held too, though not under
-    /// PADS/KEYS, which takes them. OK is taken. SHIFT + CANCEL does nothing.
-    /// SHIFT + PLAY acts. A tap of CANCEL closes the panel (`release`, S12). Opening and closing it
-    /// take the held arrows, - and + (`end_held_repeats`).
+    /// every sound unused at that moment; on Delete notes it applies the change (`reshape`),
+    /// keeping its undo unless it asked "Can't undo.". The arrows, - and + are taken too, and the
+    /// other controls act as with a picker open. While the NOTE panel is open the controls act as
+    /// with a picker open, but the arrows, - and + move its cursor and change its item (`nudge`).
+    /// They do so with SHIFT held too, though not under PADS/KEYS, which takes them. OK is taken.
+    /// SHIFT + CANCEL does nothing. SHIFT + PLAY acts. A tap of CANCEL closes the panel (`release`,
+    /// S12). Opening and closing it take the held arrows, - and + (`end_held_repeats`).
     ///
     /// Otherwise the arrows, - and + nudge (`nudge`), OK uses the item under the cursor, or acts on
     /// SAMPLES' row (`ok_in_samples`) or POOL's (`ok_in_pool`), or on STEP and ROLL enters a note

@@ -78,7 +78,7 @@ impl Control {
         for pattern in 0..16 {
             for track in 0..4 {
                 let tree = self.project.patterns[usize::from(pattern)].tracks[usize::from(track)];
-                // shortcut: a delete whose copies need more blocks than are free even once undo
+                // shortcut: a delete whose copies need more blocks than are ready even once undo
                 // gave way panics; make it run in steps that wait for reports, as a length
                 // change's removal does, if a project can be that full
                 let kept = store.remove(tree, Key::at(0, 0), Key::MAX, |note| note.sound == sound);

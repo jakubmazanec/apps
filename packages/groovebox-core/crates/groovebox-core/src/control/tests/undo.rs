@@ -537,8 +537,8 @@ fn a_kept_version_waits_for_the_latest_report_before_its_blocks_are_reused() {
         panic!("one version");
     };
 
-    // A new action lets go of the kept tree, whose own blocks, its root and the leaf the note left,
-    // wait for the version that removed the note: nothing else does.
+    // A new action lets go of the kept tree. Its root waits for the version that removed the note;
+    // the leaf the note left stays held by the trees `put` folded through, so nothing else waits.
     rig.tap(300, Button::Step(1));
     rig.step(400);
     let before = ready(&rig);
@@ -1141,7 +1141,7 @@ fn a_removal_short_of_room_drops_the_length_changes_undo() {
 
 #[test]
 fn deleting_a_sound_empties_undo_and_redo() {
-    // Syn 2's note only in the redo, only in the undo, and on T1, which the delete changes as no
+    // Syn 2's note only in the redo, only in the undo and on T1, which the delete changes as no
     // action.
     for (taps, undone, uses) in [
         (1, true, "On 1 pad"),

@@ -288,9 +288,9 @@ impl Control {
     /// for, the earlier step owning one that two share, it removes the notes of `sound` there, of
     /// `pitch` in KEYS mode and of every pitch in PADS mode, or where it removed none adds a
     /// step-entered note at `pitch`. Once fewer than `RESERVE` blocks are free even when undo gave
-    /// way (`room`) no note goes in and
-    /// "Not enough memory" shows in red, while the removals go ahead. The changes are one new tree
-    /// and one version, and a hit that changes nothing sends none.
+    /// way (`room`) no note goes in and "Not enough memory" shows in red, while the removals go
+    /// ahead. The changes are one new tree and one version, and a hit that changes nothing sends
+    /// none.
     pub(super) fn toggle_held(
         &mut self,
         sound: SoundNumber,

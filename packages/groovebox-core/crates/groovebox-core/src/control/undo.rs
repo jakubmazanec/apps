@@ -47,6 +47,8 @@ impl Control {
     /// frees memory when let go of: that of an ended action silently, since the change replaces it
     /// anyway, and that of the open action with "Undo lost" in red, which then lasts without undo.
     pub(super) fn room(&mut self, blocks: usize, store: &mut Store<'_>) -> bool {
+        // shortcut: removals never call this; about 250 in new leaves in one pass with memory full
+        // and no add between reach `Store::take`'s panic; call it for them if a pass gets that long
         if store.free() < blocks
             && let Some(kept) = &self.kept
             && kept

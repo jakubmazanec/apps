@@ -801,8 +801,9 @@ Rejected: adding the new note next to the old one, and cutting notes where the l
 - **An action too big to keep** for undo asks first instead, such as "CAN'T UNDO. CLEAR?". Too big
   means bigger than the undo budget (Project model). A recording pass cannot ask: if memory runs out
   during the pass, its undo is dropped first and the header shows UNDO LOST; if there is still no
-  room, the pads keep sounding, nothing more is stored and the header shows FULL for the rest of the
-  pass. Step entry and a paste that do not fit are refused with NOT ENOUGH MEMORY.
+  room, the pads keep sounding, nothing more is stored and the header shows FULL until the pass ends
+  or an undo or redo clears it. Step entry and a paste that do not fit are refused with NOT ENOUGH
+  MEMORY.
 - **A length or signature change that cuts notes** asks in the same way. When its undo would be too
   big to keep, the question opens "Can't undo. Delete 24 notes?" and its OK changes without undo;
   otherwise it is "Delete 24 notes?" and its OK keeps the undo (Project model).
