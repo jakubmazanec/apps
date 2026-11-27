@@ -230,6 +230,8 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
     approved: 'note-panel.png',
   },
   {title: 'ROLL in 5/4', frame: 'roll/frame-731264.png'},
+  {title: 'STEP after an undo', frame: 'undo/frame-38400.png', approved: 'step-message.png'},
+  {title: 'POOL with nothing to undo', frame: 'undo/frame-1040000.png'},
   {title: 'Every glyph of the font', frame: 'gallery/font.png', approved: 'font.png'},
   {
     title: 'Every named colour of the palette',

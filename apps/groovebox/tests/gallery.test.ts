@@ -44,6 +44,7 @@ describe('the gallery', () => {
           'step-view/',
           'steps/',
           'synth-pages/',
+          'undo/',
         ].map(async (scene) =>
           (await readdir(new URL(scene, SCENES))).map((name) => `${scene}${name}`),
         ),
