@@ -45,6 +45,9 @@ struct Press {
     used: bool,
     /// A combination took the press.
     taken: bool,
+    /// The press came while another hold decided what a pad does, so `first_deciding` never counts
+    /// it. Unlike a taken press it still taps.
+    under_hold: bool,
     /// The sample of the next repeat. A button that does not repeat has none, and a press that is
     /// taken loses it.
     repeat: Option<u64>,
@@ -86,6 +89,7 @@ impl Buttons {
             order: self.made,
             used: false,
             taken: false,
+            under_hold: false,
             repeat: REPEATING.contains(&button).then_some(sample + REPEAT_DELAY),
         });
         self.made += 1;
@@ -122,6 +126,14 @@ impl Buttons {
         }
     }
 
+    /// This button was pressed under another hold: `first_deciding` never counts it. A button that
+    /// is not held is left alone.
+    pub fn mark_under_hold(&mut self, button: Button) {
+        if let Some(press) = &mut self.presses[Self::slot(button)] {
+            press.under_hold = true;
+        }
+    }
+
     pub fn is_held(&self, button: Button) -> bool {
         self.presses[Self::slot(button)].is_some()
     }
@@ -133,9 +145,19 @@ impl Buttons {
 
     /// The one of these buttons that was pressed first, among those held and not taken.
     pub fn first_held(&self, of: &[Button]) -> Option<Button> {
+        self.earliest(of, |press| !press.taken)
+    }
+
+    /// As `first_held`, but a press that came under another hold (`mark_under_hold`) does not
+    /// count.
+    pub fn first_deciding(&self, of: &[Button]) -> Option<Button> {
+        self.earliest(of, |press| !press.taken && !press.under_hold)
+    }
+
+    fn earliest(&self, of: &[Button], counts: impl Fn(&Press) -> bool) -> Option<Button> {
         of.iter()
             .filter_map(|&button| self.presses[Self::slot(button)].as_ref())
-            .filter(|press| !press.taken)
+            .filter(|&press| counts(press))
             .min_by_key(|press| press.order)
             .map(|press| press.button)
     }
@@ -484,6 +506,22 @@ mod tests {
         buttons.release(Menu, 15);
         buttons.press(Menu, 20);
         assert_eq!(buttons.first_held(&[Menu, Page]), Some(Menu));
+    }
+
+    #[test]
+    fn a_press_under_another_hold_is_held_and_taps_but_never_decides() {
+        let mut buttons = Buttons::new();
+
+        buttons.press(Copy, 0);
+        buttons.press(Cancel, 5);
+        buttons.mark_under_hold(Cancel);
+        assert_eq!(buttons.first_held(&[Cancel, Copy]), Some(Copy));
+        assert_eq!(buttons.first_deciding(&[Cancel, Copy]), Some(Copy));
+
+        buttons.release(Copy, 10);
+        assert_eq!(buttons.first_held(&[Cancel, Copy]), Some(Cancel));
+        assert_eq!(buttons.first_deciding(&[Cancel, Copy]), None);
+        assert_eq!(buttons.release(Cancel, 15), Release::Tap);
     }
 
     #[test]

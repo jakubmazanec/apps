@@ -1250,6 +1250,8 @@ impl Control {
     ///   nothing, though a step under MENU or PAGE still shows its screen or page.
     /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
     ///   press or its release either, though under MENU or PAGE it still shows its screen or page.
+    ///   CANCEL or COPY pressed while another of them or a held step decides what a pad does never
+    ///   decides one itself (`mark_under_hold`), but its tap acts as usual.
     /// - SHIFT + CANCEL undoes or redoes the last action on the notes (`undo`) on every screen, and
     ///   does nothing with the NOTE panel open or a step held (S3). With a picker or a question
     ///   open it is CANCEL there, and under MENU or PAGE it is taken.
@@ -1310,7 +1312,11 @@ impl Control {
             return;
         }
         self.message = None;
+        let decided = self.holder().is_some();
         self.buttons.press(button, sample);
+        if decided && matches!(button, Button::Cancel | Button::Copy) {
+            self.buttons.mark_under_hold(button);
+        }
         let overlay = self.overlay();
         let picker = self.view.picker.is_some();
         let question = self.view.question.is_some();

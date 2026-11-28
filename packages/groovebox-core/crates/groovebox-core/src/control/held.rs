@@ -59,8 +59,8 @@ pub(super) enum Holder {
 
 impl Control {
     /// The one of CANCEL, COPY and the held steps (`held_steps`) that was pressed first, as a taken
-    /// CANCEL or COPY does not count (S1); none while a picker, a question or the NOTE panel is
-    /// open, as CANCEL belongs to what is open.
+    /// CANCEL or COPY or one pressed under another of these holds does not count (S1); none while
+    /// a picker, a question or the NOTE panel is open, as CANCEL belongs to what is open.
     pub(super) fn holder(&self) -> Option<Holder> {
         if self.view.picker.is_some()
             || self.view.question.is_some()
@@ -74,7 +74,7 @@ impl Control {
         for (slot, (step, _)) in counted[2..].iter_mut().zip(self.held_steps()) {
             *slot = Button::Step(step);
         }
-        Some(match self.buttons.first_held(&counted)? {
+        Some(match self.buttons.first_deciding(&counted)? {
             Button::Cancel => Holder::Cancel,
             Button::Copy => Holder::Copy,
             _ => Holder::Steps,

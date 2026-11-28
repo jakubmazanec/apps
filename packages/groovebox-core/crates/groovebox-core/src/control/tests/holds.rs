@@ -131,6 +131,56 @@ fn the_first_of_cancel_copy_and_a_step_decides_a_pad() {
 }
 
 #[test]
+fn a_cancel_pressed_under_a_step_never_decides_a_pad() {
+    // Step 5 held, then CANCEL, then step 5 let go: pad 2 plays and selects, as without CANCEL.
+    let queue = Queue::new();
+    let (mut rig, _, syn_2) = pads(&queue);
+    rig.press(10, Button::Step(4));
+    rig.press(20, Button::Cancel);
+    rig.let_go(30, Button::Step(4));
+    rig.hit(40, 1, 100);
+    rig.release(50, 1);
+    rig.let_go(60, Button::Cancel);
+    rig.step(128);
+    assert_eq!(
+        rig.sent(),
+        [
+            message(0, 40, note_on(0, 0, syn_2, 60, 100)),
+            message(1, 50, note_off(0))
+        ]
+    );
+    assert_eq!(rig.track().selected_pad, Some(1));
+}
+
+#[test]
+fn a_cancel_or_copy_pressed_under_the_other_never_decides_a_pad() {
+    // CANCEL then COPY, or COPY then CANCEL, and the first let go: pad 2 plays.
+    for (first, second) in [
+        (Button::Cancel, Button::Copy),
+        (Button::Copy, Button::Cancel),
+    ] {
+        let queue = Queue::new();
+        let (mut rig, _, syn_2) = pads(&queue);
+        rig.press(10, first);
+        rig.press(20, second);
+        rig.let_go(30, first);
+        rig.hit(40, 1, 100);
+        rig.release(50, 1);
+        rig.let_go(60, second);
+        rig.step(128);
+        assert_eq!(
+            rig.sent(),
+            [
+                message(0, 40, note_on(0, 0, syn_2, 60, 100)),
+                message(1, 50, note_off(0))
+            ],
+            "{first:?} then {second:?}"
+        );
+        assert_eq!(rig.track().selected_pad, Some(1));
+    }
+}
+
+#[test]
 fn a_step_under_cancel_or_copy_does_nothing() {
     // A step held on its own shows the values of its notes.
     let queue = Queue::new();
