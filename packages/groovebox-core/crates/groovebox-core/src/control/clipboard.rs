@@ -103,7 +103,7 @@ impl Control {
     }
 
     /// A sound is deleted (S15): the clipboard is emptied when it holds a note of `sound`, read
-    /// from its tree: the notes of its bar, the sound it copied, or any note of the tree.
+    /// from its tree: the notes of its bar, the sound it copied or any note of the tree.
     pub(super) fn empty_clip_of(&mut self, sound: SoundNumber, store: &mut Store<'_>) {
         let Some(Clip { tree, what }) = self.clip else {
             return;

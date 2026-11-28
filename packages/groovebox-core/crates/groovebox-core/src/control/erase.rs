@@ -184,7 +184,7 @@ impl Control {
     /// Ends the erase of `of`, or every erase with none, at `sample` (S9, S10). Each ended erase's
     /// removal waits in `removals` with `sample`, and `step` runs it before any later event: it
     /// takes the notes that went silent, those starting from the erase's tick up to the first tick
-    /// due at its end, or every note of its sound once it lasted a pass or more, and none when it
+    /// due at its end, or every note of its sound once it lasted a pass or more; none when it
     /// ends in the count-in. STOP and a jump end the erases at `sample` (`ended_by_transport`), as
     /// both sequencers drop every erase there. Otherwise they end at `until`, the moment the
     /// removal's version plays: `EDIT_LEAD` after `sample` and never before the latest version's

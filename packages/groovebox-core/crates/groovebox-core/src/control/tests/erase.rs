@@ -240,6 +240,31 @@ fn cancel_and_a_track_button_asks_to_clear_that_track() {
 }
 
 #[test]
+fn undo_takes_back_a_track_clear() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    let notes = [
+        entered(0, syn_1, 60),
+        entered(4, syn_2, 60),
+        entered(8, syn_1, 62),
+    ];
+    put(&mut rig, 0, 1, &notes);
+    let on_tracks = |rig: &Rig<'_>, sound| rig.control.project.pool.get(sound).unwrap().on_tracks;
+    let counts = [on_tracks(&rig, syn_1), on_tracks(&rig, syn_2)];
+    cancel_and_track(&mut rig, 100, Button::T2);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+    assert_eq!(on(&rig, 1), []);
+
+    shift_cancel(&mut rig, 300);
+
+    assert_eq!(on(&rig, 1), notes);
+    assert_eq!(counts, [[0, 2, 0, 0], [0, 1, 0, 0]]);
+    assert_eq!([on_tracks(&rig, syn_1), on_tracks(&rig, syn_2)], counts);
+    assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+}
+
+#[test]
 fn a_clear_while_playing_lets_sounding_notes_ring() {
     let queue = Queue::new();
     let (mut rig, syn_1, _) = two_synths(&queue);

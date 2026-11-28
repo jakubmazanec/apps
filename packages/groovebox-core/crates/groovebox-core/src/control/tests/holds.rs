@@ -8,7 +8,7 @@ use crate::store::note::Note;
 use std::vec;
 use view::{Picker, Screen};
 
-/// A new project on T1, STEP shown, with Syn 1 on pads 1 and 3, pad 1 selected, and Syn 2 on pad
+/// A new project on T1, STEP shown, with Syn 1 on pads 1 and 3, pad 1 selected and Syn 2 on pad
 /// 2.
 fn pads(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber, SoundNumber) {
     let mut rig = Rig::new(queue);

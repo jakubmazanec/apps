@@ -832,7 +832,7 @@ memory and work.
     held erases nothing more.
   - **What goes** is what went silent: that sound's notes on the track that were to start from the
     hit to the end of the erase, as places in the pattern. A hold across the loop point takes both
-    ends of the pattern, one of a whole pass or more takes every note of the sound, and one in the
+    ends of the pattern, one of a whole pass or more takes every note of the sound; one in the
     count-in takes none.
   - **Several pads at once** erase together, as on the EP-133, each taking only its own stretch. Two
     pads of one sound keep it silent until both are let go. At most 16 erase at once; a pad past
@@ -884,9 +884,9 @@ means "remove" on STEP and ROLL.
   - a track's notes into the current track;
   - a pattern into the current pattern, after a question.
 
-  With a picker, a question or the NOTE panel open, or under MENU or PAGE, COPY does nothing as
-  before, so nothing is pasted; with a step held it does nothing either, as SHIFT + CANCEL. With an
-  empty clipboard the header says "Nothing to paste".
+  With a picker, a question or the NOTE panel open, or under MENU or PAGE, COPY does nothing
+  (Workflow A), so nothing is pasted; with a step held it does nothing either, as SHIFT + CANCEL.
+  With an empty clipboard the header says "Nothing to paste".
 
 - **Paste replaces** what was there, and one undo takes it back:
   - a bar replaces the track's notes that start in the cursor's bar, the copied notes coming with

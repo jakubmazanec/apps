@@ -989,6 +989,9 @@ impl Control {
                 })
                 .expect("the holder is held");
             lights.0 &= !(u64::from(pointed) << Lights::PAD);
+            // shortcut: a tempo change while CANCEL or COPY is held shifts the blink's phase, as
+            // its run is rebuilt from the press at the current tempo on every call; keep a retimed
+            // run as REC armed does if it shows.
             if self.beat_blink(Run {
                 anchor: pressed,
                 tick: 0,
@@ -1069,8 +1072,10 @@ impl Control {
                 );
             }
             // A MIDI note is no control of the device, so it uses no held button, except one that
-            // adds or removes notes under held steps (`hit`). In KEYS mode it plays its own pitch
-            // from C0 to B8, the pitches the pads play, and others are ignored.
+            // adds or removes notes under held steps (`hit`) and CANCEL or COPY, which it uses
+            // when it points under them (`buttons.used()`), so their release is no tap. In KEYS
+            // mode it plays its own pitch from C0 to B8, the pitches the pads play, and others are
+            // ignored.
             Input::NoteOn { note, velocity }
                 if self.track().mode == PadMode::Pads || (12..=119).contains(&note) =>
             {

@@ -43,6 +43,9 @@ impl Control {
         };
         let count_in = matches!(self.rec, Rec::Armed(_)) && self.settings.get(COUNT_IN.id) == 1;
         // Only a jump has takes and erases to end: while stopped none is held.
+        // shortcut: an erased note at the jump's bar line can sound once before its removal plays
+        // `EDIT_LEAD` later; keep both sequencers skipping it until the removal's moment if that
+        // is heard.
         self.end_takes(sample, versions, store);
         self.end_erases(None, sample, true, messages);
         self.send(sample, MessageKind::Play { run, count_in }, messages);
