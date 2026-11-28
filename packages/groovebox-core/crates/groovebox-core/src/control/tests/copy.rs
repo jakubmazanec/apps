@@ -7,6 +7,7 @@ use super::super::clipboard::{Clip, Clipped};
 use super::erase::asks;
 use super::pattern::{count, entered, fill_until, put, ready, versions};
 use super::sample_sounds::{KICK, library, sample_on};
+use super::step_view::on_tracks;
 use super::timing::{choose, on_bars, playing_4_bars};
 use super::undo::{in_bar, on, put_each, recording, report, shift_cancel, two_synths};
 use super::*;
@@ -337,11 +338,6 @@ fn copy_track(rig: &mut Rig<'_>, sample: u64, track: Button) {
     rig.tap(sample + 10, track);
     rig.let_go(sample + 20, Button::Copy);
     rig.step(sample + 30);
-}
-
-/// The notes `sound` has on each track of pattern 1.
-fn on_tracks(rig: &Rig<'_>, sound: SoundNumber) -> [u32; 4] {
-    rig.control.project.pool.get(sound).unwrap().on_tracks
 }
 
 #[test]

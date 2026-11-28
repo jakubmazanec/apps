@@ -22,7 +22,7 @@ fn lanes(rig: &Rig<'_>) -> Vec<Lane> {
 }
 
 /// The sound's notes on each track of the current pattern.
-fn on_tracks(rig: &Rig<'_>, sound: SoundNumber) -> [u32; 4] {
+pub(super) fn on_tracks(rig: &Rig<'_>, sound: SoundNumber) -> [u32; 4] {
     rig.control.project.pool.get(sound).unwrap().on_tracks
 }
 
