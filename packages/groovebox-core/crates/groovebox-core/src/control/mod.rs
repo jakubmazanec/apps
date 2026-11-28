@@ -51,7 +51,7 @@ use crate::ui::text::SCROLL_PIXEL;
 use crate::ui::tiles::{Tile, TileState};
 use bars::{Change, Cut, LENGTHS, Trim};
 use buttons::{Buttons, REPEATING, Release};
-use clipboard::{Clip, Clipped};
+use clipboard::{Clip, Clipped, Paste};
 use core::cell::Cell;
 use core::ops::ControlFlow;
 use erase::Erasing;
@@ -273,6 +273,9 @@ pub struct Control {
     copy_at: u16,
     /// What the clipboard holds: the tree the latest copy took and what of it was copied (S13).
     clip: Option<Clip>,
+    /// The paste that `step` runs before any later event once no version waits for its report
+    /// (`next_paste`, S19).
+    paste: Option<Paste>,
     /// A bit for each key of the shown octave at whose pitch the selected sound has a note on the
     /// current track, as the latest step left them while CANCEL decides what a pad does in KEYS
     /// mode (S4); none otherwise.
@@ -343,6 +346,7 @@ impl Control {
             cancel_at: StepCursor { bar: 0, step: 0 },
             copy_at: 0,
             clip: None,
+            paste: None,
             key_notes: 0,
             note_memory: 0,
             waveform: None,
@@ -433,7 +437,11 @@ impl Control {
     /// has room for `MAX_VERSIONS_PER_EVENT` versions (`next_removal`, S15); with fewer than
     /// `RESERVE` blocks free it publishes what it has, and before a removal the step stops while
     /// fewer than `RESERVE` are ready and blocks wait for reports. While it runs the step handles
-    /// no event, and while none runs the next ended erase's removal starts (`removals`, S11). The
+    /// no event, and while none runs the next ended erase's removal starts (`removals`, S11). After
+    /// the removals and before any later event a waiting paste runs (`next_paste`, S19), once no
+    /// block waits for a version's report and the version queue has room for
+    /// `MAX_VERSIONS_PER_EVENT` versions; until then, and once after a kept version gave way for
+    /// it, the step stops there. The
     /// control part's own sequencer (`player`) advances to each event's sample before the event,
     /// and to `until` once no event is left before it; a step that stops early leaves it at the
     /// last event it handled. Its events go nowhere, and it keeps the notes that sound. After each
@@ -516,6 +524,16 @@ impl Control {
             if self.trim.is_some() {
                 if versions.free() < MAX_VERSIONS_PER_EVENT
                     || self.next_removal(versions, store).is_break()
+                {
+                    break;
+                }
+                redraw = true;
+                continue;
+            }
+            if self.paste.is_some() {
+                if store.waiting()
+                    || versions.free() < MAX_VERSIONS_PER_EVENT
+                    || self.next_paste(versions, store).is_break()
                 {
                     break;
                 }
@@ -1307,6 +1325,9 @@ impl Control {
     /// - SHIFT + CANCEL undoes or redoes the last action on the notes (`undo`) on every screen, and
     ///   does nothing with the NOTE panel open or a step held (S3). With a picker or a question
     ///   open it is CANCEL there, and under MENU or PAGE it is taken.
+    /// - SHIFT + COPY pastes the clipboard into what is selected (`shift_copy`) on every screen,
+    ///   and does nothing with a step held (S16). With a picker, a question or the NOTE panel open,
+    ///   or under MENU or PAGE, it is taken as COPY is.
     /// - PADS/KEYS held + up or down moves the octave in KEYS mode, stopping at C0 and C8, and in
     ///   PADS mode does nothing. PADS/KEYS held + left or right does nothing. Each arrow under
     ///   PADS/KEYS is taken, so it does not repeat, and like any press it still counts as another
@@ -1335,8 +1356,9 @@ impl Control {
     /// file; on POOL's DELETE it deletes the sound (`delete_sound`) and moves the cursor to the row
     /// above (S16); on Remove unused it lets go of the kept version (`forget`, S11) and deletes
     /// every sound unused at that moment, each emptying a clipboard that holds its notes
-    /// (`empty_clip_of`, S15); on Delete notes it applies the change (`reshape`) and on
-    /// Clear it clears (`clear`), each keeping its undo unless it asked "Can't undo.". The
+    /// (`empty_clip_of`, S15); on Delete notes it applies the change (`reshape`), on
+    /// Clear it clears (`clear`) and on Paste the paste waits for `step` (`next_paste`), each
+    /// keeping its undo unless it asked "Can't undo.". The
     /// arrows, - and + are taken too, and the
     /// other controls act as with a picker open. While the NOTE panel is open the controls act as
     /// with a picker open, but the arrows, - and + move its cursor and change its item (`nudge`).
@@ -1493,6 +1515,15 @@ impl Control {
             {
                 self.view.question = None;
                 self.clear(track, notes, undoable, sample, versions, store);
+            }
+            Button::Ok if let Some(Question::Paste { undoable, .. }) = self.view.question => {
+                self.view.question = None;
+                // A bar's paste never asks.
+                self.paste = Some(Paste {
+                    sample,
+                    bar: 0,
+                    keep: undoable,
+                });
             }
             Button::Ok if matches!(self.view.picker, Some((Picker::Sample(_), _))) => {
                 self.ok_in_samples(sample, messages);
@@ -1665,6 +1696,13 @@ impl Control {
                 if overlay.is_some() =>
             {
                 self.buttons.take(button);
+            }
+            // With a step held it does nothing, as SHIFT + CANCEL (S16).
+            Button::Copy if self.buttons.is_held(Button::Shift) => {
+                self.buttons.take(button);
+                if self.held_steps().next().is_none() {
+                    self.shift_copy(sample, store);
+                }
             }
             Button::T1 | Button::T2 | Button::T3 | Button::T4 => {
                 self.project.track = match button {

@@ -33,7 +33,7 @@ fn cancel_and_track(rig: &mut Rig<'_>, sample: u64, track: Button) {
 
 /// Whether the control part draws its picture without the question under one of these `lines`,
 /// over an empty strip.
-fn asks(rig: &mut Rig<'_>, lines: &[(&str, Color)]) -> bool {
+pub(super) fn asks(rig: &mut Rig<'_>, lines: &[(&str, Color)]) -> bool {
     let question = rig.control.view.question.take();
     let mut screen = picture(&rig.control);
     rig.control.view.question = question;

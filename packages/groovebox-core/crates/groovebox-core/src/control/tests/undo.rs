@@ -25,7 +25,9 @@ pub(super) fn two_synths(
 
 /// `two_synths` with Syn 2 on T2's pad 1 too, whose REC and PLAY at 0 started a pass without a
 /// count-in in one bar, which loops every 96,000 samples.
-fn recording(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber, SoundNumber) {
+pub(super) fn recording(
+    queue: &Queue<Message, MESSAGE_QUEUE>,
+) -> (Rig<'_>, SoundNumber, SoundNumber) {
     let (mut rig, syn_1, syn_2) = two_synths(queue);
     rig.control.project.tracks[1].put(0, Some(syn_2));
     rig.control.settings.set(COUNT_IN.id, 0);
@@ -888,7 +890,7 @@ fn the_cant_undo_question_draws_its_first_line() {
 }
 
 /// Hears the report of every version sent, at `sample`.
-fn report(rig: &mut Rig<'_>, sample: u64) {
+pub(super) fn report(rig: &mut Rig<'_>, sample: u64) {
     for version in versions(rig) {
         rig.applied(version.number, sample);
     }

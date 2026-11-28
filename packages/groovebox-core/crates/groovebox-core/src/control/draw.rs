@@ -1,4 +1,5 @@
 use super::bars::Change;
+use super::clipboard::Clipped;
 use super::held::write_length;
 use super::pages::{ItemDef, ItemKind, LIBRARY_METER, NOTE, Picture};
 use super::record::Rec;
@@ -852,6 +853,38 @@ impl Control {
                     )
                     .expect("writing to a label never fails");
                     "OK clears, Cancel keeps"
+                }
+                Question::Paste {
+                    count: replaced,
+                    undoable,
+                } => {
+                    write!(
+                        question,
+                        "{}Paste over ",
+                        if undoable { "" } else { "Can't undo. " }
+                    )
+                    .expect("writing to a label never fails");
+                    let track = self.project.track + 1;
+                    match self.clip.map(|clip| clip.what) {
+                        Some(Clipped::Sound(_)) => write!(
+                            question,
+                            "{} on T{track}?",
+                            self.name(
+                                self.track()
+                                    .selected_sound
+                                    .expect("a sound's paste asks with a sound selected")
+                            )
+                        ),
+                        _ => write!(question, "T{track}?"),
+                    }
+                    .expect("writing to a label never fails");
+                    write!(
+                        count,
+                        "{replaced} note{}",
+                        if replaced == 1 { "" } else { "s" }
+                    )
+                    .expect("writing to a label never fails");
+                    "OK pastes, Cancel keeps"
                 }
             };
             let lines = [

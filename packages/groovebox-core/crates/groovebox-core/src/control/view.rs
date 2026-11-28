@@ -184,6 +184,10 @@ pub enum Question {
         count: u32,
         undoable: bool,
     },
+    /// "Paste over Kick on T1?" or "Paste over T2?": a sound's or a track's paste onto the `count`
+    /// notes of the selected sound or of the current track (S18). "Can't undo. Paste over T2?"
+    /// unless its undo is `undoable`.
+    Paste { count: u32, undoable: bool },
 }
 
 /// STEP and ROLL's shared cursor, from 0: a bar and a step of it (S5).

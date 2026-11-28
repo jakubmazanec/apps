@@ -49,21 +49,25 @@ impl Control {
     pub(super) fn room(&mut self, blocks: usize, store: &mut Store<'_>) -> bool {
         // shortcut: removals never call this; about 250 in new leaves in one pass with memory full
         // and no add between reach `Store::take`'s panic; call it for them if a pass gets that long
-        if store.free() < blocks
-            && let Some(kept) = &self.kept
-            && kept
-                .patterns
-                .iter()
-                .zip(&self.project.patterns)
-                .flat_map(|(kept, live)| kept.tracks.into_iter().zip(live.tracks))
-                .any(|(kept, live)| kept != live && kept.0.is_some())
-        {
+        if store.free() < blocks && self.gives_way() {
             self.forget(store);
             if self.open {
                 self.say("Undo lost", RECORD);
             }
         }
         store.free() >= blocks
+    }
+
+    /// Whether letting go of the kept version frees memory (S10, S19): some kept tree differs from
+    /// the live one and is not empty.
+    pub(super) fn gives_way(&self) -> bool {
+        self.kept.as_ref().is_some_and(|kept| {
+            kept.patterns
+                .iter()
+                .zip(&self.project.patterns)
+                .flat_map(|(kept, live)| kept.tracks.into_iter().zip(live.tracks))
+                .any(|(kept, live)| kept != live && kept.0.is_some())
+        })
     }
 
     /// Whether something keeps the action going (S1): REC on, a held step, the open NOTE panel,
