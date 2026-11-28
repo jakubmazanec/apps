@@ -816,13 +816,13 @@ memory and work.
 
 **(owner's choice)**, like the EP-133's ERASE.
 
-- **Hold CANCEL and a pad while playing:** that sound's notes on the current track are erased as the
-  music passes over them, for as long as both are held. In KEYS mode CANCEL and a key erase that
-  pitch of the selected sound. The pad or key only points at the sound or pitch and is not played,
-  selected or recorded. It works whether recording or not, and in the count-in, so a take can be
-  fixed without stopping. A pad whose sound has no notes on the track starts no erase; in KEYS mode
-  a key starts one whenever the selected sound has notes on the track, and it erases only that key's
-  pitch.
+- **Hold CANCEL and a pad while playing:** that sound's notes on the current track are silenced as
+  the music passes over them, for as long as both are held, and go when the erase ends. In KEYS mode
+  CANCEL and a key erase that pitch of the selected sound. The pad or key only points at the sound
+  or pitch and is not played, selected or recorded. It works whether recording or not, and in the
+  count-in, so a take can be fixed without stopping. A pad whose sound has no notes on the track
+  starts no erase; in KEYS mode a key starts one whenever the selected sound has notes on the track,
+  and it erases only that key's pitch.
   - **The sound goes silent at the hit:** the track starts none of that sound's notes, or of that
     pitch in KEYS mode, from then on. Notes already sounding ring out.
   - **The notes go when the erase ends (owner's choice).** Until then STEP, ROLL and the step lights
@@ -1023,7 +1023,7 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | SHIFT + up, down          | Jump the cursor 12 rows                                                                                                                                                                                                      |
 | OK                        | Use the item under the cursor; on STEP and ROLL, add a note on an empty cell or open the NOTE panel on a cell with notes                                                                                                     |
 | CANCEL                    | Back out; on STEP and ROLL, remove the cell's notes; a tap acts when you let go                                                                                                                                              |
-| CANCEL held + pad, key    | While playing, erase that sound's or pitch's notes as the music passes; while stopped, clear them, after a question; the pad or key only points, in KEYS mode at the selected sound at the key's pitch                       |
+| CANCEL held + pad, key    | While playing, silence that sound's or pitch's notes and remove them when the erase ends; while stopped, clear them, after a question; the pad or key only points, in KEYS mode at the selected sound at the key's pitch     |
 | SHIFT + CANCEL            | Undo; again to redo; on every screen, but nothing with the NOTE panel open or a step held                                                                                                                                    |
 | − and +                   | Change the value under the cursor; nothing on STEP and ROLL cells                                                                                                                                                            |
 | Encoders 1–4              | The items they hold on the page, shown in the strip; while a step is held, the note's values; while TEMPO is held, TEMPO, GRID, SWING and QUANTIZE; nothing in a picker or a question                                        |
