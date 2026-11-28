@@ -776,17 +776,17 @@ Rejected: adding the new note next to the old one, and cutting notes where the l
     the panel or let go of the step first.
   - Its release does nothing, whichever of SHIFT and CANCEL goes up first.
 - **One action** is every change to the notes from its first until nothing keeps it going. Recording
-  keeps it going, and so do a held step, the open NOTE panel, a held erase and the removal a length
-  or signature change runs. A change made while none of these lasts is an action by itself. A hold
-  is every strip turn and every pad that adds or removes under it, and a step tapped meanwhile. An
-  action begins at its first change, so a pass that recorded nothing, or a hold that changed
-  nothing, leaves the action before it undoable. Separate actions inside a pass would each replace
-  the pass's undo, so a pass is one. The actions are:
+  keeps it going, and so do a held step, the open NOTE panel, a held erase, the removal it leaves
+  waiting and the removal a length or signature change runs. A change made while none of these lasts
+  is an action by itself. A hold is every strip turn and every pad that adds or removes under it,
+  and a step tapped meanwhile. An action begins at its first change, so a pass that recorded
+  nothing, or a hold that changed nothing, leaves the action before it undoable. Separate actions
+  inside a pass would each replace the pass's undo, so a pass is one. The actions are:
   - a whole recording pass, from REC on to REC off, on any track and whether by pads, steps or the
     NOTE panel;
   - adding or removing notes;
   - editing notes' values, all clicks while one NOTE strip or panel is shown counting as one;
-  - an erase, for as long as it is held;
+  - an erase, until its notes have gone;
   - a paste;
   - a clear;
   - a length or signature change.
@@ -798,12 +798,12 @@ Rejected: adding the new note next to the old one, and cutting notes where the l
 - **Notes only.** Sounds, effects, the mix and projects are not covered: a value can be turned back
   by hand, and deleting a sound already asks first. Deleting a sound also empties undo and redo,
   since they could hold its notes (Project model).
-- **An action too big to keep** for undo asks first instead, such as "CAN'T UNDO. CLEAR?". Too big
-  means bigger than the undo budget (Project model). A recording pass cannot ask: if memory runs out
-  during the pass, its undo is dropped first and the header shows UNDO LOST; if there is still no
-  room, the pads keep sounding, nothing more is stored and the header shows FULL until the pass ends
-  or an undo or redo clears it. Step entry and a paste that do not fit are refused with NOT ENOUGH
-  MEMORY.
+- **An action too big to keep** for undo asks first instead, such as "Can't undo. Clear Kick on
+  T1?". Too big means bigger than the undo budget (Project model). A recording pass cannot ask: if
+  memory runs out during the pass, its undo is dropped first and the header shows UNDO LOST; if
+  there is still no room, the pads keep sounding, nothing more is stored and the header shows FULL
+  until the pass ends or an undo or redo clears it. Step entry and a paste that do not fit are
+  refused with NOT ENOUGH MEMORY.
 - **A length or signature change that cuts notes** asks in the same way. When its undo would be too
   big to keep, the question opens "Can't undo. Delete 24 notes?" and its OK changes without undo;
   otherwise it is "Delete 24 notes?" and its OK keeps the undo (Project model).
@@ -819,12 +819,37 @@ memory and work.
 - **Hold CANCEL and a pad while playing:** that sound's notes on the current track are erased as the
   music passes over them, for as long as both are held. In KEYS mode CANCEL and a key erase that
   pitch of the selected sound. The pad or key only points at the sound or pitch and is not played,
-  selected or recorded. It works whether recording or not, so a take can be fixed without stopping.
-- **Hold CANCEL and a pad while stopped:** all of that sound's notes on the current track go, after
-  a question such as "CLEAR KICK ON T1?". Here too the pad only points and is not played, selected
-  or recorded.
-- **Hold CANCEL and T1–T4:** that track's notes in the pattern go, after a question such as "CLEAR
-  T2?".
+  selected or recorded. It works whether recording or not, and in the count-in, so a take can be
+  fixed without stopping. A pad whose sound has no notes on the track starts no erase; in KEYS mode
+  a key starts one whenever the selected sound has notes on the track, and it erases only that key's
+  pitch.
+  - **The sound goes silent at the hit:** the track starts none of that sound's notes, or of that
+    pitch in KEYS mode, from then on. Notes already sounding ring out.
+  - **The notes go when the erase ends (owner's choice).** Until then STEP, ROLL and the step lights
+    go on showing them; then they all go together.
+  - **An erase ends** when its pad or key is let go, or CANCEL. STOP and a jump (SHIFT + PLAY while
+    playing) end every erase at their press, so the music plays the sound again, and a pad still
+    held erases nothing more.
+  - **What goes** is what went silent: that sound's notes on the track that were to start from the
+    hit to the end of the erase, as places in the pattern. A hold across the loop point takes both
+    ends of the pattern, one of a whole pass or more takes every note of the sound, and one in the
+    count-in takes none.
+  - **Several pads at once** erase together, as on the EP-133, each taking only its own stretch. Two
+    pads of one sound keep it silent until both are let go. At most 16 erase at once; a pad past
+    that does nothing.
+  - **An erase is one action** for undo, lasting while any erase is held or its notes wait to go.
+    Erases that overlap are one action, and a pad erased after the last was let go begins another.
+- **Hold CANCEL and a pad while stopped:** the question "Clear Kick on T1?" asks whether all of that
+  sound's notes on the current track go. In KEYS mode it asks about the selected sound's notes of
+  the key's pitch, "Clear Acid E4 on T1?", the pitch named as ROLL's rows name it. The question
+  counts the notes that go. Here too the pad only points and is not played, selected or recorded.
+  - **The question opens at the hit and stays open after CANCEL goes up (owner's choice).** OK
+    clears; a new tap of CANCEL keeps.
+  - **A sound, or in KEYS mode a pitch, with no notes there asks nothing,** and nothing happens
+    (owner's choice).
+- **Hold CANCEL and T1–T4:** the question "Clear T2?" asks whether that track's notes in the pattern
+  go, playing or not. The track button is taken: the current track stays, as with SHIFT. A track
+  with no notes asks nothing.
 - **CLEAR on the PATTERN screen** empties a pattern, after a question.
 - **Big deletions ask, small ones don't.** Removing notes or erasing while playing does not ask.
   Clearing a sound, a track or a pattern does, and so do length and signature changes that delete
@@ -838,22 +863,48 @@ means "remove" on STEP and ROLL.
 **(owner's choice)**: a new COPY button.
 
 - **Tap COPY:** copies the current track's bar the cursor is in: every note that starts in it, at
-  its full length.
+  its full length. Like CANCEL's tap it acts when you let go, on the bar the cursor showed when COPY
+  went down.
 - **Hold COPY and a pad:** copies that pad's sound's notes on the current track, across the whole
-  pattern. In KEYS mode it copies the selected sound's notes. The pad or key only points and is not
-  played, selected or recorded.
-- **Hold COPY and T1–T4:** copies that track's notes across the whole pattern.
+  pattern, at the hit. In KEYS mode it copies the selected sound's notes. The pad or key only points
+  and is not played, selected or recorded.
+- **Hold COPY and T1–T4:** copies that track's notes across the whole pattern, at the press of the
+  track button. The track button is taken: the current track stays, as with SHIFT.
 - **Whole patterns** are copied only on the PATTERN screen.
-- **SHIFT + COPY pastes** into what is selected, so no paste needs three controls at once:
+- **A sign after a copy (owner's choice):** the header says "Bar 2 copied" (the bar counted from 1),
+  "Kick copied" or "T2 copied" in the accent until the next press. Copying nothing, from an empty
+  bar, an empty pad, or a sound or track with no notes on it, keeps what the clipboard holds and
+  says "Nothing to copy".
+- **SHIFT + COPY pastes** into what is selected, at its press on every screen, so no paste needs
+  three controls at once:
   - a bar into the cursor's bar, on the current track, so a bar can also go to another track;
-  - a sound's notes onto the selected sound, which is how a closed hi-hat part becomes an open one;
+  - a sound's notes onto the selected sound on the current track, which is how a closed hi-hat part
+    becomes an open one; with no sound selected the header says "No sound selected" and nothing
+    changes;
   - a track's notes into the current track;
   - a pattern into the current pattern, after a question.
-- **Paste replaces** what was there, and one undo takes it back. Pasting over a whole sound, track
-  or pattern that has notes asks first; a bar never asks. Whatever does not fit, such as bars from a
-  longer pattern, is dropped.
-- **There is one clipboard.** It keeps the last copy while you switch tracks or patterns, and it is
-  not saved; deleting a sound whose notes it holds empties it (Project model).
+
+  With a picker, a question or the NOTE panel open, or under MENU or PAGE, COPY does nothing as
+  before, so nothing is pasted; with a step held it does nothing either, as SHIFT + CANCEL. With an
+  empty clipboard the header says "Nothing to paste".
+
+- **Paste replaces** what was there, and one undo takes it back:
+  - a bar replaces the track's notes that start in the cursor's bar, the copied notes coming with
+    their bar changed;
+  - a sound's notes replace the selected sound's notes on the track, the copied notes coming with
+    their sound changed. Each keeps its distance from the sound's unchanged pitch, a sample sound's
+    root note or C4 for a synth, so a part plays the new sound as it was recorded **(owner's
+    choice)**. A note pushed past C−1 or G9 is dropped;
+  - a track's notes replace the current track's.
+
+  Pasting over a sound's, a track's or a pattern's notes asks first, such as "Paste over Kick on
+  T1?" or "Paste over T2?", counting the notes it replaces. A bar never asks. Whatever does not fit,
+  such as bars from a longer pattern or places past a shorter bar's end, is dropped; the notes that
+  stay keep their lengths.
+
+- **There is one clipboard.** It keeps the notes as they were when copied, whatever is edited
+  afterwards, until the next copy replaces them. It keeps the last copy while you switch tracks or
+  patterns, and it is not saved; deleting a sound whose notes it holds empties it (Project model).
 
 Rejected:
 
@@ -928,6 +979,14 @@ A new **COPY** button **(owner's choice)** makes 22 function buttons, since ther
 - **Pads** always play the moment they are hit, with two exceptions **(owner's choice)**. Under a
   held step a pad or key sounds, so you hear what you add, but it does not select or move the cursor
   and is not recorded. Under CANCEL or COPY it only points at the sound or pitch and makes no sound.
+  - **Of CANCEL, COPY and a held step, the one pressed first decides what a pad does (owner's
+    choice).** The others are ignored until all are let go. A CANCEL or COPY used with SHIFT, or
+    under MENU or PAGE, is taken by that and does not count.
+  - **A step pressed while CANCEL or COPY decides does nothing (owner's choice),** and does not act
+    when it is let go either: no tap, no hold and no NOTE strip. Under MENU or PAGE it still shows
+    its screen or page.
+  - **With a picker, a question or the NOTE panel open,** CANCEL and COPY belong to what is open, so
+    a pad does not point: it sounds, is recorded and does not select, as it does there (Workflow A).
 - Acting on release also makes holding work cleanly: holding an empty step and hitting pads or keys
   adds exactly what was hit, without the selected sound first.
 - **How long a press must last to count as a hold, the delay before a held arrow starts to repeat
@@ -950,8 +1009,8 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | T1–T4                     | Select the track; STEP and ROLL show it                                                                                                                                                                                      |
 | SHIFT + T1–T4             | Mute or unmute the track                                                                                                                                                                                                     |
-| COPY held + T1–T4         | Copy that track's notes                                                                                                                                                                                                      |
-| CANCEL held + T1–T4       | Clear that track's notes, after a question                                                                                                                                                                                   |
+| COPY held + T1–T4         | Copy that track's notes; the current track stays                                                                                                                                                                             |
+| CANCEL held + T1–T4       | Clear that track's notes, after a question; the current track stays                                                                                                                                                          |
 | PADS/KEYS                 | Switch the current track's pad mode, when you let go                                                                                                                                                                         |
 | PADS/KEYS held + up, down | Octave up or down, in KEYS mode                                                                                                                                                                                              |
 | ROLL                      | Show that screen                                                                                                                                                                                                             |
@@ -964,7 +1023,7 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | SHIFT + up, down          | Jump the cursor 12 rows                                                                                                                                                                                                      |
 | OK                        | Use the item under the cursor; on STEP and ROLL, add a note on an empty cell or open the NOTE panel on a cell with notes                                                                                                     |
 | CANCEL                    | Back out; on STEP and ROLL, remove the cell's notes; a tap acts when you let go                                                                                                                                              |
-| CANCEL held + pad, key    | While playing, erase that sound's or pitch's notes as the music passes; while stopped, clear them, after a question; the pad or key only points                                                                              |
+| CANCEL held + pad, key    | While playing, erase that sound's or pitch's notes as the music passes; while stopped, clear them, after a question; the pad or key only points, in KEYS mode at the selected sound at the key's pitch                       |
 | SHIFT + CANCEL            | Undo; again to redo; on every screen, but nothing with the NOTE panel open or a step held                                                                                                                                    |
 | − and +                   | Change the value under the cursor; nothing on STEP and ROLL cells                                                                                                                                                            |
 | Encoders 1–4              | The items they hold on the page, shown in the strip; while a step is held, the note's values; while TEMPO is held, TEMPO, GRID, SWING and QUANTIZE; nothing in a picker or a question                                        |
@@ -976,9 +1035,9 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | SHIFT + PLAY              | Start from the cursor's bar, or jump there while playing                                                                                                                                                                     |
 | STOP                      | Stop playing and recording; while stopped, silence everything                                                                                                                                                                |
 | TEMPO                     | A tap turns the metronome on or off; held, the strip shows TEMPO, GRID, SWING and QUANTIZE                                                                                                                                   |
-| COPY                      | A tap copies the cursor's bar on the current track                                                                                                                                                                           |
-| COPY held + pad           | Copy that sound's notes; the pad only points                                                                                                                                                                                 |
-| SHIFT + COPY              | Paste into what is selected                                                                                                                                                                                                  |
+| COPY                      | A tap copies the cursor's bar on the current track, when you let go                                                                                                                                                          |
+| COPY held + pad           | Copy that sound's notes; the pad only points, in KEYS mode at the selected sound                                                                                                                                             |
+| SHIFT + COPY              | Paste into what is selected; nothing with a step held                                                                                                                                                                        |
 
 Still free: SHIFT + OK, SHIFT + pad, SHIFT + encoder press, SHIFT + REC, SHIFT + STOP and SHIFT +
 TEMPO, and screens 11 to 16.
@@ -991,7 +1050,10 @@ TEMPO, and screens 11 to 16.
 - the metronome, when it is on;
 - the messages UNDO LOST, FULL and NOT ENOUGH MEMORY (Project model);
 - the notices Undo and Redo after SHIFT + CANCEL, and Nothing to undo when there is nothing to take
-  back (Look).
+  back (Look);
+- the notices Bar 2 copied, Kick copied and T2 copied after a copy, Nothing to copy when there is
+  nothing to copy, Nothing to paste when the clipboard is empty and No sound selected when a sound's
+  notes have no sound to go onto (Look).
 
 ## Testing
 
@@ -1008,7 +1070,8 @@ On top of Foundation's and Workflow A's testing:
   - following and when it stops;
   - PLAY while playing leaving the music untouched and following again;
   - step entry in PADS and KEYS mode, and adding sounds or pitches by holding a step;
-  - pads under a held step, CANCEL and COPY: what sounds, selects, moves the cursor and is recorded;
+  - pads under a held step, CANCEL and COPY, and which of two holds decides: what sounds, selects,
+    moves the cursor and is recorded;
   - the NOTE strip and panel, and several notes changing together;
   - recording: snapping to the nearest position, the snap to bar 1, replacing notes in the same
     place, notes held across the loop point, overdub, arming and the count-in;

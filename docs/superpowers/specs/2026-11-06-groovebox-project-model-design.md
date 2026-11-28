@@ -339,17 +339,48 @@ change since the hit. The pass is full. A dropped note gives back the curve bloc
 
 ### Erasing while playing
 
-From the press of CANCEL + pad the sound side stops triggering that sound (that pitch in KEYS mode),
-and at the release one edit removes the notes between the two timestamps, split at the loop point if
-the hold crossed it; a hold longer than a pass removes them all. Notes already sounding keep
-ringing.
+From the hit of CANCEL + pad both sequencers, the sound side's and the screen side's own, start no
+note of that sound on that track (of that pitch in KEYS mode), and notes already sounding keep
+ringing. Up to 16 erases run at once, and the sound stays silent while any erase of it runs. An
+erase ends at the release of its pad or key, or of CANCEL, which ends every erase. Its removal is
+then one edit with a moment of its own, the release plus the edit lead and never earlier than the
+moment before it, and both sequencers go on skipping the sound's notes until that moment. STOP and a
+jump end every erase at their press instead, and both sequencers drop every erase when they play or
+stop, so no message is needed and a pad still held after them erases nothing more.
+
+The removal takes exactly the notes that went silent: those of that sound (that pitch) on the track
+that the sequencer would have started from the hit to the end of the erase, taken as places in the
+pattern, split at the loop point if the end lies before the start. A hold of a pass or more removes
+them all, and a hold in the count-in none. It runs as a length cut's does, in rounds, one after
+another before any later event (see "Big edits"). Until it runs the trees are unchanged, so STEP,
+ROLL and the step lights show the notes until then and lose them all together **(owner's choice)**.
+Each removal takes only the notes of its own stretch, and a sound stays silent until the last erase
+of it ends. An action lasts while an erase runs or a removal waits.
 
 ### Big edits
 
-A paste or a copy of a bar, a sound's notes, a track or a whole pattern builds nothing it can share:
-a whole-pattern or track paste is a version that points at the clipboard's blocks; a bar paste
-copies one bar's blocks; pasting a sound's notes onto another sound copies every note it moves,
-since each note's sound number changes. A clear publishes an empty version.
+A copy builds nothing: the clipboard holds a tree (see "Undo, the clipboard and running out of
+memory"). A paste builds its new tree on the side and goes in whole or not at all:
+
+- A track paste starts from the clipboard's tree and shares every block of it, removing only the
+  notes that no longer fit: bars past the pattern's length and places past a bar's end.
+- A bar paste removes the track's notes that start in the target bar and inserts the clipboard's
+  notes with their bar changed, taking the blocks its inserts need.
+- A sound's paste removes the target sound's notes on the track and inserts every note it moves,
+  with the new sound and its pitch moved, since each note's sound number changes; a note moved past
+  0 to 127 is dropped.
+
+It runs before any later event once no version waits for its report, so every free block can be
+taken. An insert takes a block only while at least `RESERVE` are free, and a removal only while the
+blocks it copies are free. If it falls short, the half-built tree is let go and nothing has changed;
+the kept version then gives way when that frees blocks (see "Undo, the clipboard and running out of
+memory"), and the paste tries again once the reports are in, and otherwise "Not enough memory" shows
+in red. When it is done the counts of notes follow and the track takes the tree as one version, its
+moment the press, or the OK of its question, plus the edit lead. While playing, the pasted notes
+after that moment in the bar playing sound in this pass and those before it from the next.
+
+A clear of a track publishes an empty version. A clear of a sound removes its notes bar by bar, as a
+signature change's removal does, so it never needs more blocks than are free.
 
 **A length or signature change removes the notes it no longer fits at once.** Notes past a bar's new
 end or past the pattern's new end are removed from the trees like any deleted notes, copying only
@@ -422,22 +453,28 @@ report of the latest version sent, since the sound side may read a tree it has s
 until then, and is free at once when every version is reported.
 
 **An undo budget decides "too big".** Undo may hold at most a budget-profile number of blocks,
-provisionally a quarter of the pool **(my call)**. Before a clear, a paste or a length or signature
-change, the screen side counts what its undo would hold; if that exceeds the budget it asks "CAN'T
-UNDO. CLEAR?" and, on OK, runs without an undo entry. The count depends only on the notes, so it is
-the same in every build. For a length or signature change that cuts notes the count is at most the
-blocks its undo would hold and its removal would copy: twice each block on the way to a cut note (a
-block left short joins a neighbour) and each cut note's curve block, over every tree the change
-cuts. When it is over the budget, or over the free blocks less `RESERVE`, the question reads "Can't
-undo. Delete 24 notes?" and its OK changes without undo, letting go of the kept version. Otherwise
-it is "Delete 24 notes?" and its OK keeps the undo. Both are decided when the question opens, and
-Cancel changes nothing. A recording pass, a held step and the NOTE panel cannot ask: such an action
-stays undoable as long as it fits, and if memory runs out during it, its undo is dropped first and
-the header shows UNDO LOST.
+provisionally a quarter of the pool **(my call)**. Before a clear, a paste over notes or a length or
+signature change, the screen side counts what its undo would hold; if that exceeds the budget it
+asks, with "Can't undo." opening its line, and on OK runs without an undo entry. The count depends
+only on the notes, so it is the same in every build. For a length or signature change that cuts
+notes, and for a clear, which cuts the notes it takes, the count is at most the blocks its undo
+would hold and its removal would copy: twice each block on the way to a cut note (a block left short
+joins a neighbour) and each cut note's curve block, over every tree the change cuts. When it is over
+the budget, or over the free blocks less `RESERVE`, the question reads "Can't undo. Delete 24
+notes?" (for a clear, "Can't undo. Clear Kick on T1?") and its OK changes without undo, letting go
+of the kept version. Otherwise it is "Delete 24 notes?" and its OK keeps the undo. Both are decided
+when the question opens, and Cancel changes nothing. A paste over a sound's or a track's notes
+counts the notes it replaces in the same way against the budget alone and asks "Can't undo. Paste
+over Kick on T1?" when they are over it; a bar paste never asks and keeps its undo whatever its
+size. A recording pass, a held step and the NOTE panel cannot ask: such an action stays undoable as
+long as it fits, and if memory runs out during it, its undo is dropped first and the header shows
+UNDO LOST.
 
-**The clipboard keeps hold, it does not copy.** COPY makes the clipboard point at the blocks of what
-was copied, so copying a whole pattern costs nothing until the original is edited. One clipboard,
-replaced by the next copy, never saved.
+**The clipboard keeps hold, it does not copy.** COPY makes the clipboard hold the whole tree it
+copies from and what was copied of it: a bar, a sound's notes or the track (a whole pattern holds
+its four trees). No block is copied, so copying costs nothing until the original is edited, and a
+paste gives the notes as they were at the copy. One clipboard, replaced by the next copy, never
+saved.
 
 **Counting memory.** Blocks wait after a release until the sound side reports the version that let
 go of them. Decisions use what is free once the sound side has let go of superseded versions, even

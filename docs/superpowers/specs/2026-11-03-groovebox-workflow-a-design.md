@@ -89,10 +89,12 @@ Where the controls sit on the panel is the Look spec's job.
   mode.
 - **PADS mode.** Hitting a pad plays its sound and selects both the pad and the sound **(owner's
   choice)**. While a step is held the pad sounds but does not select; while CANCEL or COPY is held
-  it neither sounds nor selects and only points at its sound (Workflow B). Hitting an empty pad
-  selects it too, with the same exceptions. Nothing sounds, and the track then has no selected sound
-  **(owner's choice)**; see "The PAD page". A new project starts with pad 1 selected on every track.
-  Notes the sequencer plays never change the selection.
+  it neither sounds nor selects and only points at its sound (Workflow B). With a picker, a question
+  or the NOTE panel open, CANCEL and COPY belong to what is open, and a pad acts as it does there
+  (see "Pickers and questions"). Hitting an empty pad selects it too, with the same exceptions.
+  Nothing sounds, and the track then has no selected sound **(owner's choice)**; see "The PAD page".
+  A new project starts with pad 1 selected on every track. Notes the sequencer plays never change
+  the selection.
 - **KEYS mode.** The pads play the selected sound chromatically, and nothing while there is none. To
   play another sound, go back to PADS, hit its pad and switch to KEYS again **(owner's choice)**.
 - **POOL.** Highlighting a sound on the POOL screen selects it too, including a sound that is on no

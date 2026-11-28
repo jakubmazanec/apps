@@ -93,7 +93,8 @@ controls do. What part 1 teaches then decides the physical layout and look (part
 - **Milestone 4 is planned in four plans (decided):** recording, which is REC, the count-in,
   quantize, overdub and notes with their velocity, length and pressure; then ROLL and the NOTE
   panel; then undo and redo for everything built by then, with UNDO LOST and the undo budget; then
-  erasing, clearing and copying, each with its undo.
+  erasing, clearing and copying of bars, sounds' notes and tracks, each with its undo. Whole
+  patterns' clear, copy and paste come with the pattern list in Milestone 5.
 
 ## Subparts
 
@@ -476,15 +477,6 @@ Spec: [Look and panel](./2026-11-07-groovebox-look-design.md). In short:
 The consistency pass of 2026-11-10 found the points below stated by no spec. None contradicts a
 spec. Each carries a proposed reading that is not yet approved, unless marked as the owner's choice;
 the plan that reaches a point settles it with the owner.
-
-### On the device
-
-- **Two hold buttons at once.** CANCEL and COPY held, then a pad. Proposed: the one pressed first
-  counts; the other is ignored until both are let go.
-- **CANCEL or COPY held + a step button.** No meaning is given. Proposed: nothing happens and the
-  step's own tap does not fire.
-- **The CANCEL + pad question.** When it appears and what letting go of CANCEL does. Proposed: it
-  appears on the hit and waits for OK or a new tap of CANCEL; no notes, no question.
 
 ### Sound and settings
 

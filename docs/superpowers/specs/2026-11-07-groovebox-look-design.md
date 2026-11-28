@@ -213,13 +213,16 @@ the owner "for now", expected to change with testing.
   are 6 px apart and the last one ends at x 475.
 - **A message** replaces the transport group, in red for errors (Storage full. Not saved; kick.wav
   not imported: library full; Library can't be read; Undo lost) and in the accent for notices (2
-  samples missing; Loading library; No unused sounds; Undo; Redo; Nothing to undo), until a later
-  press of a button clears it **(owner's choice)**:
+  samples missing; Loading library; No unused sounds; Undo; Redo; Nothing to undo; Bar 2 copied;
+  Kick copied; T2 copied; Nothing to copy; Nothing to paste; No sound selected), until a later press
+  of a button clears it **(owner's choice)**:
   - The presses that clear it are the 22 function buttons, a step and an encoder push. The press
     that caused the message does not count, and the clearing press still acts. Pads, MIDI notes,
     turns and the volume do not clear it.
   - A progress message stays while its work runs, then its result shows. A new message replaces the
     shown one. Nothing times out.
+  - A copy notice names the bar (counted from 1), the sound or the track copied. A sound's name too
+    long for the room is shortened with "…" so that "copied" still shows, as a file's name is.
 
 Rejected: every item spread evenly across the width (the groups get lost); a two-line header.
 
@@ -346,6 +349,11 @@ grid's left line, and nothing is drawn past the grid's end, as on STEP.
   "Remove 3 unused sounds?" or "Remove 1 unused sound?" (text) and "OK removes, Cancel keeps" (dim).
   With no unused sound there is no question: the header says "No unused sounds" in the accent. A cut
   too big to keep for undo opens its line with "Can't undo.", as in "Can't undo. Delete 24 notes?".
+  The clear questions are "Clear Kick on T1?", "Clear Acid E4 on T1?" (the pitch as ROLL's rows name
+  it) or "Clear T2?" (text), "24 notes" ("1 note", dim) and "OK clears, Cancel keeps" (dim). The
+  paste questions are "Paste over Kick on T1?" or "Paste over T2?" (text), "24 notes" (those it
+  replaces; "1 note", dim) and "OK pastes, Cancel keeps" (dim). A clear or a paste too big to keep
+  for undo opens its line with "Can't undo." too.
 - **The NOTE panel** is a box over the main area of STEP or ROLL, as a question's is: 124 × 77 px at
   x 178, in the middle of the main area (y 96), filled black with a 1 px outline in the line grey.
   It holds the cell's four values as parameter items, 118 px wide and 18 px apart from (181, 99),
@@ -497,22 +505,30 @@ while the eyes are on the hands.
 | ROLL            | while ROLL is the screen                                                                                                                                                                                                                                                                 |
 | PADS/KEYS       | in Keys mode                                                                                                                                                                                                                                                                             |
 | Step buttons    | where the selected sound has a note in the shown page; the step under the music flipped for its sixteenth; steps past a short bar's end off. SHIFT held: patterns 1–16, lit with notes, the playing one lit, the queued one blinking. MENU or PAGE held: the screens or pages that exist |
-| Pads            | the selected pad (pad 1, the C, in Keys mode); a pad is also lit while one of its notes is on: from a hit to its release and from a sequencer note's start to its end. CANCEL or COPY held: the pads that would be erased or copied blink                                                |
+| Pads            | the selected pad (pad 1, the C, in Keys mode); a pad is also lit while one of its notes is on: from a hit to its release and from a sequencer note's start to its end. CANCEL or COPY deciding what a pad does: the pads that would be erased or copied blink, with the beat             |
 | Everything else | no light: STOP, SHIFT, MENU, PAGE, COPY, the arrows, OK, CANCEL, − and +                                                                                                                                                                                                                 |
 
 The slow blink is once a second: half a second on, half a second off, at any tempo and while stopped
 **(owner's choice)**. It counts from sample 0 of the audio clock and is on for the first half of
 each second, so every muted track blinks together. The fast blink goes with the beat **(owner's
 choice)**: on for the first half of each beat at the current tempo and off for the second, the beat
-being what the signature counts, a quarter in x/4 and an eighth in x/8. REC armed uses it, and a
-queued pattern's step button will use the same speed. While stopped, the beats run at the current
-tempo from the press that armed REC, and a tempo turn while armed carries the beats on at the new
-tempo from the first tick after the turn; during the count-in they are the clicks' beats, and at the
-first beat REC turns steady.
+being what the signature counts, a quarter in x/4 and an eighth in x/8. REC armed uses it, and so do
+the pads that blink under CANCEL or COPY; a queued pattern's step button will use the same speed.
+While stopped, the beats run at the current tempo from the press that armed REC or pressed CANCEL or
+COPY, and a tempo turn while armed carries the beats on at the new tempo from the first tick after
+the turn; during the count-in they are the clicks' beats, and at the first beat REC turns steady.
 
-Unless CANCEL or COPY is held, a pad lit by its selection or by a note does not blink. While one is
-held, every pad it would erase or copy blinks, the selected pad included. The control part works the
-pad lights out **(owner's choice)**.
+Unless CANCEL or COPY decides what a pad does (Workflow B), a pad lit by its selection or by a note
+does not blink. While one does, the pads it would erase or copy blink, the selected pad too when it
+is among them, with the beat as REC does while armed **(owner's choice)**:
+
+- In PADS mode, every pad whose sound has notes on the current track, a pad that repeats an earlier
+  pad's sound included.
+- In KEYS mode under CANCEL, the keys of the shown octave whose pitch the selected sound has a note
+  at on the track; under COPY, every key while the selected sound has notes on the track.
+- Other pads keep their lights, and T1–T4 do not blink.
+
+The control part works the pad lights out **(owner's choice)**.
 
 T1 and pad 1 stay lit while "Loading library" shows **(owner's choice)**.
 
