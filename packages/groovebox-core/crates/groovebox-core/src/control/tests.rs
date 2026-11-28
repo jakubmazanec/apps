@@ -20,6 +20,7 @@ use crate::ui::tiles::{Tile, TileState, draw_tiles};
 use std::boxed::Box;
 use std::vec::Vec;
 
+mod copy;
 mod erase;
 mod fx;
 mod holds;

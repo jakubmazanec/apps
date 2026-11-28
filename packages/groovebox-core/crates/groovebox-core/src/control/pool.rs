@@ -66,7 +66,7 @@ impl Control {
     /// kept version, undo or redo (`forget`, S11), and every track of every pattern loses the
     /// sound's notes, each changed track through `replace` (S21), which begins no action, and
     /// whose versions play `EDIT_LEAD` later: the audio part forgets the sound before they apply
-    /// (S22).
+    /// (S22). A clipboard that holds a note of the sound is emptied (`empty_clip_of`, S15).
     pub(super) fn delete_sound(
         &mut self,
         sound: SoundNumber,
@@ -75,6 +75,7 @@ impl Control {
         store: &mut Store<'_>,
     ) {
         self.forget(store);
+        self.empty_clip_of(sound, store);
         for pattern in 0..16 {
             for track in 0..4 {
                 let tree = self.project.patterns[usize::from(pattern)].tracks[usize::from(track)];
