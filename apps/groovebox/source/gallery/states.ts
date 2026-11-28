@@ -232,6 +232,20 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
   {title: 'ROLL in 5/4', frame: 'roll/frame-731264.png'},
   {title: 'STEP after an undo', frame: 'undo/frame-38400.png', approved: 'step-message.png'},
   {title: 'POOL with nothing to undo', frame: 'undo/frame-1040000.png'},
+  {title: 'STEP during an erase', frame: 'erase/frame-457600.png', approved: 'step-playing.png'},
+  {title: 'STEP after an erase', frame: 'erase/frame-464000.png', approved: 'step-playing.png'},
+  {
+    title: 'The clear question for Snare on T1',
+    frame: 'erase/frame-817664.png',
+    approved: 'question.png',
+  },
+  {title: 'The clear question for T1', frame: 'erase/frame-835328.png', approved: 'question.png'},
+  {
+    title: 'STEP with a bar copied',
+    frame: 'copy-paste/frame-81664.png',
+    approved: 'step-message.png',
+  },
+  {title: 'POOL with nothing to paste', frame: 'copy-paste/frame-614528.png'},
   {title: 'Every glyph of the font', frame: 'gallery/font.png', approved: 'font.png'},
   {
     title: 'Every named colour of the palette',

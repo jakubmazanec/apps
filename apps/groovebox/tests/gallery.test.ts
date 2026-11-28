@@ -31,7 +31,9 @@ describe('the gallery', () => {
       await Promise.all(
         [
           'bars/',
+          'copy-paste/',
           'delay/',
+          'erase/',
           'menu-and-pages/',
           'metronome/',
           'mix/',
