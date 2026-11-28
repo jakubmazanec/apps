@@ -107,11 +107,12 @@ fn the_first_of_cancel_copy_and_a_step_decides_a_pad() {
     );
     assert_eq!(on(&rig), [entered(4, syn_2, 60)]);
 
-    // CANCEL, then step 5: the pad only points, and the note stays.
+    // CANCEL, then step 5: the pad only points, and the note stays. Pad 3's Syn 1 has no notes,
+    // so no clear is asked.
     rig.press(200, Button::Cancel);
     rig.press(210, Button::Step(4));
-    rig.hit(220, 1, 100);
-    rig.release(230, 1);
+    rig.hit(220, 2, 100);
+    rig.release(230, 2);
     rig.let_go(240, Button::Step(4));
     rig.let_go(250, Button::Cancel);
     rig.step(300);

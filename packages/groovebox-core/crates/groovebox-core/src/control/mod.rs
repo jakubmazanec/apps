@@ -1,6 +1,7 @@
 mod bars;
 pub mod buttons;
 mod draw;
+mod erase;
 mod held;
 mod lanes;
 pub mod notes;
@@ -214,8 +215,8 @@ pub struct Control {
     /// the event that deleted them: `step` sends them before any later event (S17).
     unsent: Ring<SoundNumber, { budget::POOL_SOUNDS }>,
     unsent_at: u64,
-    /// The removal of the notes a LENGTH or SIGNATURE change no longer fits while it runs: `step`
-    /// runs it before any later event (S15).
+    /// The removal of the notes a LENGTH or SIGNATURE change no longer fits, or of those a clear
+    /// takes, while it runs: `step` runs it before any later event (S15).
     trim: Option<Trim>,
     library: Library,
     project: Project,
@@ -1098,7 +1099,9 @@ impl Control {
     /// the NOTE panel is open, as a new selection would change what it is for, or a step is held;
     /// a selected pad lands POOL's cursor (`land_on_selection`). While CANCEL or COPY decides what
     /// a pad does (`holder`) it only points: it plays, selects, records and lands nothing and sets
-    /// no last key, and it uses the held buttons, so their release is no tap. In KEYS mode it is
+    /// no last key, and it uses the held buttons, so their release is no tap. Under CANCEL while
+    /// stopped it asks to clear the notes of the sound it points at on the current track, a key's
+    /// only at its pitch (`ask_clear`, S6). In KEYS mode it is
     /// the key of the pitch `key`: that becomes the last key played, and it plays the selected
     /// sound at that pitch. With no sound it plays nothing, and neither does a source that has a
     /// note on already. Its note plays the sound's `note_engine`. With a step held and no picker,
@@ -1123,6 +1126,17 @@ impl Control {
         let holder = self.holder();
         if matches!(holder, Some(Holder::Cancel | Holder::Copy)) {
             self.buttons.used();
+            let track = self.track();
+            let pointed = match track.mode {
+                PadMode::Pads => track.pads[usize::from(pad)].map(|sound| (sound, None)),
+                PadMode::Keys => track.selected_sound.map(|sound| (sound, Some(key))),
+            };
+            if holder == Some(Holder::Cancel)
+                && self.player.run().is_none()
+                && let Some(notes) = pointed
+            {
+                self.ask_clear(self.project.track, Some(notes), store);
+            }
             return;
         }
         let open = self.view.picker.is_some()
@@ -1245,7 +1259,9 @@ impl Control {
     ///   pushes, ROLL, PADS/KEYS and COPY are dropped, and so taken too.
     /// - T1 to T4 select the track and land POOL's cursor (`land_on_selection`). With SHIFT held
     ///   they flip that track's mute instead, on every screen and while a picker, a question, MENU
-    ///   or PAGE is open or a step is held, and the current track stays (`set_on`, S4).
+    ///   or PAGE is open or a step is held, and the current track stays (`set_on`, S4). While
+    ///   CANCEL decides what a pad does (`holder`) they ask to clear that track's notes, playing or
+    ///   not, and the current track stays (`ask_clear`, S6).
     /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC, SHIFT + an encoder push and SHIFT + a step do
     ///   nothing, though a step under MENU or PAGE still shows its screen or page.
     /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
@@ -1282,8 +1298,9 @@ impl Control {
     /// it. OK on SAMPLES' DELETE deletes the file (`delete_file`) unless the import replaces a
     /// file; on POOL's DELETE it deletes the sound (`delete_sound`) and moves the cursor to the row
     /// above (S16); on Remove unused it lets go of the kept version (`forget`, S11) and deletes
-    /// every sound unused at that moment; on Delete notes it applies the change (`reshape`),
-    /// keeping its undo unless it asked "Can't undo.". The arrows, - and + are taken too, and the
+    /// every sound unused at that moment; on Delete notes it applies the change (`reshape`) and on
+    /// Clear it clears (`clear`), each keeping its undo unless it asked "Can't undo.". The
+    /// arrows, - and + are taken too, and the
     /// other controls act as with a picker open. While the NOTE panel is open the controls act as
     /// with a picker open, but the arrows, - and + move its cursor and change its item (`nudge`).
     /// They do so with SHIFT held too, though not under PADS/KEYS, which takes them. OK is taken.
@@ -1336,6 +1353,12 @@ impl Control {
                     messages,
                 );
                 self.buttons.take(button);
+            }
+            Button::T1 | Button::T2 | Button::T3 | Button::T4
+                if self.holder() == Some(Holder::Cancel) =>
+            {
+                self.buttons.take(button);
+                self.ask_clear(button.code(), None, store);
             }
             Button::Ok | Button::Stop | Button::Rec | Button::Push(_)
                 if self.buttons.is_held(Button::Shift) =>
@@ -1414,6 +1437,17 @@ impl Control {
             {
                 self.view.question = None;
                 self.reshape(change, undoable, sample, messages, store);
+            }
+            Button::Ok
+                if let Some(Question::Clear {
+                    track,
+                    notes,
+                    undoable,
+                    ..
+                }) = self.view.question =>
+            {
+                self.view.question = None;
+                self.clear(track, notes, undoable, sample, versions, store);
             }
             Button::Ok if matches!(self.view.picker, Some((Picker::Sample(_), _))) => {
                 self.ok_in_samples(sample, messages);

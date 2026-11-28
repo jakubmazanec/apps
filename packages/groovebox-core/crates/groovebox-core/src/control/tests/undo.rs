@@ -14,7 +14,9 @@ use crate::store::note::Note;
 use view::StepCursor;
 
 /// A new project on T1, STEP shown, with Syn 1 on pad 1, selected, and Syn 2 on pad 2.
-fn two_synths(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber, SoundNumber) {
+pub(super) fn two_synths(
+    queue: &Queue<Message, MESSAGE_QUEUE>,
+) -> (Rig<'_>, SoundNumber, SoundNumber) {
     let mut rig = Rig::new(queue);
     let syn_1 = rig.synth_on(0);
     let syn_2 = rig.synth_on(1);
@@ -37,12 +39,12 @@ fn recording(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber, So
 }
 
 /// The notes of track `track` of pattern 1.
-fn on(rig: &Rig<'_>, track: usize) -> Vec<Note> {
+pub(super) fn on(rig: &Rig<'_>, track: usize) -> Vec<Note> {
     notes_in(rig, rig.control.project.patterns[0].tracks[track])
 }
 
 /// SHIFT + CANCEL with CANCEL down at `sample`, stepped past.
-fn shift_cancel(rig: &mut Rig<'_>, sample: u64) {
+pub(super) fn shift_cancel(rig: &mut Rig<'_>, sample: u64) {
     rig.press(sample, Button::Shift);
     rig.tap(sample, Button::Cancel);
     rig.let_go(sample + 2, Button::Shift);
@@ -548,7 +550,7 @@ fn a_kept_version_waits_for_the_latest_report_before_its_blocks_are_reused() {
 }
 
 /// A note of `sound` at C4 at the start of bar `bar`, from 0.
-fn in_bar(bar: u16, sound: SoundNumber) -> Note {
+pub(super) fn in_bar(bar: u16, sound: SoundNumber) -> Note {
     Note {
         bar,
         ..entered(0, sound, 60)
@@ -558,7 +560,7 @@ fn in_bar(bar: u16, sound: SoundNumber) -> Note {
 /// Puts `notes` on track 1 of pattern 1 one at a time by hand and counts them in their sounds, as
 /// `put` does, but lets go of each tree it replaces.
 #[allow(unsafe_code)]
-fn put_each(rig: &mut Rig<'_>, notes: impl IntoIterator<Item = Note>) {
+pub(super) fn put_each(rig: &mut Rig<'_>, notes: impl IntoIterator<Item = Note>) {
     // SAFETY: the store lives while no step runs.
     let mut store = unsafe { rig.notes.store() };
     for note in notes {

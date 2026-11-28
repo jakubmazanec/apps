@@ -739,7 +739,9 @@ impl Control {
             }
         }
         if let Some(open) = self.view.question {
-            let mut question = Label::<{ 7 + 64 + 1 }>::new();
+            let mut question = Label::<
+                { "Can't undo. Clear ".len() + NAME_BYTES + " C#\u{2212}1 on T1?".len() },
+            >::new();
             // "On 48 pads, 4294967295 notes" at most.
             let mut count = Label::<28>::new();
             let answers = match open {
@@ -817,6 +819,39 @@ impl Control {
                     )
                     .expect("writing to a label never fails");
                     "OK deletes, Cancel keeps"
+                }
+                Question::Clear {
+                    track,
+                    notes,
+                    count: cleared,
+                    undoable,
+                } => {
+                    write!(
+                        question,
+                        "{}Clear ",
+                        if undoable { "" } else { "Can't undo. " }
+                    )
+                    .expect("writing to a label never fails");
+                    match notes {
+                        Some((sound, pitch)) => {
+                            write!(question, "{} ", self.name(sound))
+                                .expect("writing to a label never fails");
+                            if let Some(pitch) = pitch {
+                                param::format(&ROOT_NOTE, i32::from(pitch), &mut question);
+                                question.push_str(" ");
+                            }
+                            write!(question, "on T{}?", track + 1)
+                        }
+                        None => write!(question, "T{}?", track + 1),
+                    }
+                    .expect("writing to a label never fails");
+                    write!(
+                        count,
+                        "{cleared} note{}",
+                        if cleared == 1 { "" } else { "s" }
+                    )
+                    .expect("writing to a label never fails");
+                    "OK clears, Cancel keeps"
                 }
             };
             let lines = [

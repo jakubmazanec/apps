@@ -175,6 +175,15 @@ pub enum Question {
         change: Change,
         undoable: bool,
     },
+    /// "Clear Kick on T1?", "Clear Acid E4 on T1?" or "Clear T2?": the `count` notes of a sound,
+    /// of one pitch of it or, with no `notes`, of every sound on track `track` (S6). "Can't undo.
+    /// Clear T2?" unless its undo is `undoable` (S7).
+    Clear {
+        track: u8,
+        notes: Option<(SoundNumber, Option<u8>)>,
+        count: u32,
+        undoable: bool,
+    },
 }
 
 /// STEP and ROLL's shared cursor, from 0: a bar and a step of it (S5).
