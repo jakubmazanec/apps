@@ -702,14 +702,15 @@ fn stop_or_a_jump_ends_a_held_erase() {
         rig.step(10_020);
         rig.sent();
 
-        // Bar 1 plays again from 60,000 or from 70,000.
+        // Less than `EDIT_LEAD` before beat 3, which stays. Bar 1 plays again from 47,500 or from
+        // 70,000.
         let played = if jump {
-            rig.press(60_000, Button::Shift);
-            rig.tap(60_000, Button::Play);
-            rig.let_go(60_002, Button::Shift);
-            60_000
+            rig.press(47_500, Button::Shift);
+            rig.tap(47_500, Button::Play);
+            rig.let_go(47_502, Button::Shift);
+            47_500
         } else {
-            rig.tap(60_000, Button::Stop);
+            rig.tap(47_500, Button::Stop);
             rig.tap(70_000, Button::Play);
             70_000
         };
@@ -721,7 +722,7 @@ fn stop_or_a_jump_ends_a_held_erase() {
                 .any(|message| matches!(message.kind, MessageKind::EndErase { .. })),
             "{jump}"
         );
-        assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[2, 3]), "{jump}");
+        assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[2]), "{jump}");
         assert!(
             sounding_at(&mut rig, played + 1_000).contains(&(syn_1, 60)),
             "{jump}"
