@@ -126,6 +126,11 @@ impl Buttons {
         self.presses[Self::slot(button)].is_some()
     }
 
+    /// The sample at which this button went down, while it is held.
+    pub fn pressed_at(&self, button: Button) -> Option<u64> {
+        self.presses[Self::slot(button)].map(|press| press.sample)
+    }
+
     /// The one of these buttons that was pressed first, among those held and not taken.
     pub fn first_held(&self, of: &[Button]) -> Option<Button> {
         of.iter()

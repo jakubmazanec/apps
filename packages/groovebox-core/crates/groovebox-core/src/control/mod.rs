@@ -51,7 +51,7 @@ use bars::{Change, LENGTHS, Trim};
 use buttons::{Buttons, REPEATING, Release};
 use core::cell::Cell;
 use core::ops::ControlFlow;
-use held::Held;
+use held::{Held, Holder};
 use lanes::Lane;
 use notes::{Notes, Source};
 use pages::{ItemDef, ItemKind, MENU, NOTE, PageDef, Pages, Picture, TIMING, pages};
@@ -260,6 +260,10 @@ pub struct Control {
     held_values: Option<Held>,
     /// The cell the cursor showed when CANCEL last went down, on which its tap acts (S11).
     cancel_at: StepCursor,
+    /// A bit for each key of the shown octave at whose pitch the selected sound has a note on the
+    /// current track, as the latest step left them while CANCEL decides what a pad does in KEYS
+    /// mode (S4); none otherwise.
+    key_notes: u16,
     /// The bytes that the blocks of the note memory in use cost (`Store::used`), as the latest step
     /// left them: the Dev page shows them.
     note_memory: u64,
@@ -322,6 +326,7 @@ impl Control {
             held: [StepCursor { bar: 0, step: 0 }; 16],
             held_values: None,
             cancel_at: StepCursor { bar: 0, step: 0 },
+            key_notes: 0,
             note_memory: 0,
             waveform: None,
             view: View::new(),
@@ -698,6 +703,20 @@ impl Control {
                 .filter(|note| note.sound == sound)
                 .fold(0, |steps, note| steps | 1 << (note.place / 480 - first))
         });
+        // shortcut: reads the whole track every round while CANCEL is held in KEYS mode; keep a
+        // per-pitch count if a long pattern makes it slow on the device.
+        let track = self.track();
+        self.key_notes = match (self.holder(), track.mode, track.selected_sound) {
+            (Some(Holder::Cancel), PadMode::Keys, Some(sound)) => {
+                let c = track.key_pitch(0);
+                store
+                    .reader()
+                    .notes(self.track_tree(), Key::at(0, 0))
+                    .filter(|note| note.sound == sound && (c..c + PADS).contains(&note.pitch))
+                    .fold(0, |keys, note| keys | 1 << (note.pitch - c))
+            }
+            _ => 0,
+        };
         self.note_memory = store.used();
         // shortcut: a scrolling text also redraws each pixel time during its pause, an identical
         // picture; compare offsets if the hardware's redraw cost matters.
@@ -838,16 +857,19 @@ impl Control {
     /// pad is lit. So is every pad a MIDI note on was hit as. So is every pad whose sound has a
     /// note of the current track sounding in the pattern (S13). In KEYS mode pad 1, the C, is lit
     /// and so is every pad whose pitch in the current octave has a MIDI note on or is a pitch the
-    /// pattern sounds on the current track in the selected sound (S13). T1 to T4 light the
-    /// current track, a muted one's blinking instead (`BLINK_SLOW`, S6), PADS/KEYS lights in KEYS
-    /// mode and ROLL while ROLL shows. While MENU or PAGE is held, the steps of the screens or
-    /// pages that exist light: the steps whose tiles are not empty. Otherwise the steps of the
-    /// page the step buttons show light where a note of the selected sound starts (`step_notes`),
-    /// and while playing the step the music is in, on that page of the bar the buttons show
-    /// (`shown_bar`), is flipped (S6). REC lights while on and, while armed, for the first half of
-    /// each beat: during the count-in the clicks' beats and while stopped those of the run from
-    /// the press that armed it (S7). PLAY lights while playing (S10), and TEMPO while the
-    /// metronome is on (S9).
+    /// pattern sounds on the current track in the selected sound (S13). While CANCEL or COPY
+    /// decides what a pad does (`holder`), the pads it would point at blink with the beat in place
+    /// of their own light: in PADS mode those whose sound has notes on the current track, in KEYS
+    /// mode under CANCEL the keys of the selected sound's notes (`key_notes`) and under COPY every
+    /// key while it has notes there (S4, S5). T1 to T4 light the current track, a muted one's
+    /// blinking instead (`BLINK_SLOW`, S6), PADS/KEYS lights in KEYS mode and ROLL while ROLL
+    /// shows. While MENU or PAGE is held, the steps of the screens or pages that exist light: the
+    /// steps whose tiles are not empty. Otherwise the steps of the page the step buttons show
+    /// light where a note of the selected sound starts (`step_notes`), and while playing the step
+    /// the music is in, on that page of the bar the buttons show (`shown_bar`), is flipped (S6).
+    /// REC lights while on and, while armed, for the first half of each beat: during the count-in
+    /// the clicks' beats and while stopped those of the run from the press that armed it (S7).
+    /// PLAY lights while playing (S10), and TEMPO while the metronome is on (S9).
     pub fn lights(&self) -> Lights {
         let track = self.track();
         let midi = self
@@ -902,6 +924,37 @@ impl Control {
                 }
             }
         }
+        if let Some(holder @ (Holder::Cancel | Holder::Copy)) = self.holder() {
+            let has_notes = |sound: Option<SoundNumber>| {
+                sound
+                    .and_then(|sound| self.project.pool.get(sound))
+                    .is_some_and(|sound| sound.on_tracks[usize::from(self.project.track)] > 0)
+            };
+            let pointed = match (track.mode, holder) {
+                (PadMode::Pads, _) => (0..PADS)
+                    .filter(|&pad| has_notes(track.pads[usize::from(pad)]))
+                    .fold(0, |pads, pad| pads | 1 << pad),
+                (PadMode::Keys, Holder::Cancel) => self.key_notes,
+                (PadMode::Keys, _) if has_notes(track.selected_sound) => (1 << PADS) - 1,
+                (PadMode::Keys, _) => 0,
+            };
+            let pressed = self
+                .buttons
+                .pressed_at(if holder == Holder::Cancel {
+                    Button::Cancel
+                } else {
+                    Button::Copy
+                })
+                .expect("the holder is held");
+            lights.0 &= !(u64::from(pointed) << Lights::PAD);
+            if self.beat_blink(Run {
+                anchor: pressed,
+                tick: 0,
+                tempo: self.project.tempo,
+            }) {
+                lights.0 |= u64::from(pointed) << Lights::PAD;
+            }
+        }
         if self.view.screen == Screen::Roll {
             lights.light(Lights::ROLL);
         }
@@ -926,12 +979,7 @@ impl Control {
         }
         if match self.rec {
             Rec::Off => false,
-            Rec::Armed(_) if self.player.run().is_some() => self.player.beat_on(self.now),
-            Rec::Armed(run) => {
-                let signature = self.project.signature;
-                let beat = u64::from(signature.bar_ticks() / u32::from(signature.beats));
-                (run.first_tick_after(self.now) - 1) % beat < beat / 2
-            }
+            Rec::Armed(run) => self.beat_blink(run),
             Rec::On => true,
         } {
             lights.light(Lights::REC);
@@ -943,6 +991,17 @@ impl Control {
             lights.light(Lights::TEMPO);
         }
         lights
+    }
+
+    /// Whether a light that blinks with the beat is on: with the music's beat while playing,
+    /// otherwise on for the first half of each beat of `run`, whose start is the light's press.
+    fn beat_blink(&self, run: Run) -> bool {
+        if self.player.run().is_some() {
+            return self.player.beat_on(self.now);
+        }
+        let signature = self.project.signature;
+        let beat = u64::from(signature.bar_ticks() / u32::from(signature.beats));
+        (run.first_tick_after(self.now) - 1) % beat < beat / 2
     }
 
     /// Handles one input. Every input reaches its action here.
@@ -1037,11 +1096,13 @@ impl Control {
     /// C4 for a synth, where it sounds unchanged, and its Root note for a sample sound, where it
     /// sounds as recorded (S2), and selects the pad and its sound unless a picker, a question or
     /// the NOTE panel is open, as a new selection would change what it is for, or a step is held;
-    /// a selected pad lands POOL's cursor (`land_on_selection`). In KEYS mode it is the key of the
-    /// pitch `key`: that becomes the last key played, and it plays the selected sound at that
-    /// pitch. With no sound it plays nothing, and neither does a source that has a note on
-    /// already. Its note plays the sound's `note_engine`. With a step held and no picker, question
-    /// or NOTE panel open, what sounds also goes in or out of each held step's notes
+    /// a selected pad lands POOL's cursor (`land_on_selection`). While CANCEL or COPY decides what
+    /// a pad does (`holder`) it only points: it plays, selects, records and lands nothing and sets
+    /// no last key, and it uses the held buttons, so their release is no tap. In KEYS mode it is
+    /// the key of the pitch `key`: that becomes the last key played, and it plays the selected
+    /// sound at that pitch. With no sound it plays nothing, and neither does a source that has a
+    /// note on already. Its note plays the sound's `note_engine`. With a step held and no picker,
+    /// question or NOTE panel open, what sounds also goes in or out of each held step's notes
     /// (`toggle_held`, S15), and that uses the held buttons, a MIDI note too; otherwise its note
     /// records what it plays while REC is on (`take`, S9).
     #[expect(
@@ -1059,10 +1120,15 @@ impl Control {
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) {
+        let holder = self.holder();
+        if matches!(holder, Some(Holder::Cancel | Holder::Copy)) {
+            self.buttons.used();
+            return;
+        }
         let open = self.view.picker.is_some()
             || self.view.question.is_some()
             || self.view.note_panel.is_some();
-        let held = !open && self.held_steps().next().is_some();
+        let held = holder == Some(Holder::Steps);
         let selecting = !open && !held;
         let track = self.track_mut();
         let (pad, key, sound) = match track.mode {
@@ -1182,6 +1248,8 @@ impl Control {
     ///   or PAGE is open or a step is held, and the current track stays (`set_on`, S4).
     /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC, SHIFT + an encoder push and SHIFT + a step do
     ///   nothing, though a step under MENU or PAGE still shows its screen or page.
+    /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
+    ///   press or its release either, though under MENU or PAGE it still shows its screen or page.
     /// - SHIFT + CANCEL undoes or redoes the last action on the notes (`undo`) on every screen, and
     ///   does nothing with the NOTE panel open or a step held (S3). With a picker or a question
     ///   open it is CANCEL there, and under MENU or PAGE it is taken.
@@ -1494,6 +1562,9 @@ impl Control {
                 }
             }
             Button::Step(_) if self.buttons.is_held(Button::Shift) => self.buttons.take(button),
+            Button::Step(_) if matches!(self.holder(), Some(Holder::Cancel | Holder::Copy)) => {
+                self.buttons.take(button);
+            }
             Button::Up
             | Button::Down
             | Button::Left

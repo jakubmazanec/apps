@@ -49,7 +49,38 @@ fn spread<T: Ord + Copy>((low, high): (T, T), value: T) -> (T, T) {
     (low.min(value), high.max(value))
 }
 
+/// What decides a pad's hit while it is held (S1).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Holder {
+    Cancel,
+    Copy,
+    Steps,
+}
+
 impl Control {
+    /// The one of CANCEL, COPY and the held steps (`held_steps`) that was pressed first, as a taken
+    /// CANCEL or COPY does not count (S1); none while a picker, a question or the NOTE panel is
+    /// open, as CANCEL belongs to what is open.
+    pub(super) fn holder(&self) -> Option<Holder> {
+        if self.view.picker.is_some()
+            || self.view.question.is_some()
+            || self.view.note_panel.is_some()
+        {
+            return None;
+        }
+        // The slots past the held steps repeat CANCEL.
+        let mut counted = [Button::Cancel; 2 + STEPS as usize];
+        counted[1] = Button::Copy;
+        for (slot, (step, _)) in counted[2..].iter_mut().zip(self.held_steps()) {
+            *slot = Button::Step(step);
+        }
+        Some(match self.buttons.first_held(&counted)? {
+            Button::Cancel => Holder::Cancel,
+            Button::Copy => Holder::Copy,
+            _ => Holder::Steps,
+        })
+    }
+
     /// The held steps (S12), each with where its notes lie now (`held`): the steps held and not
     /// taken by a combination whose sixteenth at their press (`pressed`) lies inside the bar and
     /// whose place now lies inside the pattern, as a shorter length or signature may have left it.

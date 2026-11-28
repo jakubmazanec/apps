@@ -21,6 +21,7 @@ use std::boxed::Box;
 use std::vec::Vec;
 
 mod fx;
+mod holds;
 mod library;
 mod mix;
 mod panel;
