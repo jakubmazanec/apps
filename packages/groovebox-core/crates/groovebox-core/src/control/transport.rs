@@ -18,7 +18,7 @@ impl Control {
     /// the start counts in: the pattern starts a bar after the press; with COUNT-IN off REC turns
     /// on at the press. During the count-in both do nothing at all (S4). A jump ends the held
     /// takes at the press (`end_takes`), as the new run's ticks do not continue the old one's
-    /// (S11).
+    /// (S11), and so it ends every erase there (`end_erases`, S9).
     pub(super) fn play(
         &mut self,
         sample: u64,
@@ -42,8 +42,9 @@ impl Control {
             tempo: self.project.tempo,
         };
         let count_in = matches!(self.rec, Rec::Armed(_)) && self.settings.get(COUNT_IN.id) == 1;
-        // Only a jump has takes to end: while stopped none is held.
+        // Only a jump has takes and erases to end: while stopped none is held.
         self.end_takes(sample, versions, store);
+        self.end_erases(None, sample, true, messages);
         self.send(sample, MessageKind::Play { run, count_in }, messages);
         self.player.play(run, count_in, &store.reader());
         self.count_in_over(sample, versions, store);
@@ -53,7 +54,7 @@ impl Control {
     /// (`shown_bar`, S16), the pattern stops, its sounding notes end with their own release and the
     /// preview plays on; while stopped every voice fades within one chunk and the preview stops
     /// (S9). The control part's own sequencer stops too, and REC turns off (S3), ending the held
-    /// takes at the press (`end_takes`, S11).
+    /// takes at the press (`end_takes`, S11). Playing, it ends every erase there (`end_erases`).
     pub(super) fn stop(
         &mut self,
         sample: u64,
@@ -65,6 +66,7 @@ impl Control {
         self.end_takes(sample, versions, store);
         if self.player.run().is_some() {
             self.view.steps.bar = self.shown_bar(sample);
+            self.end_erases(None, sample, true, messages);
             self.send(sample, MessageKind::Stop, messages);
             self.player.stop(|_| {});
         } else {

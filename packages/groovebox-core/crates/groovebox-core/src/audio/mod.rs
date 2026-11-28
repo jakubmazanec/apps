@@ -273,6 +273,12 @@ impl Audio {
                     MessageKind::MoveSlot { track, from, to } => {
                         self.slots.move_slot(track, from, to);
                     }
+                    MessageKind::Erase {
+                        track,
+                        sound,
+                        pitch,
+                    } => self.sequencer.erase(track, sound, pitch),
+                    MessageKind::EndErase { of, until } => self.sequencer.end_erase(of, until),
                     // Another device or project value is not the audio part's.
                     MessageKind::SetParam { .. } => {}
                 }
@@ -2409,6 +2415,42 @@ mod tests {
         assert_eq!(bits(&out), by_messages);
         assert_eq!(rig.audio.voices.sounding(), 1);
         assert_eq!(rig.audio.sequencer.run(), None);
+    }
+
+    #[test]
+    fn the_audio_part_plays_no_note_of_an_erase() {
+        let (messages, reports) = (Queue::new(), Queue::new());
+        let mut rig = Rig::new(&messages, &reports);
+        rig.send(0, 0, new_sound(1));
+        rig.send(1, 0, play(0));
+        rig.version(2, 0, 0, &[step(4)]);
+        let erased = (0, SoundNumber(1), None);
+        rig.send(
+            3,
+            1_000,
+            MessageKind::Erase {
+                track: erased.0,
+                sound: erased.1,
+                pitch: erased.2,
+            },
+        );
+
+        // Step 4, at sample 24,000, starts nothing.
+        assert!(is_silent(&rig.render(48_000)));
+
+        rig.send(
+            4,
+            48_000,
+            MessageKind::EndErase {
+                of: Some(erased),
+                until: 50_000,
+            },
+        );
+
+        // The next pass's step 4, at sample 120,000, plays.
+        let out = rig.render(72_032);
+        assert!(is_silent(&out[..72_000]));
+        assert!(!is_silent(&out[72_000..]));
     }
 
     #[test]

@@ -26,7 +26,7 @@ pub const LENGTHS: [u16; 7] = [1, 2, 4, 8, 16, 32, 64];
 /// What a removal takes: the notes a change no longer fits (S15), or the notes of `sound` (of
 /// `pitch`, or every pitch) on track `track` of the current pattern keyed in `from..to`, or outside
 /// `to..from` when `to <= from`. A whole sound is `Key::at(0, 0)..Key::MAX`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) enum Cut {
     Change(Change),
     Notes {

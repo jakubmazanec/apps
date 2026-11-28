@@ -1,5 +1,6 @@
 //! CANCEL held with a pad while stopped, or with T1 to T4, clears a sound's or a track's notes
-//! after a question. At 120 BPM in 4/4 a beat is 24,000 samples and a bar 96,000.
+//! after a question, and held with a pad while playing erases the sound's notes as the music
+//! passes. At 120 BPM in 4/4 a beat is 24,000 samples, a bar 96,000 and a tick 12.5.
 
 use super::super::bars::{Cut, Trim};
 use super::pattern::{count, entered, fill_until, put, versions};
@@ -458,4 +459,389 @@ fn a_notes_cut_with_to_at_or_before_from_takes_the_notes_outside_to_from() {
         assert_eq!(on(&rig, 0), kept, "{every}");
         assert_eq!(count(&rig, syn_1), u32::from(!every));
     }
+}
+
+/// Syn 1 on every beat of bar 1 and Syn 2 on every off-beat, in order.
+fn beats(syn_1: SoundNumber, syn_2: SoundNumber) -> Vec<Note> {
+    (0..16)
+        .step_by(2)
+        .map(|sixteenth| {
+            entered(
+                sixteenth,
+                if sixteenth % 4 == 0 { syn_1 } else { syn_2 },
+                60,
+            )
+        })
+        .collect()
+}
+
+/// `beats` without Syn 1's beats `gone`, counted from 1.
+fn without(syn_1: SoundNumber, syn_2: SoundNumber, gone: &[u16]) -> Vec<Note> {
+    beats(syn_1, syn_2)
+        .into_iter()
+        .filter(|note| note.sound != syn_1 || !gone.contains(&(note.place / 1_920 + 1)))
+        .collect()
+}
+
+/// Puts `notes` on T1 of pattern 1, which the control part's own sequencer plays as a version
+/// would give them, and plays from PLAY at sample 0, stepped past; the messages and versions so
+/// far are taken.
+#[allow(unsafe_code)]
+fn playing(rig: &mut Rig<'_>, notes: &[Note]) {
+    put(rig, 0, 0, notes);
+    {
+        // SAFETY: the store lives while no step runs.
+        let mut store = unsafe { rig.notes.store() };
+        let tree = rig.control.project.patterns[0].tracks[0];
+        store.hold(tree);
+        rig.control.player.switch(0, tree, &store.reader());
+    }
+    rig.tap(0, Button::Play);
+    rig.step(10);
+    rig.sent();
+    versions(rig);
+}
+
+/// The sounds the control part's own sequencer has sounding, stepped to `sample`.
+fn sounding_at(rig: &mut Rig<'_>, sample: u64) -> Vec<(SoundNumber, u8)> {
+    rig.step(sample);
+    rig.control
+        .player
+        .sounding()
+        .map(|note| (note.sound, note.pitch))
+        .collect()
+}
+
+/// The sample and kind of every message that was sent.
+fn sent_kinds(rig: &mut Rig<'_>) -> Vec<(u64, MessageKind)> {
+    rig.sent()
+        .into_iter()
+        .map(|message| (message.at, message.kind))
+        .collect()
+}
+
+#[test]
+fn cancel_and_a_pad_while_playing_silences_its_sound_at_once() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.synth_on(2);
+    playing(&mut rig, &beats(syn_1, syn_2));
+
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+    // Syn 3 has no notes on T1.
+    rig.hit(10_020, 2, 100);
+    rig.step(10_030);
+
+    assert_eq!(
+        sent_kinds(&mut rig),
+        [(
+            10_010,
+            MessageKind::Erase {
+                track: 0,
+                sound: syn_1,
+                pitch: None
+            }
+        )]
+    );
+    // Syn 1's beats 2 to 4 start nothing, and Syn 2's off-beats play.
+    for beat in 1..4 {
+        let at = 24_000 * beat;
+        assert_eq!(sounding_at(&mut rig, at + 1_000), [], "{beat}");
+        assert_eq!(sounding_at(&mut rig, at + 13_000), [(syn_2, 60)], "{beat}");
+    }
+}
+
+#[test]
+fn letting_go_removes_what_went_silent() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    playing(&mut rig, &beats(syn_1, syn_2));
+    let until = 60_000 + budget::EDIT_LEAD as u64;
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+    rig.step(59_000);
+    // Answer 4: Syn 1's step lights still show beats 2 and 3.
+    for beat in [0, 4, 8, 12] {
+        assert!(rig.lit().contains(&step(beat)), "{beat}");
+    }
+    rig.sent();
+
+    rig.release(60_000, 0);
+    rig.step(60_010);
+
+    assert_eq!(
+        sent_kinds(&mut rig),
+        [(
+            60_000,
+            MessageKind::EndErase {
+                of: Some((0, syn_1, None)),
+                until
+            }
+        )]
+    );
+    assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[2, 3]));
+    // The music is on step 11.
+    assert_eq!(
+        rig.lit()
+            .into_iter()
+            .filter(|light| (step(0)..step(16)).contains(light))
+            .collect::<Vec<_>>(),
+        [step(0), step(10), step(12)]
+    );
+    assert_eq!(
+        versions(&mut rig)
+            .iter()
+            .map(|version| (version.track, version.moment))
+            .collect::<Vec<_>>(),
+        [(0, until)]
+    );
+    assert_eq!(count(&rig, syn_1), 2);
+}
+
+#[test]
+fn an_erase_across_the_loop_point_removes_both_ends() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    playing(&mut rig, &beats(syn_1, syn_2));
+
+    // From between beats 3 and 4 to between beats 1 and 2 of the next pass.
+    rig.press(60_000, Button::Cancel);
+    rig.hit(60_010, 0, 100);
+    rig.release(100_000, 0);
+    rig.step(100_010);
+
+    assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[1, 4]));
+}
+
+#[test]
+fn an_erase_held_a_pass_or_more_removes_every_note_of_the_sound() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    playing(&mut rig, &beats(syn_1, syn_2));
+
+    // A pass and a beat and a quarter.
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+    rig.release(10_010 + 126_000, 0);
+    rig.step(140_000);
+
+    assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[1, 2, 3, 4]));
+    assert_eq!(count(&rig, syn_1), 0);
+}
+
+#[test]
+fn cancel_let_go_first_ends_every_erase_as_one_action() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    playing(&mut rig, &beats(syn_1, syn_2));
+    let before = rig.control.project.patterns[0].tracks[0];
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+    rig.hit(10_020, 1, 100);
+    rig.step(10_030);
+    rig.sent();
+
+    rig.let_go(60_000, Button::Cancel);
+    rig.release(70_000, 0);
+    rig.release(70_000, 1);
+    rig.step(70_010);
+
+    assert_eq!(
+        sent_kinds(&mut rig),
+        [(
+            60_000,
+            MessageKind::EndErase {
+                of: None,
+                until: 60_000 + budget::EDIT_LEAD as u64
+            }
+        )]
+    );
+    assert_eq!(
+        on(&rig, 0),
+        [
+            entered(0, syn_1, 60),
+            entered(12, syn_1, 60),
+            entered(14, syn_2, 60)
+        ]
+    );
+    shift_cancel(&mut rig, 80_000);
+    assert_eq!(rig.control.project.patterns[0].tracks[0], before);
+    assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+}
+
+#[test]
+fn two_pads_of_one_sound_erase_until_both_are_let_go() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.put(2, Some(syn_1));
+    playing(&mut rig, &beats(syn_1, syn_2));
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+    rig.hit(34_010, 2, 100);
+
+    rig.release(60_000, 0);
+    rig.step(60_010);
+
+    assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[2, 3]));
+    // Beat 4 is still silent.
+    assert_eq!(sounding_at(&mut rig, 73_000), []);
+    rig.release(80_000, 2);
+    rig.step(80_010);
+    assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[2, 3, 4]));
+}
+
+#[test]
+fn stop_or_a_jump_ends_a_held_erase() {
+    for jump in [false, true] {
+        let queue = Queue::new();
+        let (mut rig, syn_1, syn_2) = two_synths(&queue);
+        playing(&mut rig, &beats(syn_1, syn_2));
+        rig.press(10_000, Button::Cancel);
+        rig.hit(10_010, 0, 100);
+        rig.step(10_020);
+        rig.sent();
+
+        // Bar 1 plays again from 60,000 or from 70,000.
+        let played = if jump {
+            rig.press(60_000, Button::Shift);
+            rig.tap(60_000, Button::Play);
+            rig.let_go(60_002, Button::Shift);
+            60_000
+        } else {
+            rig.tap(60_000, Button::Stop);
+            rig.tap(70_000, Button::Play);
+            70_000
+        };
+        rig.step(played + 1_000);
+
+        assert!(
+            !rig.sent()
+                .iter()
+                .any(|message| matches!(message.kind, MessageKind::EndErase { .. })),
+            "{jump}"
+        );
+        assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[2, 3]), "{jump}");
+        assert!(
+            sounding_at(&mut rig, played + 1_000).contains(&(syn_1, 60)),
+            "{jump}"
+        );
+        versions(&mut rig);
+        rig.release(played + 5_000, 0);
+        rig.step(played + 5_010);
+        assert_eq!(rig.sent(), [], "{jump}");
+        assert_eq!(versions(&mut rig), [], "{jump}");
+    }
+}
+
+#[test]
+fn in_keys_mode_an_erase_takes_only_that_pitch() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+    // Syn 1's E4s between its beats.
+    let with_e4 = |mut notes: Vec<Note>| {
+        notes.extend([entered(5, syn_1, 64), entered(9, syn_1, 64)]);
+        notes.sort_by_key(Note::key);
+        notes
+    };
+    playing(&mut rig, &with_e4(beats(syn_1, syn_2)));
+
+    // Key 1 is C4.
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+    rig.step(10_020);
+    assert_eq!(
+        sent_kinds(&mut rig),
+        [(
+            10_010,
+            MessageKind::Erase {
+                track: 0,
+                sound: syn_1,
+                pitch: Some(60)
+            }
+        )]
+    );
+    assert_eq!(sounding_at(&mut rig, 25_000), []);
+    assert_eq!(sounding_at(&mut rig, 31_000), [(syn_1, 64)]);
+    rig.release(60_000, 0);
+    rig.step(60_010);
+
+    assert_eq!(on(&rig, 0), with_e4(without(syn_1, syn_2, &[2, 3])));
+}
+
+#[test]
+fn an_erase_in_the_count_in_starts_at_the_patterns_start() {
+    // Let go of after beat 2 or in the count-in.
+    for (release, gone) in [(126_000, &[1, 2][..]), (80_000, &[])] {
+        let queue = Queue::new();
+        let (mut rig, syn_1, syn_2) = two_synths(&queue);
+        // REC armed with COUNT-IN at 1 bar: the pattern starts at 96,000.
+        rig.tap(0, Button::Rec);
+        playing(&mut rig, &beats(syn_1, syn_2));
+        rig.press(50_000, Button::Cancel);
+        rig.hit(50_010, 0, 100);
+
+        rig.release(release, 0);
+        rig.step(release + 10);
+
+        assert_eq!(on(&rig, 0), without(syn_1, syn_2, gone), "{release}");
+    }
+}
+
+#[test]
+fn an_erase_while_recording_joins_the_pass() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.settings.set(COUNT_IN.id, 0);
+    rig.tap(0, Button::Rec);
+    playing(&mut rig, &beats(syn_1, syn_2));
+    let before = rig.control.project.patterns[0].tracks[0];
+    rig.hit(30_000, 1, 100);
+    rig.release(31_000, 1);
+    rig.press(40_000, Button::Cancel);
+    rig.hit(40_010, 0, 100);
+    rig.release(60_000, 0);
+    rig.let_go(60_010, Button::Cancel);
+    rig.tap(70_000, Button::Rec);
+    rig.step(70_010);
+    let recorded = on(&rig, 0);
+    assert_eq!(recorded.len(), 8);
+    assert!(!recorded.contains(&entered(8, syn_1, 60)));
+
+    shift_cancel(&mut rig, 80_000);
+
+    assert_eq!(rig.control.project.patterns[0].tracks[0], before);
+}
+
+#[test]
+fn at_most_sixteen_erases_run_at_once() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+    playing(
+        &mut rig,
+        &(48..65)
+            .map(|pitch| entered(0, syn_1, pitch))
+            .collect::<Vec<_>>(),
+    );
+
+    rig.press(10_000, Button::Cancel);
+    // A MIDI note that erases already starts no second erase when it comes again.
+    rig.note_on(10_000, 48, 100);
+    for pitch in 48..65 {
+        rig.note_on(10_000 + u64::from(pitch), pitch, 100);
+    }
+    rig.step(11_000);
+
+    assert_eq!(
+        rig.sent()
+            .into_iter()
+            .filter_map(|message| match message.kind {
+                MessageKind::Erase { pitch, .. } => pitch,
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+        (48..64).collect::<Vec<_>>()
+    );
 }

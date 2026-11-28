@@ -66,13 +66,16 @@ impl Control {
         store.free() >= blocks
     }
 
-    /// Whether something keeps the action going (S1): REC on, a held step, the open NOTE panel or
-    /// the removal a length or signature change runs.
+    /// Whether something keeps the action going (S1): REC on, a held step, the open NOTE panel,
+    /// the removal a length or signature change or a clear runs, an erase that runs or an erase's
+    /// removal that waits (S11).
     pub(super) fn going(&self) -> bool {
         self.rec == Rec::On
             || self.held_steps().next().is_some()
             || self.view.note_panel.is_some()
             || self.trim.is_some()
+            || self.erases.iter().any(Option::is_some)
+            || self.removals.peek().is_some()
     }
 
     /// SHIFT + CANCEL (S4 to S7): with no kept version it says "Nothing to undo" in the accent.

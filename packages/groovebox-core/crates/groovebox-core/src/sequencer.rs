@@ -8,6 +8,9 @@ use crate::store::{NoteReader, Tree};
 /// The most pattern notes that sound at once (S24).
 pub const SOUNDING: usize = 128;
 
+/// The most erases the control part runs at once (S8).
+pub const ERASES: usize = 16;
+
 /// Foundation's 48,000 samples × 60 seconds × 100 over 1,920 ticks a beat.
 pub(crate) const SCALE: u64 = 150_000;
 
@@ -80,6 +83,16 @@ pub enum Event {
     Beat { first: bool, count_in: bool },
 }
 
+/// An erase of the notes of `sound` on `track`, of `pitch` or of every pitch: running, or ended and
+/// skipping those due before the sample `until`.
+#[derive(Clone, Copy)]
+struct Erase {
+    track: u8,
+    sound: SoundNumber,
+    pitch: Option<u8>,
+    until: Option<u64>,
+}
+
 /// A track's tree and where it plays.
 #[derive(Clone, Copy)]
 struct Track {
@@ -115,6 +128,8 @@ pub struct Sequencer {
     started: u32,
     /// Whether each track's notes start nothing as they come due.
     muted: [bool; 4],
+    /// The erases running and those ended whose `until` it has not advanced to (S12).
+    erases: [Option<Erase>; 2 * ERASES],
 }
 
 impl Sequencer {
@@ -142,17 +157,19 @@ impl Sequencer {
             table: [None; SOUNDING],
             started: 0,
             muted: [false; 4],
+            erases: [None; 2 * ERASES],
         }
     }
 
     /// Plays from `run`, starting or jumping: every note whose sample is the run's anchor or later
-    /// is due. Notes sounding keep sounding. The latest waiting meter takes over at once and a
-    /// waiting run is dropped. Without `count_in` tick 0 of the run is the start of bar 0; with it
-    /// the beats start at the run's tick and the pattern one bar later, at bar `run.tick /
-    /// bar_ticks` (S4).
+    /// is due. Notes sounding keep sounding. The latest waiting meter takes over at once, a
+    /// waiting run is dropped and so is every erase (S9). Without `count_in` tick 0 of the run is
+    /// the start of bar 0; with it the beats start at the run's tick and the pattern one bar later,
+    /// at bar `run.tick / bar_ticks` (S4).
     pub fn play(&mut self, run: Run, count_in: bool, notes: &NoteReader<'_>) {
         self.run = Some(run);
         self.waiting_run = None;
+        self.erases = [None; 2 * ERASES];
         self.due = run.tick;
         // A let, as the call borrows the whole sequencer.
         let latest = self
@@ -174,14 +191,15 @@ impl Sequencer {
         }
     }
 
-    /// Ends every sounding note, then stops. The latest waiting meter takes over at once and a
-    /// waiting run is dropped.
+    /// Ends every sounding note, then stops. The latest waiting meter takes over at once, a
+    /// waiting run is dropped and so is every erase (S9).
     pub fn stop(&mut self, mut out: impl FnMut(Event)) {
         for sounding in self.table.iter_mut().filter_map(Option::take) {
             out(Event::End(sounding));
         }
         self.run = None;
         self.waiting_run = None;
+        self.erases = [None; 2 * ERASES];
         self.meter = Meter {
             tick: 0,
             bar: 0,
@@ -199,6 +217,34 @@ impl Sequencer {
     /// end.
     pub fn mute(&mut self, track: u8, muted: bool) {
         self.muted[usize::from(track)] = muted;
+    }
+
+    /// From now on the notes of `sound` on `track`, of `pitch` or of every pitch, start nothing and
+    /// take no number as they come due, as a muted track's, until the erase ends (`end_erase`, S8).
+    /// A full table drops the erase, so those notes play (S12).
+    pub fn erase(&mut self, track: u8, sound: SoundNumber, pitch: Option<u8>) {
+        if let Some(slot) = self.erases.iter_mut().find(|slot| slot.is_none()) {
+            *slot = Some(Erase {
+                track,
+                sound,
+                pitch,
+                until: None,
+            });
+        }
+    }
+
+    /// Ends the first running erase of `of`, or every running one with none: it skips its notes
+    /// due before the sample `until` (S9).
+    pub fn end_erase(&mut self, of: Option<(u8, SoundNumber, Option<u8>)>, until: u64) {
+        for erase in self.erases.iter_mut().flatten().filter(|erase| {
+            erase.until.is_none()
+                && of.is_none_or(|of| of == (erase.track, erase.sound, erase.pitch))
+        }) {
+            erase.until = Some(until);
+            if of.is_some() {
+                break;
+            }
+        }
     }
 
     /// Track `track` plays `tree` from its first note not yet due, so no note starts twice.
@@ -295,7 +341,9 @@ impl Sequencer {
     /// by the run of its start, so a note sounding when a run takes over keeps its end. Then
     /// nothing at `until` or before is due again, and an `until` earlier than the one before leaves
     /// due what was. Each start takes the next number with the top bit set (S24); a full table
-    /// first ends the note that ends soonest. A muted track's notes only pass (`mute`).
+    /// first ends the note that ends soonest. A muted track's notes only pass (`mute`), and so do
+    /// those of a running erase and those of an ended one due before its `until`, which goes once
+    /// its `until` is at or before the sample advanced to (S12).
     pub fn advance(&mut self, until: u64, notes: &NoteReader<'_>, mut out: impl FnMut(Event)) {
         let Some(run) = self.run else { return };
         loop {
@@ -343,7 +391,14 @@ impl Sequencer {
                     self.beat += self.meter.beat();
                 }
                 (end, Some((sample, t, tick, note))) if sample <= until => {
-                    if !self.muted[t] {
+                    if !self.muted[t]
+                        && !self.erases.iter().flatten().any(|erase| {
+                            usize::from(erase.track) == t
+                                && erase.sound == note.sound
+                                && erase.pitch.is_none_or(|pitch| pitch == note.pitch)
+                                && erase.until.is_none_or(|ended| sample < ended)
+                        })
+                    {
                         if let Some((slot, sounding)) =
                             end.filter(|_| self.table.iter().all(Option::is_some))
                         {
@@ -377,6 +432,9 @@ impl Sequencer {
         }
         self.due = self.due.max(self.first_tick_after(run, until));
         self.take_passed_run();
+        for slot in &mut self.erases {
+            slot.take_if(|erase| erase.until.is_some_and(|ended| ended <= until));
+        }
     }
 
     pub fn run(&self) -> Option<Run> {
@@ -414,6 +472,15 @@ impl Sequencer {
         self.first_tick_after(run, sample)
             .saturating_sub(1)
             .max(run.tick)
+    }
+
+    /// While playing, the first tick whose sample is `sample` or later, counting a waiting run; the
+    /// run's tick for a sample at or before its anchor.
+    pub fn due_tick(&self, sample: u64) -> u64 {
+        let run = self.run.expect("only a playing sequencer has ticks");
+        sample
+            .checked_sub(1)
+            .map_or(run.tick, |before| self.first_tick_after(run, before))
     }
 
     /// While playing, the sample of `tick`, the run's tick or later, counting a waiting run.
@@ -644,6 +711,19 @@ mod tests {
                     Event::Start { track, note, .. } => Some(Heard::Start(track, note.place)),
                     Event::End(sounding) => Some(Heard::End(sounding.end)),
                     Event::Beat { .. } => None,
+                })
+                .collect()
+        }
+
+        /// The starts by `until`: each one's track, sound, pitch and place.
+        fn starts(&mut self, until: u64) -> Vec<(u8, u32, u8, u16)> {
+            self.events(until)
+                .into_iter()
+                .filter_map(|event| match event {
+                    Event::Start { track, note, .. } => {
+                        Some((track, note.sound.0, note.pitch, note.place))
+                    }
+                    Event::End(_) | Event::Beat { .. } => None,
                 })
                 .collect()
         }
@@ -1703,6 +1783,127 @@ mod tests {
                 [0, 5_999, 6_000, 12_000]
             ),
             [true, true, false, true]
+        );
+    }
+
+    /// Sound 1 at pitch 60 on every beat of bar 1, and `other` with it.
+    fn beats(other: impl Fn(Note) -> Note) -> impl Iterator<Item = Note> {
+        (0..4).flat_map(move |beat| [step(beat * 4), other(step(beat * 4))])
+    }
+
+    #[test]
+    fn an_erase_starts_nothing_of_its_sound_until_it_ends() {
+        let sound_2 = |note| Note {
+            sound: SoundNumber(2),
+            ..note
+        };
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, beats(sound_2));
+        rig.switch(1, beats(sound_2));
+        rig.starts(23_999);
+
+        rig.sequencer.erase(0, SoundNumber(1), None);
+
+        assert_eq!(
+            rig.starts(95_999),
+            [1_920, 3_840, 5_760]
+                .into_iter()
+                .flat_map(|place| [(0, 2, 60, place), (1, 1, 60, place), (1, 2, 60, place)])
+                .collect::<Vec<_>>()
+        );
+        // With a pitch, only that pitch.
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, beats(|note| Note { pitch: 64, ..note }));
+        rig.sequencer.erase(0, SoundNumber(1), Some(64));
+        assert_eq!(
+            rig.starts(95_999),
+            [0, 1_920, 3_840, 5_760].map(|place| (0, 1, 60, place))
+        );
+    }
+
+    #[test]
+    fn an_ended_erase_skips_its_notes_until_its_until() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, (0..4).map(|beat| step(beat * 4)));
+        rig.sequencer.erase(0, SoundNumber(1), None);
+        assert_eq!(rig.heard(47_999), []);
+
+        // Just past beat 3's sample.
+        rig.sequencer
+            .end_erase(Some((0, SoundNumber(1), None)), 48_001);
+
+        assert_eq!(rig.heard(48_000), []);
+        assert_eq!(rig.sequencer.erases.iter().flatten().count(), 1);
+        assert_eq!(rig.heard(72_000), [Heard::Start(0, 5_760)]);
+        assert!(rig.sequencer.erases.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn end_erase_ends_the_first_running_entry_of_its_kind_or_all() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [step(0)]);
+        rig.sequencer.erase(0, SoundNumber(1), None);
+        rig.sequencer.erase(0, SoundNumber(1), None);
+
+        rig.sequencer.end_erase(Some((0, SoundNumber(1), None)), 0);
+
+        // The other still runs.
+        assert_eq!(rig.heard(95_999), []);
+        rig.sequencer.erase(0, SoundNumber(1), Some(60));
+        rig.sequencer.end_erase(None, 0);
+        assert_eq!(rig.heard(96_000), [Heard::Start(0, 0)]);
+    }
+
+    #[test]
+    fn play_and_stop_drop_every_erase() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [step(0)]);
+        rig.sequencer.erase(0, SoundNumber(1), None);
+
+        rig.sequencer.play(RUN, false, &rig.notes);
+
+        assert_eq!(rig.heard(0), [Heard::Start(0, 0)]);
+        rig.sequencer.erase(0, SoundNumber(1), None);
+        rig.sequencer.stop(|_| {});
+        rig.sequencer.play(RUN, false, &rig.notes);
+        assert_eq!(rig.heard(0), [Heard::Start(0, 0)]);
+    }
+
+    #[test]
+    fn a_full_table_drops_a_new_erase() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [step(0)]);
+        for sound in 2..2 + 2 * ERASES as u32 {
+            rig.sequencer.erase(0, SoundNumber(sound), None);
+        }
+
+        rig.sequencer.erase(0, SoundNumber(1), None);
+
+        assert_eq!(rig.heard(0), [Heard::Start(0, 0)]);
+    }
+
+    #[test]
+    fn due_tick_is_the_first_tick_at_or_after_a_sample() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(&ram, FOUR_BARS, []);
+
+        // Ticks 1 and 2 are at samples 12 and 25.
+        assert_eq!(
+            [0, 1, 12, 13, 25].map(|sample| rig.sequencer.due_tick(sample)),
+            [0, 1, 1, 2, 2]
+        );
+        rig.sequencer.play(
+            Run {
+                anchor: 1_000,
+                tick: 7_680,
+                tempo: 12_000,
+            },
+            false,
+            &rig.notes,
+        );
+        assert_eq!(
+            [0, 1_000, 1_001].map(|sample| rig.sequencer.due_tick(sample)),
+            [7_680, 7_680, 7_681]
         );
     }
 }

@@ -1,15 +1,29 @@
-//! CANCEL held with a pad or with T1 to T4 clears a sound's or a track's notes (Workflow B).
+//! CANCEL held with a pad or with T1 to T4 clears a sound's or a track's notes, and held with a pad
+//! while playing erases a sound's notes as the music passes (Workflow B).
 
 use super::Control;
 use super::bars::{Cut, Trim};
+use super::notes::Source;
 use super::steps::is_of;
 use super::view::Question;
 use crate::budget;
-use crate::message::{VERSION_QUEUE, Version};
+use crate::message::{MESSAGE_QUEUE, Message, MessageKind, VERSION_QUEUE, Version};
 use crate::project::pool::SoundNumber;
 use crate::queue::Producer;
 use crate::store::note::Key;
 use crate::store::{RESERVE, Store, Tree};
+
+/// A running erase (S8): the source whose release ends it, the sound and pitch it silences on the
+/// current track, the first tick due at its hit and that tick's place, in the count-in the
+/// pattern's start.
+#[derive(Clone, Copy)]
+pub(super) struct Erasing {
+    source: Source,
+    sound: SoundNumber,
+    pitch: Option<u8>,
+    tick: u64,
+    from: Key,
+}
 
 impl Control {
     /// CANCEL + a pad while stopped or CANCEL + T1 to T4 (S6): asks to clear `notes`, a sound's
@@ -100,6 +114,131 @@ impl Control {
                     pattern,
                 ));
             }
+        }
+    }
+
+    /// CANCEL + a pad or a key at `sample` while playing, the count-in included (S8): unless the
+    /// sound has no notes on the current track, `source` erases already or `ERASES` run, both
+    /// sequencers start nothing of `sound`, of `pitch` or of every pitch, on the track from then
+    /// on (`Erase`). The erase keeps the first tick due at the hit and its place, in the count-in
+    /// the pattern's start, from which its removal takes the notes (S10).
+    pub(super) fn erase(
+        &mut self,
+        source: Source,
+        sound: SoundNumber,
+        pitch: Option<u8>,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+    ) {
+        let track = self.project.track;
+        if self
+            .project
+            .pool
+            .get(sound)
+            .expect("a pointed sound is in the pool")
+            .on_tracks[usize::from(track)]
+            == 0
+            || self
+                .erases
+                .iter()
+                .flatten()
+                .any(|erasing| erasing.source == source)
+        {
+            return;
+        }
+        let (tick, (bar, place)) = if self.player.counting_in(sample) {
+            let (start, bar) = self.player.next_bar_line(sample);
+            (start, (bar, 0))
+        } else {
+            let tick = self.player.due_tick(sample);
+            (
+                tick,
+                self.player
+                    .place(tick)
+                    .expect("a tick past the count-in is in the pattern"),
+            )
+        };
+        let Some(slot) = self.erases.iter_mut().find(|slot| slot.is_none()) else {
+            return;
+        };
+        *slot = Some(Erasing {
+            source,
+            sound,
+            pitch,
+            tick,
+            // A bar has 30,720 ticks at most, which fits.
+            from: Key::at(bar, place as u16),
+        });
+        self.send(
+            sample,
+            MessageKind::Erase {
+                track,
+                sound,
+                pitch,
+            },
+            messages,
+        );
+        self.player.erase(track, sound, pitch);
+    }
+
+    /// Ends the erase of `of`, or every erase with none, at `sample` (S9, S10). Each ended erase's
+    /// removal waits in `removals` with `sample`, and `step` runs it before any later event: it
+    /// takes the notes that went silent, those starting from the erase's tick up to the first tick
+    /// due at its end, or every note of its sound once it lasted a pass or more, and none when it
+    /// ends in the count-in. STOP and a jump end the erases at `sample` (`ended_by_transport`), as
+    /// both sequencers drop every erase there. Otherwise they end at `until`, the moment the
+    /// removal's version plays: `EDIT_LEAD` after `sample` and never before the latest version's
+    /// moment (`moment`); one `EndErase` tells both sequencers, naming the erase of `of` or none.
+    pub(super) fn end_erases(
+        &mut self,
+        of: Option<Source>,
+        sample: u64,
+        ended_by_transport: bool,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+    ) {
+        let until = if ended_by_transport {
+            sample
+        } else {
+            (sample + budget::EDIT_LEAD as u64).max(self.moment)
+        };
+        let track = self.project.track;
+        let pass = u64::from(self.project.patterns[usize::from(self.project.pattern)].bars)
+            * u64::from(self.project.signature.bar_ticks());
+        let mut ended = None;
+        for slot in &mut self.erases {
+            let Some(erasing) =
+                slot.take_if(|erasing| of.is_none_or(|source| erasing.source == source))
+            else {
+                continue;
+            };
+            ended = Some(erasing);
+            let end = self.player.due_tick(until);
+            // shortcut: a meter change during the hold is read at the end, so a note can stay
+            // silent once or go after sounding; keep each erase's meter if Milestone 5's pattern
+            // switches make that common
+            if let Some((bar, place)) = self.player.place(end).filter(|_| end > erasing.tick) {
+                let (from, to) = if end - erasing.tick >= pass {
+                    (Key::at(0, 0), Key::MAX)
+                } else {
+                    // A bar has 30,720 ticks at most, which fits.
+                    (erasing.from, Key::at(bar, place as u16))
+                };
+                let cut = Cut::Notes {
+                    track,
+                    sound: erasing.sound,
+                    pitch: erasing.pitch,
+                    from,
+                    to,
+                };
+                self.removals
+                    .push((cut, sample))
+                    .expect("`step` runs every removal before a later event ends erases");
+            }
+        }
+        if !ended_by_transport && let Some(erasing) = ended {
+            let of = of.map(|_| (track, erasing.sound, erasing.pitch));
+            self.send(sample, MessageKind::EndErase { of, until }, messages);
+            self.player.end_erase(of, until);
         }
     }
 }

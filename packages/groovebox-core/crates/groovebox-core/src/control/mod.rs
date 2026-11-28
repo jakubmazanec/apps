@@ -40,7 +40,7 @@ use crate::queue::Producer;
 use crate::ring::Ring;
 use crate::sample_ram::{SampleRam, Tables};
 use crate::screen::Color;
-use crate::sequencer::{Run, Sequencer};
+use crate::sequencer::{ERASES, Run, Sequencer};
 use crate::storage::{Reply, Request};
 use crate::store::note::Key;
 use crate::store::{RESERVE, Store};
@@ -48,10 +48,11 @@ use crate::ui::layout::{LIST_VISIBLE, PICTURE};
 use crate::ui::step::{Mark, NOTE_WIDTH, NOTE_X, pixel};
 use crate::ui::text::SCROLL_PIXEL;
 use crate::ui::tiles::{Tile, TileState};
-use bars::{Change, LENGTHS, Trim};
+use bars::{Change, Cut, LENGTHS, Trim};
 use buttons::{Buttons, REPEATING, Release};
 use core::cell::Cell;
 use core::ops::ControlFlow;
+use erase::Erasing;
 use held::{Held, Holder};
 use lanes::Lane;
 use notes::{Notes, Source};
@@ -216,8 +217,13 @@ pub struct Control {
     unsent: Ring<SoundNumber, { budget::POOL_SOUNDS }>,
     unsent_at: u64,
     /// The removal of the notes a LENGTH or SIGNATURE change no longer fits, or of those a clear
-    /// takes, while it runs: `step` runs it before any later event (S15).
+    /// or an erase takes, while it runs: `step` runs it before any later event (S15).
     trim: Option<Trim>,
+    /// The erases that run (S8).
+    erases: [Option<Erasing>; ERASES],
+    /// Each ended erase's removal and the sample it is stamped with, oldest first: `step` starts
+    /// each once no removal runs, before any later event (S11).
+    removals: Ring<(Cut, u64), ERASES>,
     library: Library,
     project: Project,
     settings: DeviceSettings,
@@ -307,6 +313,8 @@ impl Control {
             unsent: Ring::new(),
             unsent_at: 0,
             trim: None,
+            erases: [None; ERASES],
+            removals: Ring::new(),
             library: Library::new(),
             project: Project::factory(),
             settings: DeviceSettings::new(),
@@ -413,15 +421,17 @@ impl Control {
     /// `DeleteSound`s of deleted sounds go out, oldest first, as far as the queue has room for them
     /// (`delete_sound`, S17); while any is left the step handles no event and stops there. After
     /// them and before any later event, the removal of the notes a LENGTH or SIGNATURE change no
-    /// longer fits makes its moves while the version queue has room for `MAX_VERSIONS_PER_EVENT`
-    /// versions (`next_removal`, S15); with fewer than `RESERVE` blocks free it publishes what it
-    /// has, and before a removal the step stops while fewer than `RESERVE` are ready and blocks
-    /// wait for reports. While it runs the step handles no event. The control part's own
-    /// sequencer (`player`) advances to each event's sample before the event, and to `until` once
-    /// no event is left before it; a step that stops early leaves it at the last event it
-    /// handled. Its events go nowhere, and it keeps the notes that sound. After each advance an
-    /// armed REC whose count-in is over turns on (`count_in_over`, S5), and the takes let go of in
-    /// the count-in go in as an event of their own: the event after them waits for room again.
+    /// longer fits, or of those a clear or an erase takes, makes its moves while the version queue
+    /// has room for `MAX_VERSIONS_PER_EVENT` versions (`next_removal`, S15); with fewer than
+    /// `RESERVE` blocks free it publishes what it has, and before a removal the step stops while
+    /// fewer than `RESERVE` are ready and blocks wait for reports. While it runs the step handles
+    /// no event, and while none runs the next ended erase's removal starts (`removals`, S11). The
+    /// control part's own sequencer (`player`) advances to each event's sample before the event,
+    /// and to `until` once no event is left before it; a step that stops early leaves it at the
+    /// last event it handled. Its events go nowhere, and it keeps the notes that sound. After each
+    /// advance an armed REC whose count-in is over turns on (`count_in_over`, S5), and the takes
+    /// let go of in the count-in go in as an event of their own: the event after them waits for
+    /// room again.
     ///
     /// The first step starts the start-up's job, and a reply goes to it with `io`, the I/O buffer,
     /// as its request left it. When the job ends the project opens, with the job's result as the
@@ -489,6 +499,11 @@ impl Control {
                 && let Some(sound) = self.unsent.pop()
             {
                 self.send(self.unsent_at, MessageKind::DeleteSound { sound }, messages);
+            }
+            if self.trim.is_none()
+                && let Some((cut, sample)) = self.removals.pop()
+            {
+                self.trim = Some(Trim::new(cut, sample, self.project.pattern));
             }
             if self.trim.is_some() {
                 if versions.free() < MAX_VERSIONS_PER_EVENT
@@ -1101,7 +1116,8 @@ impl Control {
     /// a pad does (`holder`) it only points: it plays, selects, records and lands nothing and sets
     /// no last key, and it uses the held buttons, so their release is no tap. Under CANCEL while
     /// stopped it asks to clear the notes of the sound it points at on the current track, a key's
-    /// only at its pitch (`ask_clear`, S6). In KEYS mode it is
+    /// only at its pitch (`ask_clear`, S6), and while playing it erases them as the music passes
+    /// (`erase`, S8). In KEYS mode it is
     /// the key of the pitch `key`: that becomes the last key played, and it plays the selected
     /// sound at that pitch. With no sound it plays nothing, and neither does a source that has a
     /// note on already. Its note plays the sound's `note_engine`. With a step held and no picker,
@@ -1132,10 +1148,13 @@ impl Control {
                 PadMode::Keys => track.selected_sound.map(|sound| (sound, Some(key))),
             };
             if holder == Some(Holder::Cancel)
-                && self.player.run().is_none()
-                && let Some(notes) = pointed
+                && let Some((sound, pitch)) = pointed
             {
-                self.ask_clear(self.project.track, Some(notes), store);
+                if self.player.run().is_none() {
+                    self.ask_clear(self.project.track, Some((sound, pitch)), store);
+                } else {
+                    self.erase(source, sound, pitch, sample, messages);
+                }
             }
             return;
         }
@@ -1229,7 +1248,8 @@ impl Control {
     }
 
     /// A pad release or a MIDI note-off: it ends the note that the hit from `source` started,
-    /// whatever changed since, and puts in what it recorded (`keep`).
+    /// whatever changed since, and puts in what it recorded (`keep`), or ends its erase
+    /// (`end_erases`, S9).
     fn end(
         &mut self,
         source: Source,
@@ -1242,6 +1262,7 @@ impl Control {
             self.send(sample, MessageKind::NoteOff { note: note.id }, messages);
             self.keep(source, note, sample, versions, store);
         }
+        self.end_erases(Some(source), sample, false, messages);
     }
 
     /// A button goes down. A button that is held already does nothing, as one physical control
@@ -2550,7 +2571,8 @@ impl Control {
     /// while MENU or PAGE is held. A tap of CANCEL closes the NOTE panel, the cursor staying on
     /// its cell (S12), closes the picker without choosing, answers the question no or, on SAMPLES
     /// and in the sample picker, goes up (`cancel_in_samples`) and on STEP and ROLL removes the
-    /// notes of the cell the cursor showed at its press (`remove_notes`).
+    /// notes of the cell the cursor showed at its press (`remove_notes`). CANCEL going up ends every
+    /// erase (`end_erases`, S9).
     fn release(
         &mut self,
         button: Button,
@@ -2559,6 +2581,9 @@ impl Control {
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) {
+        if button == Button::Cancel {
+            self.end_erases(None, sample, false, messages);
+        }
         match (button, self.buttons.release(button, sample)) {
             (Button::PadsKeys, Release::Tap) => {
                 let track = self.track_mut();

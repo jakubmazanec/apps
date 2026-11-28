@@ -160,6 +160,19 @@ pub enum MessageKind {
         from: u8,
         to: u8,
     },
+    /// While playing, the pattern's notes of `sound` on track `track`, of `pitch` or of every
+    /// pitch, start nothing from now on (S8).
+    Erase {
+        track: u8,
+        sound: SoundNumber,
+        pitch: Option<u8>,
+    },
+    /// The first running erase of `of`, or every running one with none, ends: its notes due before
+    /// sample `until`, the moment its removal plays, still start nothing (S9).
+    EndErase {
+        of: Option<(u8, SoundNumber, Option<u8>)>,
+        until: u64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
