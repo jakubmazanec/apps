@@ -36,6 +36,11 @@ impl<T: Copy, const N: usize> Ring<T, N> {
         }
         self.items[self.head]
     }
+
+    /// The items in the order `pop` gives them.
+    pub fn iter(&self) -> impl Iterator<Item = T> + '_ {
+        (0..self.len).filter_map(|at| self.items[(self.head + at) % N])
+    }
 }
 
 impl<T: Copy, const N: usize> Default for Ring<T, N> {
@@ -59,5 +64,17 @@ mod tests {
         assert_eq!(ring.push(3), Ok(()));
         assert_eq!(ring.pop(), Some(2));
         assert_eq!(ring.pop(), Some(3));
+    }
+
+    #[test]
+    fn iter_gives_the_items_in_pop_order_across_the_end() {
+        let mut ring = Ring::<u32, 3>::new();
+        for item in [1, 2, 3] {
+            ring.push(item).unwrap();
+        }
+        ring.pop();
+        ring.push(4).unwrap();
+
+        assert!(ring.iter().eq([2, 3, 4]));
     }
 }

@@ -8,7 +8,7 @@ use crate::project::Signature;
 use crate::project::pool::SoundNumber;
 use crate::queue::Producer;
 use crate::sequencer::Meter;
-use crate::store::note::Key;
+use crate::store::note::{Key, Note};
 use crate::store::{RESERVE, Store, Tree};
 use core::fmt;
 use core::ops::ControlFlow;
@@ -42,7 +42,7 @@ pub(super) enum Cut {
 /// track and bar it has reached and its latest tree.
 #[derive(Clone, Copy)]
 pub(super) struct Trim {
-    cut: Cut,
+    pub(super) cut: Cut,
     sample: u64,
     pattern: u8,
     track: u8,
@@ -52,6 +52,30 @@ pub(super) struct Trim {
     /// The track without the notes removed so far, which the removal holds: none until a removal
     /// takes a note, and again once the track has it.
     tree: Option<Tree>,
+}
+
+impl Cut {
+    /// Whether the cut takes `note` of the range its removal walks: a change every note, a `Notes`
+    /// cut those of its sound and pitch keyed in its keys.
+    pub(super) fn takes(&self, note: &Note) -> bool {
+        match *self {
+            Cut::Change(_) => true,
+            Cut::Notes {
+                sound,
+                pitch,
+                from,
+                to,
+                ..
+            } => {
+                is_of(note, sound, pitch)
+                    && if from < to {
+                        (from..to).contains(&note.key())
+                    } else {
+                        !(to..from).contains(&note.key())
+                    }
+            }
+        }
+    }
 }
 
 impl Trim {
@@ -243,23 +267,7 @@ impl Control {
                 self.project.patterns[usize::from(trim.pattern)].tracks[usize::from(trim.track)],
             );
             let new = store.remove(old, from, to, |note| {
-                let taken = match trim.cut {
-                    Cut::Change(_) => true,
-                    Cut::Notes {
-                        sound,
-                        pitch,
-                        from,
-                        to,
-                        ..
-                    } => {
-                        is_of(note, sound, pitch)
-                            && if from < to {
-                                (from..to).contains(&note.key())
-                            } else {
-                                !(to..from).contains(&note.key())
-                            }
-                    }
-                };
+                let taken = trim.cut.takes(note);
                 if taken {
                     self.counted(trim.pattern, trim.track, note.sound, -1);
                 }

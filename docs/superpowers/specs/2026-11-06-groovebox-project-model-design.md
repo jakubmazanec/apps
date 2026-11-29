@@ -355,10 +355,12 @@ The removal takes exactly the notes that went silent: those of that sound (that 
 that the sequencer would have started from the hit to the end of the erase, taken as places in the
 pattern, split at the loop point if the end lies before the start. A hold of a pass or more removes
 them all, and a hold in the count-in none. It runs as a length cut's does, in rounds, one after
-another before any later event (see "Big edits"). Until it runs the trees are unchanged, so STEP,
-ROLL and the step lights show the notes until then and lose them all together **(owner's choice)**.
-Each removal takes only the notes of its own stretch, and a sound stays silent until the last erase
-of it ends. An action lasts while an erase runs or a removal waits.
+another before any later event (see "Big edits"). Until it runs the trees are unchanged, but STEP,
+ROLL and the step lights leave out each note from the moment the music's line reaches it **(owner's
+choice)**: they skip what a running erase silenced so far and what a removal that waits or runs will
+take, so no note comes back before its removal lands. A sound's clear leaves the screen at once in
+the same way. Each removal takes only the notes of its own stretch, and a sound stays silent until
+the last erase of it ends. An action lasts while an erase runs or a removal waits.
 
 ### Big edits
 

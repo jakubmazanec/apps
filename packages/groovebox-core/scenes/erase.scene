@@ -35,9 +35,10 @@ input 321600 press rec
 input 323200 release rec
 # The fourth pass plays Kick, Hat and Snare. CANCEL goes down at beat 4, 408,000, and the hit on
 # pad 3 at 409,600 starts an erase of Hat on T1. Hat plays no more, and its hats at 420,000
-# and, in the fifth pass, 444,000 are silent, while all four hats stay drawn until the erase
-# ends (answer 4). The hit does not play Hat, select it or record it.
-# Frame: STEP during the hold in beat 2 of the fifth pass, with every hat still drawn.
+# and, in the fifth pass, 444,000 are silent, and each leaves the screen as the music reaches it
+# (answer 4). The hit does not play Hat, select it or record it.
+# Frame: STEP during the hold in beat 2 of the fifth pass, with the hats of steps 7 and 11 only,
+# the two the hold passed already gone.
 input 408000 press cancel
 input 409600 pad-hit 2 100
 frame 457600

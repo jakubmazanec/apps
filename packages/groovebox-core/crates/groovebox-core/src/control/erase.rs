@@ -11,7 +11,7 @@ use crate::message::{MESSAGE_QUEUE, Message, MessageKind, VERSION_QUEUE, Version
 use crate::project::pool::SoundNumber;
 use crate::queue::Producer;
 use crate::sequencer::ERASES;
-use crate::store::note::Key;
+use crate::store::note::{Key, Note};
 use crate::store::{RESERVE, Store, Tree};
 
 /// A running erase (S8): the source whose release ends it, the sound and pitch it silences on the
@@ -194,34 +194,15 @@ impl Control {
             (sample + budget::EDIT_LEAD as u64).max(self.moment)
         };
         let track = self.project.track;
-        let pass = u64::from(self.project.patterns[usize::from(self.project.pattern)].bars)
-            * u64::from(self.project.signature.bar_ticks());
         let mut ended = None;
-        for slot in &mut self.erases {
-            let Some(erasing) =
-                slot.take_if(|erasing| of.is_none_or(|source| erasing.source == source))
+        for slot in 0..ERASES {
+            let Some(erasing) = self.erases[slot]
+                .take_if(|erasing| of.is_none_or(|source| erasing.source == source))
             else {
                 continue;
             };
             ended = Some(erasing);
-            let end = self.player.due_tick(until);
-            // shortcut: a meter change during the hold is read at the end, so a note can stay
-            // silent once or go after sounding; keep each erase's meter if Milestone 5's pattern
-            // switches make that common
-            if let Some((bar, place)) = self.player.place(end).filter(|_| end > erasing.tick) {
-                let (from, to) = if end - erasing.tick >= pass {
-                    (Key::at(0, 0), Key::MAX)
-                } else {
-                    // A bar has 30,720 ticks at most, which fits.
-                    (erasing.from, Key::at(bar, place as u16))
-                };
-                let cut = Cut::Notes {
-                    track,
-                    sound: erasing.sound,
-                    pitch: erasing.pitch,
-                    from,
-                    to,
-                };
+            if let Some(cut) = self.silenced(erasing, self.player.due_tick(until)) {
                 self.removals
                     .push((cut, sample))
                     .expect("`step` runs every removal before a later event ends erases");
@@ -248,6 +229,47 @@ impl Control {
                 }
             })
         });
+    }
+
+    /// The cut of what `erasing` silenced on the current track before tick `end` (S10): its sound's
+    /// notes from its tick, every one once that is a pass or more, and none when `end` is not past
+    /// its tick, as in the count-in.
+    fn silenced(&self, erasing: Erasing, end: u64) -> Option<Cut> {
+        let pass = u64::from(self.project.patterns[usize::from(self.project.pattern)].bars)
+            * u64::from(self.project.signature.bar_ticks());
+        // shortcut: a meter change during the hold is read at the end, so a note can stay
+        // silent once or go after sounding; keep each erase's meter if Milestone 5's pattern
+        // switches make that common
+        let (bar, place) = self.player.place(end).filter(|_| end > erasing.tick)?;
+        let (from, to) = if end - erasing.tick >= pass {
+            (Key::at(0, 0), Key::MAX)
+        } else {
+            // A bar has 30,720 ticks at most, which fits.
+            (erasing.from, Key::at(bar, place as u16))
+        };
+        Some(Cut::Notes {
+            track: self.project.track,
+            sound: erasing.sound,
+            pitch: erasing.pitch,
+            from,
+            to,
+        })
+    }
+
+    /// Whether the screen leaves out `note` of the current track at `sample` (answer 4): a running
+    /// erase silenced it up to the tick the music's line shows, or a removal that waits or runs
+    /// takes it, an ended erase's or a clear's, so nothing comes back before it lands.
+    pub(super) fn erased(&self, note: &Note, sample: u64) -> bool {
+        self.erases
+            .iter()
+            .flatten()
+            .filter_map(|&erasing| self.silenced(erasing, self.player.tick_at(sample) + 1))
+            .chain(self.removals.iter().map(|(cut, _)| cut))
+            .chain(self.trim.map(|trim| trim.cut))
+            .any(|cut| {
+                matches!(cut, Cut::Notes { track, .. } if track == self.project.track)
+                    && cut.takes(note)
+            })
     }
 
     /// The first tick due at `sample` and its place, in the count-in the pattern's start (S8).

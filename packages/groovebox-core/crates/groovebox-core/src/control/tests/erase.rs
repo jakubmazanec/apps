@@ -7,11 +7,13 @@ use super::pattern::{count, entered, fill_until, put, versions};
 use super::record::moments;
 use super::undo::{in_bar, on, put_each, shift_cancel, two_synths};
 use super::*;
+use crate::project::FOUR_FOUR;
+use crate::sequencer::Meter;
 use crate::store::Tree;
 use crate::store::note::{Key, Note};
 use crate::ui::layout::rect;
 use crate::ui::question::draw_question;
-use std::format;
+use std::{format, vec};
 
 /// Holds CANCEL, hits pad `pad` and lets go of both, from `sample` to 30 samples later, stepped
 /// past.
@@ -571,8 +573,8 @@ fn without(syn_1: SoundNumber, syn_2: SoundNumber, gone: &[u16]) -> Vec<Note> {
 }
 
 /// Puts `notes` on T1 of pattern 1, which the control part's own sequencer plays as a version
-/// would give them, and plays from PLAY at sample 0, stepped past; the messages and versions so
-/// far are taken.
+/// would give them in the pattern's length, and plays from PLAY at sample 0, stepped past; the
+/// messages and versions so far are taken.
 #[allow(unsafe_code)]
 fn playing(rig: &mut Rig<'_>, notes: &[Note]) {
     put(rig, 0, 0, notes);
@@ -582,6 +584,13 @@ fn playing(rig: &mut Rig<'_>, notes: &[Note]) {
         let tree = rig.control.project.patterns[0].tracks[0];
         store.hold(tree);
         rig.control.player.switch(0, tree, &store.reader());
+        let meter = Meter {
+            tick: 0,
+            bar: 0,
+            bars: rig.control.project.patterns[0].bars,
+            signature: FOUR_FOUR,
+        };
+        rig.control.player.meter(meter, &store.reader());
     }
     rig.tap(0, Button::Play);
     rig.step(10);
@@ -605,6 +614,44 @@ fn sent_kinds(rig: &mut Rig<'_>) -> Vec<(u64, MessageKind)> {
         .into_iter()
         .map(|message| (message.at, message.kind))
         .collect()
+}
+
+/// The cells in which STEP draws Syn 1's notes (lane 1) and Syn 2's (lane 2), and the step buttons
+/// that light, stepped to `sample`.
+fn shown(rig: &mut Rig<'_>, sample: u64) -> [Vec<u32>; 3] {
+    rig.step(sample);
+    let ShownNotes::Step(marks, _) = &rig.control.shown_notes else {
+        panic!("STEP shows");
+    };
+    let cells = |lane: usize| {
+        (0..GRID_CELLS as u32)
+            .filter(|&cell| marks[lane][cell as usize].is_some())
+            .collect()
+    };
+    let lit = rig
+        .lit()
+        .into_iter()
+        .filter_map(|light| light.checked_sub(step(0)).filter(|&light| light < 16))
+        .collect();
+    [cells(0), cells(1), lit]
+}
+
+/// The cells of `pitch`'s row in which ROLL draws a note, as the latest step that redrew left them.
+fn rolled(rig: &Rig<'_>, pitch: u8) -> Vec<i32> {
+    let ShownNotes::Roll(pixels) = &rig.control.shown_notes else {
+        panic!("ROLL shows");
+    };
+    let row = &pixels[usize::from(rig.control.view.roll.top - pitch)];
+    (0..16)
+        .filter(|&cell| row[(CELL * cell + NOTE_X) as usize] != BACKGROUND)
+        .collect()
+}
+
+/// `notes` with Syn 1's E4s between its beats, in order.
+fn with_e4(syn_1: SoundNumber, mut notes: Vec<Note>) -> Vec<Note> {
+    notes.extend([entered(5, syn_1, 64), entered(9, syn_1, 64)]);
+    notes.sort_by_key(Note::key);
+    notes
 }
 
 #[test]
@@ -647,11 +694,12 @@ fn letting_go_removes_what_went_silent() {
     let until = 60_000 + budget::EDIT_LEAD as u64;
     rig.press(10_000, Button::Cancel);
     rig.hit(10_010, 0, 100);
-    rig.step(59_000);
-    // Answer 4: Syn 1's step lights still show beats 2 and 3.
-    for beat in [0, 4, 8, 12] {
-        assert!(rig.lit().contains(&step(beat)), "{beat}");
-    }
+    // Answer 4: beats 2 and 3 went silent, and STEP and the step lights show them no more. The
+    // music is on step 10.
+    assert_eq!(
+        shown(&mut rig, 59_000),
+        [vec![0, 12], vec![2, 6, 10, 14], vec![0, 9, 12]]
+    );
     rig.sent();
 
     rig.release(60_000, 0);
@@ -670,11 +718,8 @@ fn letting_go_removes_what_went_silent() {
     assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[2, 3]));
     // The music is on step 11.
     assert_eq!(
-        rig.lit()
-            .into_iter()
-            .filter(|light| (step(0)..step(16)).contains(light))
-            .collect::<Vec<_>>(),
-        [step(0), step(10), step(12)]
+        shown(&mut rig, 60_010),
+        [vec![0, 12], vec![2, 6, 10, 14], vec![0, 10, 12]]
     );
     assert_eq!(
         versions(&mut rig)
@@ -684,6 +729,96 @@ fn letting_go_removes_what_went_silent() {
         [(0, until)]
     );
     assert_eq!(count(&rig, syn_1), 2);
+}
+
+#[test]
+fn an_erased_note_leaves_the_screen_as_the_music_reaches_it() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    playing(&mut rig, &beats(syn_1, syn_2));
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+
+    // Just before beat 2, at it, after it and after beat 3, the music on steps 4, 5, 6 and 10
+    // (answer 4). At beat 2 its step lights, flipped as a step without a note.
+    for (sample, syn_1, lit) in [
+        (23_999, &[0, 4, 8, 12][..], &[0, 3, 4, 8, 12][..]),
+        (24_000, &[0, 8, 12], &[0, 4, 8, 12]),
+        (31_000, &[0, 8, 12], &[0, 5, 8, 12]),
+        (55_000, &[0, 12], &[0, 9, 12]),
+    ] {
+        assert_eq!(
+            shown(&mut rig, sample),
+            [syn_1.to_vec(), vec![2, 6, 10, 14], lit.to_vec()],
+            "{sample}"
+        );
+    }
+}
+
+#[test]
+fn nothing_vanished_comes_back_while_the_removal_runs() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 2;
+    let notes: Vec<Note> = (0..2)
+        .flat_map(|bar| {
+            beats(syn_1, syn_2)
+                .into_iter()
+                .map(move |note| Note { bar, ..note })
+        })
+        .collect();
+    playing(&mut rig, &notes);
+    fill_until(&rig, RESERVE - 1);
+    // Syn 1 from after beat 1 of bar 1 and Syn 2 from bar 2, until CANCEL goes up after beat 2 of
+    // bar 2. The memory is so short that the removals wait for reports.
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+    rig.hit(100_000, 1, 100);
+    // Bar 2's cells from 16; the music is on step 8 of bar 2, which the step buttons show.
+    let kept = [vec![0, 24, 28], vec![2, 6, 10, 14, 26, 30], vec![7, 8, 12]];
+    assert_eq!(shown(&mut rig, 139_000), kept);
+
+    rig.let_go(140_000, Button::Cancel);
+    rig.release(140_000, 0);
+    rig.release(140_000, 1);
+    let mut rounds = 0;
+    for sample in (140_010..).step_by(100) {
+        assert_eq!(shown(&mut rig, sample), kept, "{sample}");
+        if rig.control.trim.is_none() && rig.control.removals.peek().is_none() {
+            break;
+        }
+        rounds += 1;
+        assert!(rounds < 30, "the removal stalls");
+        for version in versions(&mut rig) {
+            rig.applied(version.number, sample + 50);
+        }
+    }
+
+    assert!(rounds > 1, "{rounds}");
+    // The 16 notes less the 5 of Syn 1 and the 2 of Syn 2 that went silent.
+    assert_eq!(on(&rig, 0).len(), 9);
+}
+
+#[test]
+fn on_roll_in_keys_mode_only_the_keys_pitch_leaves() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+    playing(&mut rig, &with_e4(syn_1, beats(syn_1, syn_2)));
+    rig.menu(20, 1);
+    // Key 1 is C4.
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+
+    // Syn 2's off-beats are at C4 too, and the E4s stay as the music passes them.
+    for (sample, c4) in [
+        (31_000, &[0, 2, 6, 8, 10, 12, 14][..]),
+        (55_000, &[0, 2, 6, 10, 12, 14]),
+    ] {
+        rig.step(sample);
+        assert_eq!(rolled(&rig, 60), c4, "{sample}");
+        assert_eq!(rolled(&rig, 64), [5, 9], "{sample}");
+    }
 }
 
 #[test]
@@ -710,6 +845,11 @@ fn an_erase_held_a_pass_or_more_removes_every_note_of_the_sound() {
     // A pass and a beat and a quarter.
     rig.press(10_000, Button::Cancel);
     rig.hit(10_010, 0, 100);
+    // A pass after the hit nothing of Syn 1 is drawn or lit; the music is on step 3.
+    assert_eq!(
+        shown(&mut rig, 110_000),
+        [vec![], vec![2, 6, 10, 14], vec![2]]
+    );
     rig.release(10_010 + 126_000, 0);
     rig.step(140_000);
 
@@ -863,13 +1003,7 @@ fn in_keys_mode_an_erase_takes_only_that_pitch() {
     let queue = Queue::new();
     let (mut rig, syn_1, syn_2) = two_synths(&queue);
     rig.control.project.tracks[0].mode = PadMode::Keys;
-    // Syn 1's E4s between its beats.
-    let with_e4 = |mut notes: Vec<Note>| {
-        notes.extend([entered(5, syn_1, 64), entered(9, syn_1, 64)]);
-        notes.sort_by_key(Note::key);
-        notes
-    };
-    playing(&mut rig, &with_e4(beats(syn_1, syn_2)));
+    playing(&mut rig, &with_e4(syn_1, beats(syn_1, syn_2)));
 
     // Key 1 is C4.
     rig.press(10_000, Button::Cancel);
@@ -891,7 +1025,7 @@ fn in_keys_mode_an_erase_takes_only_that_pitch() {
     rig.release(60_000, 0);
     rig.step(60_010);
 
-    assert_eq!(on(&rig, 0), with_e4(without(syn_1, syn_2, &[2, 3])));
+    assert_eq!(on(&rig, 0), with_e4(syn_1, without(syn_1, syn_2, &[2, 3])));
 }
 
 #[test]
@@ -905,6 +1039,8 @@ fn an_erase_in_the_count_in_starts_at_the_patterns_start() {
         playing(&mut rig, &beats(syn_1, syn_2));
         rig.press(50_000, Button::Cancel);
         rig.hit(50_010, 0, 100);
+        // The count-in passes no note.
+        assert_eq!(shown(&mut rig, 79_000)[0], [0, 4, 8, 12]);
 
         rig.release(release, 0);
         rig.step(release + 10);

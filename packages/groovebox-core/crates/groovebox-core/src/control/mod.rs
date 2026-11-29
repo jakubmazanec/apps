@@ -478,7 +478,8 @@ impl Control {
     /// STEP shows what the cells of the shown lanes hold and while ROLL shows the colour of each
     /// pixel of its shown rows (`shown_notes`): every note of the current track, those of the
     /// other sounds first and the selected sound's on top, each from the pixel of its start to the
-    /// pixel of its end (S7).
+    /// pixel of its end (S7). The step buttons, STEP and ROLL leave out the notes an erase silenced
+    /// until its removal lands (`erased`, answer 4).
     #[expect(
         clippy::too_many_arguments,
         reason = "the control part writes two queues and reads and writes three memories"
@@ -742,7 +743,7 @@ impl Control {
                             (first + 16).min(self.project.signature.sixteenths() as u16) * 480,
                         )
                 })
-                .filter(|note| note.sound == sound)
+                .filter(|note| note.sound == sound && !self.erased(note, until))
                 .fold(0, |steps, note| steps | 1 << (note.place / 480 - first))
         });
         // shortcut: reads the whole track every round while CANCEL is held in KEYS mode; keep a
@@ -799,6 +800,9 @@ impl Control {
                 let Some(row) = sounds.iter().position(|&sound| sound == Some(note.sound)) else {
                     continue;
                 };
+                if self.erased(&note, until) {
+                    continue;
+                }
                 // A note from before the view counts from the view's first tick.
                 let (mark, from, start) = match cell.checked_sub(view.first_cell) {
                     Some(column) => (&mut marks[row][column as usize], cell, note.place % 480),
@@ -867,7 +871,9 @@ impl Control {
                     else {
                         continue;
                     };
-                    if (Some(note.sound) == self.track().selected_sound) != on_top {
+                    if (Some(note.sound) == self.track().selected_sound) != on_top
+                        || self.erased(&note, until)
+                    {
                         continue;
                     }
                     let end = x(note_end(note, bars, signature));
