@@ -417,10 +417,10 @@ impl Control {
     /// the screen must be redrawn. That is the case on the first step, whenever it handled an
     /// event, whenever the header's bar numbers changed since the step before (the bar the step
     /// buttons show, `shown_bar`, and the bar playing) or REC did (the record dot), whenever the
-    /// music's line on STEP or ROLL moved a pixel (`music_x`), while an erase runs on STEP or ROLL
-    /// whenever the music moved a pixel's ticks, its line in view or not, as each note it passes
-    /// leaves the screen (`erased`), and, while a text scrolls, whenever a pixel's time has passed
-    /// since the step before.
+    /// music's line on STEP or ROLL moved a pixel (`music_x`), whenever, while an erase runs on
+    /// STEP or ROLL, the music moved by a pixel's ticks, its line in view or not, as each note it
+    /// passes leaves the screen (`erased`) and whenever, while a text scrolls, a pixel's time has
+    /// passed since the step before.
     ///
     /// On equal samples a reply goes first, then a report, then an input and then a repeat, so a
     /// release at the sample of a repeat ends the hold before it. A reply ends the wait for its
