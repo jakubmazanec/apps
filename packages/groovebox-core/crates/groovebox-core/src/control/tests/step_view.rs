@@ -308,7 +308,7 @@ fn the_view_keeps_the_cursor_after_a_lane_goes() {
 }
 
 /// What STEP's cells hold, as the latest step that asked for a redraw noted them.
-fn noted<'a>(rig: &'a Rig<'_>) -> &'a [[Option<Mark>; GRID_CELLS]; LANES_SHOWN] {
+pub(super) fn noted<'a>(rig: &'a Rig<'_>) -> &'a [[Option<Mark>; GRID_CELLS]; LANES_SHOWN] {
     match &rig.control.shown_notes {
         ShownNotes::Step(marks, _) => marks,
         ShownNotes::Roll(_) => panic!("STEP shows"),

@@ -5,6 +5,7 @@
 use super::super::bars::{Cut, Trim};
 use super::pattern::{count, entered, fill_until, put, versions};
 use super::record::moments;
+use super::step_view::noted;
 use super::undo::{in_bar, on, put_each, shift_cancel, two_synths};
 use super::*;
 use crate::project::FOUR_FOUR;
@@ -620,9 +621,7 @@ fn sent_kinds(rig: &mut Rig<'_>) -> Vec<(u64, MessageKind)> {
 /// that light, stepped to `sample`.
 fn shown(rig: &mut Rig<'_>, sample: u64) -> [Vec<u32>; 3] {
     rig.step(sample);
-    let ShownNotes::Step(marks, _) = &rig.control.shown_notes else {
-        panic!("STEP shows");
-    };
+    let marks = noted(rig);
     let cells = |lane: usize| {
         (0..GRID_CELLS as u32)
             .filter(|&cell| marks[lane][cell as usize].is_some())
@@ -797,6 +796,46 @@ fn nothing_vanished_comes_back_while_the_removal_runs() {
     assert!(rounds > 1, "{rounds}");
     // The 16 notes less the 5 of Syn 1 and the 2 of Syn 2 that went silent.
     assert_eq!(on(&rig, 0).len(), 9);
+}
+
+#[test]
+fn a_note_reaching_into_the_view_leaves_while_the_music_is_out_of_view() {
+    // STEP's view, which ROLL shares, from cell 5 of 4 bars: Syn 1's note from cell 3 runs two
+    // beats into it, and the music's line stays left of the view.
+    for roll in [false, true] {
+        let queue = Queue::new();
+        let (mut rig, syn_1, _) = two_synths(&queue);
+        rig.control.project.patterns[0].bars = 4;
+        rig.control.view.steps.step = 6;
+        rig.control.view.step_view.first_cell = 4;
+        playing(
+            &mut rig,
+            &[Note {
+                length: 3_840,
+                ..entered(2, syn_1, 60)
+            }],
+        );
+        if roll {
+            rig.menu(20, 1);
+        }
+        rig.press(5_990, Button::Cancel);
+        rig.hit(6_000, 0, 100);
+
+        // Drawn at the hit, gone once the music passed its start.
+        for (sample, drawn) in [(6_010, true), (16_000, false)] {
+            rig.step(sample);
+            assert_eq!(rig.control.music_x(sample), None, "{roll} {sample}");
+            let shows = match &rig.control.shown_notes {
+                ShownNotes::Step(marks, from_left) => {
+                    from_left[0].is_some() || marks[0].iter().any(Option::is_some)
+                }
+                ShownNotes::Roll(pixels) => pixels[usize::from(rig.control.view.roll.top - 60)]
+                    .iter()
+                    .any(|&pixel| pixel != BACKGROUND),
+            };
+            assert_eq!(shows, drawn, "{roll} {sample}");
+        }
+    }
 }
 
 #[test]

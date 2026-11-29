@@ -260,6 +260,8 @@ impl Control {
     /// erase silenced it up to the tick the music's line shows, or a removal that waits or runs
     /// takes it, an ended erase's or a clear's, so nothing comes back before it lands.
     pub(super) fn erased(&self, note: &Note, sample: u64) -> bool {
+        // shortcut: works out each running erase's cut again for every note drawn; build the cuts
+        // once a step if the device's redraw time matters
         self.erases
             .iter()
             .flatten()
