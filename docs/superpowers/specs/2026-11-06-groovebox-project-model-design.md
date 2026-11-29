@@ -344,9 +344,12 @@ note of that sound on that track (of that pitch in KEYS mode), and notes already
 ringing. Up to 16 erases run at once, and the sound stays silent while any erase of it runs. An
 erase ends at the release of its pad or key, or of CANCEL, which ends every erase. Its removal is
 then one edit with a moment of its own, the release plus the edit lead and never earlier than the
-moment before it, and both sequencers go on skipping the sound's notes until that moment. STOP and a
-jump end every erase at their press instead, and both sequencers drop every erase when they play or
-stop, so no message is needed and a pad still held after them erases nothing more.
+moment before it, and both sequencers go on skipping the sound's notes until that moment. STOP ends
+every erase at its press instead, and both sequencers drop every erase when they stop, so no message
+is needed and a pad still held after it erases nothing more. A jump carries a held erase on: what
+was erased so far goes at the jump, as a removal of what went silent up to its press, and erasing
+goes on from the bar it lands on until let go, as one action. Both sequencers keep the erase running
+through the jump, as it matches notes and not ticks, so no message is needed there either.
 
 The removal takes exactly the notes that went silent: those of that sound (that pitch) on the track
 that the sequencer would have started from the hit to the end of the erase, taken as places in the

@@ -18,7 +18,8 @@ impl Control {
     /// the start counts in: the pattern starts a bar after the press; with COUNT-IN off REC turns
     /// on at the press. During the count-in both do nothing at all (S4). A jump ends the held
     /// takes at the press (`end_takes`), as the new run's ticks do not continue the old one's
-    /// (S11), and so it ends every erase there (`end_erases`, S9).
+    /// (S11), and so every erase's removal goes up to the press (`end_erases`), while the erase
+    /// goes on in the new run, removing at its end only what went silent there (`erase_on`, S9).
     pub(super) fn play(
         &mut self,
         sample: u64,
@@ -43,13 +44,13 @@ impl Control {
         };
         let count_in = matches!(self.rec, Rec::Armed(_)) && self.settings.get(COUNT_IN.id) == 1;
         // Only a jump has takes and erases to end: while stopped none is held.
-        // shortcut: an erased note at the jump's bar line can sound once before its removal plays
-        // `EDIT_LEAD` later; keep both sequencers skipping it until the removal's moment if that
-        // is heard.
+        // A held erase's removal goes up to the press, and it erases on from the jump's bar.
         self.end_takes(sample, versions, store);
+        let erases = self.erases;
         self.end_erases(None, sample, true, messages);
         self.send(sample, MessageKind::Play { run, count_in }, messages);
         self.player.play(run, count_in, &store.reader());
+        self.erase_on(erases, sample);
         self.count_in_over(sample, versions, store);
     }
 

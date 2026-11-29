@@ -827,9 +827,11 @@ memory and work.
     pitch in KEYS mode, from then on. Notes already sounding ring out.
   - **The notes go when the erase ends (owner's choice).** Until then STEP, ROLL and the step lights
     go on showing them; then they all go together.
-  - **An erase ends** when its pad or key is let go, or CANCEL. STOP and a jump (SHIFT + PLAY while
-    playing) end every erase at their press, so the music plays the sound again, and a pad still
-    held erases nothing more.
+  - **An erase ends** when its pad or key is let go, or CANCEL. STOP ends every erase at its press,
+    so the music plays the sound again, and a pad still held erases nothing more.
+  - **A jump (SHIFT + PLAY while playing) carries a held erase on (owner's choice):** what was
+    erased so far goes at the jump, the sound stays silent through it and erasing goes on from the
+    bar it lands on until the pad or key is let go, as one action.
   - **What goes** is what went silent: that sound's notes on the track that were to start from the
     hit to the end of the erase, as places in the pattern. A hold across the loop point takes both
     ends of the pattern, one of a whole pass or more takes every note of the sound; one in the

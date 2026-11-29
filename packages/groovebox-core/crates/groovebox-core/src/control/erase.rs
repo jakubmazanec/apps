@@ -10,12 +10,13 @@ use crate::budget;
 use crate::message::{MESSAGE_QUEUE, Message, MessageKind, VERSION_QUEUE, Version};
 use crate::project::pool::SoundNumber;
 use crate::queue::Producer;
+use crate::sequencer::ERASES;
 use crate::store::note::Key;
 use crate::store::{RESERVE, Store, Tree};
 
 /// A running erase (S8): the source whose release ends it, the sound and pitch it silences on the
-/// current track, the first tick due at its hit and that tick's place, in the count-in the
-/// pattern's start.
+/// current track, the first tick due at its hit, or at the last jump it went on through, and that
+/// tick's place, in the count-in the pattern's start.
 #[derive(Clone, Copy)]
 pub(super) struct Erasing {
     source: Source,
@@ -146,18 +147,7 @@ impl Control {
         {
             return;
         }
-        let (tick, (bar, place)) = if self.player.counting_in(sample) {
-            let (start, bar) = self.player.next_bar_line(sample);
-            (start, (bar, 0))
-        } else {
-            let tick = self.player.due_tick(sample);
-            (
-                tick,
-                self.player
-                    .place(tick)
-                    .expect("a tick past the count-in is in the pattern"),
-            )
-        };
+        let (tick, from) = self.due(sample);
         let Some(slot) = self.erases.iter_mut().find(|slot| slot.is_none()) else {
             return;
         };
@@ -166,8 +156,7 @@ impl Control {
             sound,
             pitch,
             tick,
-            // A bar has 30,720 ticks at most, which fits.
-            from: Key::at(bar, place as u16),
+            from,
         });
         self.send(
             sample,
@@ -186,7 +175,8 @@ impl Control {
     /// takes the notes that went silent, those starting from the erase's tick up to the first tick
     /// due at its end, or every note of its sound once it lasted a pass or more; none when it
     /// ends in the count-in. STOP and a jump end the erases at `sample` (`ended_by_transport`), as
-    /// both sequencers drop every erase there. Otherwise they end at `until`, the moment the
+    /// both sequencers drop every erase at STOP and keep them running through a jump, whose new
+    /// run they then go on in (`erase_on`). Otherwise they end at `until`, the moment the
     /// removal's version plays: `EDIT_LEAD` after `sample` and never before the latest version's
     /// moment (`moment`); one `EndErase` tells both sequencers, naming the erase of `of` or none.
     pub(super) fn end_erases(
@@ -240,5 +230,38 @@ impl Control {
             self.send(sample, MessageKind::EndErase { of, until }, messages);
             self.player.end_erase(of, until);
         }
+    }
+
+    /// After a jump at `sample`, the erases it ended (`erases`) go on in its new run (S9), each as
+    /// if hit again there (`due`), so a release removes only what went silent after the jump.
+    pub(super) fn erase_on(&mut self, erases: [Option<Erasing>; ERASES], sample: u64) {
+        self.erases = erases.map(|slot| {
+            slot.map(|erasing| {
+                let (tick, from) = self.due(sample);
+                Erasing {
+                    tick,
+                    from,
+                    ..erasing
+                }
+            })
+        });
+    }
+
+    /// The first tick due at `sample` and its place, in the count-in the pattern's start (S8).
+    fn due(&self, sample: u64) -> (u64, Key) {
+        let (tick, (bar, place)) = if self.player.counting_in(sample) {
+            let (start, bar) = self.player.next_bar_line(sample);
+            (start, (bar, 0))
+        } else {
+            let tick = self.player.due_tick(sample);
+            (
+                tick,
+                self.player
+                    .place(tick)
+                    .expect("a tick past the count-in is in the pattern"),
+            )
+        };
+        // A bar has 30,720 ticks at most, which fits.
+        (tick, Key::at(bar, place as u16))
     }
 }

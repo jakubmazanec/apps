@@ -162,14 +162,14 @@ impl Sequencer {
     }
 
     /// Plays from `run`, starting or jumping: every note whose sample is the run's anchor or later
-    /// is due. Notes sounding keep sounding. The latest waiting meter takes over at once, a
-    /// waiting run is dropped and so is every erase (S9). Without `count_in` tick 0 of the run is
-    /// the start of bar 0; with it the beats start at the run's tick and the pattern one bar later,
-    /// at bar `run.tick / bar_ticks` (S4).
+    /// is due. Notes sounding keep sounding. The latest waiting meter takes over at once and a
+    /// waiting run is dropped; every erase goes on in the new run, as it matches notes and not
+    /// ticks, and a first PLAY finds none, as `stop` dropped them (S9). Without `count_in` tick 0
+    /// of the run is the start of bar 0; with it the beats start at the run's tick and the pattern
+    /// one bar later, at bar `run.tick / bar_ticks` (S4).
     pub fn play(&mut self, run: Run, count_in: bool, notes: &NoteReader<'_>) {
         self.run = Some(run);
         self.waiting_run = None;
-        self.erases = [None; 2 * ERASES];
         self.due = run.tick;
         // A let, as the call borrows the whole sequencer.
         let latest = self
@@ -1855,15 +1855,14 @@ mod tests {
     }
 
     #[test]
-    fn play_and_stop_drop_every_erase() {
+    fn stop_drops_every_erase_and_play_keeps_a_running_one() {
         let ram = NoteRam::boxed();
         let mut rig = Rig::new(&ram, [step(0)]);
         rig.sequencer.erase(0, SoundNumber(1), None);
 
         rig.sequencer.play(RUN, false, &rig.notes);
 
-        assert_eq!(rig.heard(0), [Heard::Start(0, 0)]);
-        rig.sequencer.erase(0, SoundNumber(1), None);
+        assert_eq!(rig.heard(0), []);
         rig.sequencer.stop(|_| {});
         rig.sequencer.play(RUN, false, &rig.notes);
         assert_eq!(rig.heard(0), [Heard::Start(0, 0)]);

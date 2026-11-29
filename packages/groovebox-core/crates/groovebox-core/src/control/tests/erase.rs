@@ -717,47 +717,89 @@ fn two_pads_of_one_sound_erase_until_both_are_let_go() {
 }
 
 #[test]
-fn stop_or_a_jump_ends_a_held_erase() {
-    for jump in [false, true] {
-        let queue = Queue::new();
-        let (mut rig, syn_1, syn_2) = two_synths(&queue);
-        playing(&mut rig, &beats(syn_1, syn_2));
-        rig.press(10_000, Button::Cancel);
-        rig.hit(10_010, 0, 100);
-        rig.step(10_020);
-        rig.sent();
+fn stop_ends_a_held_erase() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    playing(&mut rig, &beats(syn_1, syn_2));
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+    rig.step(10_020);
+    rig.sent();
 
-        // Less than `EDIT_LEAD` before beat 3, which stays. Bar 1 plays again from 47,500 or from
-        // 70,000.
-        let played = if jump {
-            rig.press(47_500, Button::Shift);
-            rig.tap(47_500, Button::Play);
-            rig.let_go(47_502, Button::Shift);
-            47_500
-        } else {
-            rig.tap(47_500, Button::Stop);
-            rig.tap(70_000, Button::Play);
-            70_000
-        };
-        rig.step(played + 1_000);
+    // Less than `EDIT_LEAD` before beat 3, which stays. Bar 1 plays again from 70,000.
+    rig.tap(47_500, Button::Stop);
+    rig.tap(70_000, Button::Play);
+    rig.step(71_000);
 
-        assert!(
-            !rig.sent()
-                .iter()
-                .any(|message| matches!(message.kind, MessageKind::EndErase { .. })),
-            "{jump}"
-        );
-        assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[2]), "{jump}");
-        assert!(
-            sounding_at(&mut rig, played + 1_000).contains(&(syn_1, 60)),
-            "{jump}"
-        );
-        versions(&mut rig);
-        rig.release(played + 5_000, 0);
-        rig.step(played + 5_010);
-        assert_eq!(rig.sent(), [], "{jump}");
-        assert_eq!(versions(&mut rig), [], "{jump}");
+    assert!(
+        !rig.sent()
+            .iter()
+            .any(|message| matches!(message.kind, MessageKind::EndErase { .. }))
+    );
+    assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[2]));
+    assert!(sounding_at(&mut rig, 71_000).contains(&(syn_1, 60)));
+    versions(&mut rig);
+    rig.release(75_000, 0);
+    rig.step(75_010);
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+}
+
+#[test]
+fn a_jump_removes_what_was_erased_and_erasing_goes_on_from_the_bar_it_lands_on() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    playing(&mut rig, &beats(syn_1, syn_2));
+    let before = rig.control.project.patterns[0].tracks[0];
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+    rig.step(10_020);
+    rig.sent();
+    let moments = |rig: &mut Rig<'_>| {
+        versions(rig)
+            .iter()
+            .map(|version| (version.track, version.moment))
+            .collect::<Vec<_>>()
+    };
+
+    // Less than `EDIT_LEAD` before beat 3, which stays. Bar 1 plays again from 47,500, its beats
+    // at 47,500, 71,500, 95,500 and 119,500.
+    rig.press(47_500, Button::Shift);
+    rig.tap(47_500, Button::Play);
+    rig.let_go(47_502, Button::Shift);
+    rig.step(47_510);
+
+    assert!(matches!(
+        sent_kinds(&mut rig)[..],
+        [(47_500, MessageKind::Play { .. })]
+    ));
+    assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[2]));
+    assert_eq!(moments(&mut rig), [(0, 47_500 + budget::EDIT_LEAD as u64)]);
+    // Syn 1 starts nothing while the pad is held, beat 1 at the bar line included.
+    for at in [48_500, 96_500] {
+        assert_eq!(sounding_at(&mut rig, at), [], "{at}");
     }
+    let until = 100_000 + budget::EDIT_LEAD as u64;
+    rig.release(100_000, 0);
+    rig.step(100_010);
+    assert_eq!(
+        sent_kinds(&mut rig),
+        [(
+            100_000,
+            MessageKind::EndErase {
+                of: Some((0, syn_1, None)),
+                until
+            }
+        )]
+    );
+    assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[1, 2, 3]));
+    assert_eq!(moments(&mut rig), [(0, until)]);
+    assert_eq!(sounding_at(&mut rig, 120_500), [(syn_1, 60)]);
+
+    rig.let_go(125_000, Button::Cancel);
+    shift_cancel(&mut rig, 130_000);
+    assert_eq!(rig.control.project.patterns[0].tracks[0], before);
+    assert_eq!(said(&rig), Some(("Undo", ACCENT)));
 }
 
 #[test]
