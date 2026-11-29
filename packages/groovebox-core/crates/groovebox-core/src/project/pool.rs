@@ -249,7 +249,7 @@ impl Pool {
     /// When `number` is not in the pool.
     pub fn delete(&mut self, number: SoundNumber) {
         let index = self
-            .find(number)
+            .position(number)
             .expect("the sound to delete is in the pool");
         self.sounds.copy_within(index + 1..self.length, index);
         self.length -= 1;
@@ -258,12 +258,12 @@ impl Pool {
 
     /// The sound with this number, found by a search over the numbers.
     pub fn get(&self, number: SoundNumber) -> Option<&Sound> {
-        Some(&self.sounds[self.find(number)?])
+        Some(&self.sounds[self.position(number)?])
     }
 
     /// The sound with this number, to change.
     pub fn get_mut(&mut self, number: SoundNumber) -> Option<&mut Sound> {
-        let index = self.find(number)?;
+        let index = self.position(number)?;
 
         Some(&mut self.sounds[index])
     }
@@ -283,7 +283,7 @@ impl Pool {
     }
 
     /// The place of the sound with this number among the sounds.
-    fn find(&self, number: SoundNumber) -> Option<usize> {
+    pub fn position(&self, number: SoundNumber) -> Option<usize> {
         self.sounds()
             .binary_search_by_key(&number, |sound| sound.number)
             .ok()

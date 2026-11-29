@@ -1,10 +1,12 @@
-//! COPY copies notes, never sounds: with a tap the selected sound's in the cursor's bar, with a pad
-//! a sound's and with T1 to T4 a track's, into a clipboard that holds a tree, and deleting a sound
-//! empties a clipboard holding its notes. SHIFT + COPY pastes them at the cursor, one sound's notes
-//! onto the selected sound. At 120 BPM in 4/4 a beat is 24,000 samples and a bar 96,000.
+//! COPY copies notes, never sounds: with a tap the selected sound's in the cursor's bar, with pads
+//! their sounds' when it is let go and with T1 to T4 a track's, into a clipboard that holds a tree,
+//! and deleting a sound empties a clipboard holding its notes. SHIFT + COPY pastes them at the
+//! cursor, one sound's notes onto the selected sound. At 120 BPM in 4/4 a beat is 24,000 samples
+//! and a bar 96,000.
 
-use super::super::clipboard::{Clip, Clipped, Sounds};
+use super::super::clipboard::{Clip, Clipped, SoundSet, Sounds};
 use super::erase::asks;
+use super::holds::pads_lit;
 use super::pattern::{count, entered, fill_until, put, ready, versions};
 use super::sample_sounds::{KICK, library, sample_on};
 use super::step_view::on_tracks;
@@ -29,11 +31,40 @@ fn tree(rig: &Rig<'_>, track: usize) -> Tree {
 /// Holds COPY, hits pad `pad` and lets go of both, from `sample` to 30 samples later, stepped
 /// past.
 fn copy_and_hit(rig: &mut Rig<'_>, sample: u64, pad: u8) {
+    copy_pads(rig, sample, &[pad]);
+}
+
+/// Holds COPY, hits and lets go of each of `pads` in turn, 20 samples apart, and lets go of COPY
+/// 10 samples after the last, stepped past.
+fn copy_pads(rig: &mut Rig<'_>, sample: u64, pads: &[u8]) {
     rig.press(sample, Button::Copy);
-    rig.hit(sample + 10, pad, 100);
-    rig.release(sample + 20, pad);
-    rig.let_go(sample + 30, Button::Copy);
-    rig.step(sample + 40);
+    let mut at = sample;
+    for &pad in pads {
+        rig.hit(at + 10, pad, 100);
+        rig.release(at + 20, pad);
+        at += 20;
+    }
+    rig.let_go(at + 10, Button::Copy);
+    rig.step(at + 20);
+}
+
+/// `two_synths` with Syn 3 on pad 3 and Syn 1 on pad 4 too, a copy pad.
+fn three_synths(
+    queue: &Queue<Message, MESSAGE_QUEUE>,
+) -> (Rig<'_>, SoundNumber, SoundNumber, SoundNumber) {
+    let (mut rig, syn_1, syn_2) = two_synths(queue);
+    let syn_3 = rig.synth_on(2);
+    rig.control.project.put(3, Some(syn_1));
+    (rig, syn_1, syn_2, syn_3)
+}
+
+/// The set of `sounds` by their places in the pool as it is now.
+fn set_of(rig: &Rig<'_>, sounds: &[SoundNumber]) -> SoundSet {
+    let mut set = SoundSet::new();
+    for &sound in sounds {
+        set.insert(&rig.control.project.pool, sound);
+    }
+    set
 }
 
 #[test]
@@ -190,6 +221,162 @@ fn copy_and_a_track_button_copies_that_track() {
     assert_eq!(said(&rig), Some(("T2 copied", ACCENT)));
     assert_eq!(rig.control.project.track, 0);
     assert_eq!(rig.sent(), []);
+}
+
+#[test]
+fn copy_and_pads_copy_their_sounds_when_copy_is_let_go() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2, syn_3) = three_synths(&queue);
+    put(
+        &mut rig,
+        0,
+        0,
+        &[
+            entered(0, syn_1, 60),
+            entered(4, syn_2, 60),
+            entered(8, syn_3, 60),
+        ],
+    );
+
+    // Pads 1, 2, 1 and 3: nothing is copied until COPY is let go.
+    rig.press(100, Button::Copy);
+    for (at, pad) in [(110, 0), (130, 1), (150, 0), (170, 2)] {
+        rig.hit(at, pad, 100);
+        rig.release(at + 10, pad);
+    }
+    rig.step(190);
+    assert_eq!(rig.control.clip, None);
+    assert_eq!(said(&rig), None);
+    rig.let_go(200, Button::Copy);
+    rig.step(210);
+    assert_eq!(
+        rig.control.clip,
+        holding(
+            tree(&rig, 0),
+            Clipped::Pattern(1),
+            Sounds::Several(set_of(&rig, &[syn_1, syn_2, syn_3]))
+        )
+    );
+    assert_eq!(said(&rig), Some(("3 sounds copied", ACCENT)));
+    assert_eq!(rig.sent(), []);
+
+    // Pad 1 and its copy pad 4 are one sound.
+    copy_pads(&mut rig, 300, &[0, 3]);
+    let syn_1s = holding(tree(&rig, 0), Clipped::Pattern(1), Sounds::One(syn_1, None));
+    assert_eq!(rig.control.clip, syn_1s);
+    assert_eq!(said(&rig), Some(("Syn 1 copied", ACCENT)));
+
+    // Empty pad 5, and pad 6's Syn 4 with notes on T2 only.
+    let syn_4 = rig.synth_on(5);
+    put(&mut rig, 0, 1, &[entered(0, syn_4, 60)]);
+    copy_pads(&mut rig, 400, &[4, 5]);
+    assert_eq!(said(&rig), Some(("Nothing to copy", ACCENT)));
+    assert_eq!(rig.control.clip, syn_1s);
+
+    // In KEYS mode two keys point at the selected sound twice.
+    rig.control.project.tracks[0].select(1);
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+    copy_pads(&mut rig, 500, &[2, 7]);
+    assert_eq!(
+        rig.control.clip,
+        holding(tree(&rig, 0), Clipped::Pattern(1), Sounds::One(syn_2, None))
+    );
+    assert_eq!(said(&rig), Some(("Syn 2 copied", ACCENT)));
+}
+
+#[test]
+fn the_first_of_the_pads_and_a_track_button_decides() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
+    for track in [1, 2] {
+        put(&mut rig, 0, track, &[entered(0, syn_2, 60)]);
+    }
+
+    // A pad first: T2 is only taken, and the release copies Syn 1 alone.
+    rig.press(100, Button::Copy);
+    rig.hit(110, 0, 100);
+    rig.release(120, 0);
+    rig.tap(130, Button::T2);
+    rig.step(140);
+    assert_eq!(rig.control.project.track, 0);
+    assert_eq!(rig.control.clip, None);
+    rig.let_go(150, Button::Copy);
+    rig.step(160);
+    assert_eq!(
+        rig.control.clip,
+        holding(tree(&rig, 0), Clipped::Pattern(1), Sounds::One(syn_1, None))
+    );
+    assert_eq!(said(&rig), Some(("Syn 1 copied", ACCENT)));
+
+    // T2 first: the pad only points, and the release changes nothing.
+    let t2 = holding(tree(&rig, 1), Clipped::Pattern(1), Sounds::All);
+    rig.press(200, Button::Copy);
+    rig.tap(210, Button::T2);
+    rig.hit(220, 0, 100);
+    rig.release(230, 0);
+    rig.step(240);
+    assert_eq!(rig.control.clip, t2);
+    assert_eq!(said(&rig), Some(("T2 copied", ACCENT)));
+    rig.let_go(250, Button::Copy);
+    rig.step(260);
+    assert_eq!(rig.control.clip, t2, "released");
+    assert_eq!(said(&rig), Some(("T2 copied", ACCENT)), "released");
+
+    // A later T copies its track in place of the first.
+    rig.press(300, Button::Copy);
+    rig.tap(310, Button::T2);
+    rig.tap(320, Button::T3);
+    rig.let_go(330, Button::Copy);
+    rig.step(340);
+    assert_eq!(
+        rig.control.clip,
+        holding(tree(&rig, 2), Clipped::Pattern(1), Sounds::All)
+    );
+    assert_eq!(said(&rig), Some(("T3 copied", ACCENT)));
+    assert_eq!(rig.control.project.track, 0);
+}
+
+#[test]
+fn pads_already_hit_stay_lit_under_copy() {
+    // Stopped, the pads with notes blink from COPY's press, lit for the first half of each beat.
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2, _) = three_synths(&queue);
+    put(
+        &mut rig,
+        0,
+        0,
+        &[entered(0, syn_1, 60), entered(4, syn_2, 60)],
+    );
+    rig.press(0, Button::Copy);
+    rig.step(10_000);
+    assert_eq!(pads_lit(&rig), [pad(0), pad(1), pad(3)]);
+    rig.hit(11_000, 0, 100);
+    rig.release(11_100, 0);
+    rig.step(22_000);
+    assert_eq!(pads_lit(&rig), [pad(0), pad(3)]);
+    rig.let_go(23_000, Button::Copy);
+    rig.step(24_000);
+
+    // In KEYS mode every key, once a key has put the selected sound in.
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+    rig.press(48_000, Button::Copy);
+    rig.hit(49_000, 7, 100);
+    rig.release(49_100, 7);
+    rig.step(48_000 + 22_000);
+    assert_eq!(pads_lit(&rig), (0..12).map(pad).collect::<Vec<_>>());
+    rig.let_go(71_000, Button::Copy);
+    rig.step(72_000);
+
+    // With a T deciding no pad blinks.
+    rig.control.project.tracks[0].mode = PadMode::Pads;
+    let usual = pads_lit(&rig);
+    rig.press(96_000, Button::Copy);
+    rig.tap(96_100, Button::T2);
+    for sample in [96_000 + 10_000, 96_000 + 22_000] {
+        rig.step(sample);
+        assert_eq!(pads_lit(&rig), usual, "at {sample}");
+    }
 }
 
 #[test]
@@ -377,6 +564,37 @@ fn deleting_a_sound_empties_a_clipboard_holding_its_notes() {
     rig.step(400);
     assert!(rig.control.project.unused().next().is_none());
     assert_eq!(rig.control.clip, None, "REMOVE UNUSED");
+}
+
+#[test]
+fn deleting_a_sound_and_a_clip_of_several_sounds() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2, syn_3) = three_synths(&queue);
+    let notes = [
+        entered(0, syn_1, 60),
+        entered(4, syn_2, 60),
+        entered(8, syn_3, 60),
+    ];
+    put(&mut rig, 0, 0, &notes);
+    copy_pads(&mut rig, 100, &[0, 2]);
+
+    // Syn 2, between them in the pool: the clip still holds Syn 1 and Syn 3, and pastes both.
+    delete_syn_2(&mut rig, 200);
+    assert_eq!(
+        rig.control.clip.map(|clip| clip.sounds),
+        Some(Sounds::Several(set_of(&rig, &[syn_1, syn_3])))
+    );
+    rig.tap(300, Button::T2);
+    shift_copy(&mut rig, 400);
+    assert_eq!(on(&rig, 1), [notes[0], notes[2]]);
+
+    // Syn 3, now the second row: the clipboard is empty.
+    rig.tap(500, Button::T1);
+    delete_syn_2(&mut rig, 600);
+    assert!(rig.control.project.pool.get(syn_3).is_none());
+    assert_eq!(rig.control.clip, None);
+    shift_copy(&mut rig, 700);
+    assert_eq!(said(&rig), Some(("Nothing to paste", ACCENT)));
 }
 
 /// SHIFT + COPY with COPY down at `sample`, stepped past.
@@ -639,6 +857,34 @@ fn a_track_from_a_shorter_pattern_keeps_the_bars_after_it() {
     assert_eq!(ready(&rig), before);
     assert_eq!(on_tracks(&rig, syn_1), [1, 1, 0, 0]);
     assert_eq!(count(&rig, syn_2), 2);
+}
+
+#[test]
+fn several_sounds_keep_their_own_when_pasted() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    let copied = [entered(0, syn_1, 60), entered(4, syn_2, 62)];
+    put(&mut rig, 0, 0, &copied);
+    copy_pads(&mut rig, 100, &[0, 1]);
+    // T2 with Syn 3 selected, and notes of Syn 1 and Syn 3.
+    let syn_3 = rig.control.project.pool.new_synth().unwrap();
+    rig.control.project.tracks[1].put(0, Some(syn_3));
+    let kept = entered(2, syn_3, 64);
+    put(&mut rig, 0, 1, &[kept, entered(8, syn_1, 65)]);
+    rig.tap(200, Button::T2);
+
+    shift_copy(&mut rig, 300);
+
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(on(&rig, 1), [copied[0], kept, copied[1]]);
+    assert_eq!(
+        [syn_1, syn_2, syn_3].map(|sound| on_tracks(&rig, sound)),
+        [[1, 1, 0, 0], [1, 1, 0, 0], [0, 1, 0, 0]]
+    );
+    assert_eq!(
+        (count(&rig, syn_1), count(&rig, syn_2), count(&rig, syn_3)),
+        (2, 2, 1)
+    );
 }
 
 #[test]

@@ -1,7 +1,8 @@
 //! COPY copies notes, never sounds, into the clipboard, which holds the tree it copied from and
 //! what of it counts: its time and its sounds. A tap copies the selected sound's notes in the
-//! cursor's bar, a pad a sound's and T1 to T4 a track's across the pattern, and SHIFT + COPY pastes
-//! them at the cursor, one sound's notes onto the selected sound (Workflow B).
+//! cursor's bar, pads their sounds' when COPY is let go and T1 to T4 a track's across the pattern,
+//! and SHIFT + COPY pastes them at the cursor, one sound's notes onto the selected sound and
+//! several sounds' keeping their own (Workflow B).
 
 use super::view::{Question, StepCursor};
 use super::{Control, HeaderMessage};
@@ -40,8 +41,65 @@ pub(super) enum Sounds {
     /// One sound's notes, of the pitches `low..=high` for a ROLL region and of every pitch with
     /// `None`. They become the selected sound's.
     One(SoundNumber, Option<(u8, u8)>),
+    /// Several sounds' notes, keeping their own.
+    Several(SoundSet),
     /// Every sound's: a track.
     All,
+}
+
+/// Several sounds, a bit for each place in the pool: sound numbers are never reused, so a deleted
+/// sound's place is taken out (`forget`) and the others keep theirs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SoundSet([u64; budget::POOL_SOUNDS.div_ceil(64)]);
+
+impl SoundSet {
+    pub(super) fn new() -> Self {
+        Self([0; budget::POOL_SOUNDS.div_ceil(64)])
+    }
+
+    pub(super) fn insert(&mut self, pool: &Pool, sound: SoundNumber) {
+        let place = pool
+            .position(sound)
+            .expect("a sound put in a set is in the pool");
+        self.0[place / 64] |= 1 << (place % 64);
+    }
+
+    pub(super) fn contains(&self, pool: &Pool, sound: SoundNumber) -> bool {
+        pool.position(sound)
+            .is_some_and(|place| self.0[place / 64] & 1 << (place % 64) != 0)
+    }
+
+    pub(super) fn len(&self) -> u32 {
+        self.0.iter().map(|word| word.count_ones()).sum()
+    }
+
+    /// Its sound while it holds exactly one.
+    pub(super) fn only(&self, pool: &Pool) -> Option<SoundNumber> {
+        let (word, bits) = self.0.iter().enumerate().find(|(_, bits)| **bits != 0)?;
+        (self.len() == 1).then(|| pool.sounds()[word * 64 + bits.trailing_zeros() as usize].number)
+    }
+
+    /// Called before `sound` is deleted from the pool: takes out its bit and moves the bits above
+    /// it down one.
+    pub(super) fn forget(&mut self, pool: &Pool, sound: SoundNumber) {
+        let place = pool
+            .position(sound)
+            .expect("a sound is forgotten before its delete");
+        let (word, below) = (place / 64, (1 << (place % 64)) - 1);
+        let kept = self.0[word] & below;
+        for at in word..self.0.len() {
+            self.0[at] = self.0[at] >> 1 | self.0.get(at + 1).map_or(0, |next| next << 63);
+        }
+        self.0[word] = self.0[word] & !below | kept;
+    }
+}
+
+/// What COPY decides while it is held: the first of the pads and T1 to T4 used under it (S4).
+pub(super) enum Copying {
+    /// The pads' sounds collected so far (S3).
+    Pads(SoundSet),
+    /// A T copied its track at its press.
+    Track,
 }
 
 /// A paste that waits to run (S16): the sample of the press or the OK it comes from, where it
@@ -64,20 +122,22 @@ impl Clip {
     }
 
     /// Whether `note` is a note of its sounds.
-    pub(super) fn holds(&self, note: &Note, _pool: &Pool) -> bool {
+    pub(super) fn holds(&self, note: &Note, pool: &Pool) -> bool {
         match self.sounds {
             Sounds::One(sound, _) => note.sound == sound,
+            Sounds::Several(set) => set.contains(pool, note.sound),
             Sounds::All => true,
         }
     }
 }
 
 impl Control {
-    /// A tap of COPY, COPY + a pad or COPY + T1 to T4 (S1, S2): copies the notes of `sounds` in
+    /// A tap of COPY, COPY + pads or COPY + T1 to T4 (S1 to S3): copies the notes of `sounds` in
     /// `what` of track `track` of the current pattern. The clipboard holds the track's tree,
     /// copying no block, and lets go of the old one as a kept version does (`unreported`). It says
-    /// "Kick, bar 2 copied", "Kick copied" or "T2 copied" in the accent, the sound's name being the
-    /// message's name; with no such note it keeps the clipboard and says "Nothing to copy".
+    /// "Kick, bar 2 copied", "Kick copied", "3 sounds copied" or "T2 copied" in the accent, the
+    /// sound's name being the message's name; with no such note it keeps the clipboard and says
+    /// "Nothing to copy".
     pub(super) fn copy(&mut self, track: u8, what: Clipped, sounds: Sounds, store: &mut Store<'_>) {
         let clip = Clip {
             tree: self.project.patterns[usize::from(self.project.pattern)].tracks
@@ -113,6 +173,9 @@ impl Control {
                 name.1 = sound.len();
                 text.push_str(sound);
             }
+            Sounds::Several(set) => {
+                write!(text, "{} sounds", set.len()).expect("writing to a label never fails");
+            }
             Sounds::All => {
                 write!(text, "T{}", track + 1).expect("writing to a label never fails");
             }
@@ -133,14 +196,19 @@ impl Control {
         self.say("Nothing to copy", ACCENT);
     }
 
-    /// A sound is deleted (S17): the clipboard is emptied when its sounds are `sound`, or when it
-    /// is a track's copy holding a note of `sound` in the copied bars.
+    /// A sound is deleted (S17): the clipboard is emptied when its sounds are or include `sound`,
+    /// or when it is a track's copy holding a note of `sound` in the copied bars. Otherwise its
+    /// set of several sounds, and the pads' collected under COPY, take the sound's place out.
     pub(super) fn empty_clip_of(&mut self, sound: SoundNumber, store: &mut Store<'_>) {
+        if let Some(Copying::Pads(set)) = &mut self.copying {
+            set.forget(&self.project.pool, sound);
+        }
         let Some(clip) = self.clip else {
             return;
         };
         let holds = match clip.sounds {
             Sounds::One(copied, _) => copied == sound,
+            Sounds::Several(set) => set.contains(&self.project.pool, sound),
             Sounds::All => {
                 let keys = clip.keys();
                 store
@@ -153,6 +221,12 @@ impl Control {
         if holds {
             self.clip = None;
             store.release(clip.tree, self.unreported);
+        } else if let Some(Clip {
+            sounds: Sounds::Several(set),
+            ..
+        }) = &mut self.clip
+        {
+            set.forget(&self.project.pool, sound);
         }
     }
 
@@ -172,10 +246,11 @@ impl Control {
     }
 
     /// The notes of the current track that a paste of `sounds` replaces where it lands (S15): one
-    /// sound's paste the selected sound's, a track's every note.
+    /// sound's paste the selected sound's, several sounds' those sounds', a track's every note.
     pub(super) fn replaced(&self, sounds: Sounds) -> impl Fn(&Note) -> bool + '_ {
         move |note| match sounds {
             Sounds::One(..) => Some(note.sound) == self.track().selected_sound,
+            Sounds::Several(set) => set.contains(&self.project.pool, note.sound),
             Sounds::All => true,
         }
     }
@@ -302,7 +377,7 @@ impl Control {
                         Sounds::One(..) => {
                             selected.expect("one sound's paste waits with a sound selected")
                         }
-                        Sounds::All => note.sound,
+                        Sounds::Several(_) | Sounds::All => note.sound,
                     },
                     ..note
                 };
@@ -361,5 +436,43 @@ impl Control {
         }
         self.paste = None;
         ControlFlow::Continue(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sound_set_holds_sounds_by_their_place_in_the_pool() {
+        let mut pool = Pool::new();
+        let [syn_1, syn_2, syn_3] = [(); 3].map(|()| pool.new_synth().unwrap());
+        let mut set = SoundSet::new();
+        set.insert(&pool, syn_1);
+        set.insert(&pool, syn_3);
+        assert_eq!(
+            [syn_1, syn_2, syn_3].map(|sound| set.contains(&pool, sound)),
+            [true, false, true]
+        );
+        assert_eq!((set.len(), set.only(&pool)), (2, None));
+        let mut alone = SoundSet::new();
+        alone.insert(&pool, syn_3);
+        assert_eq!(alone.only(&pool), Some(syn_3));
+
+        set.forget(&pool, syn_2);
+        pool.delete(syn_2);
+        assert!(set.contains(&pool, syn_1) && set.contains(&pool, syn_3));
+        assert_eq!(set.len(), 2);
+
+        // Places 64 and 65 move down across the set's words.
+        let mut pool = Pool::new();
+        let sounds = [(); 66].map(|()| pool.new_synth().unwrap());
+        let mut set = SoundSet::new();
+        set.insert(&pool, sounds[64]);
+        set.insert(&pool, sounds[65]);
+        set.forget(&pool, sounds[0]);
+        pool.delete(sounds[0]);
+        assert!(set.contains(&pool, sounds[64]) && set.contains(&pool, sounds[65]));
+        assert_eq!(set.len(), 2);
     }
 }

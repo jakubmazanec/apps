@@ -51,7 +51,7 @@ use crate::ui::text::SCROLL_PIXEL;
 use crate::ui::tiles::{Tile, TileState};
 use bars::{Change, Cut, LENGTHS, Trim};
 use buttons::{Buttons, REPEATING, Release};
-use clipboard::{Clip, Clipped, Paste, Sounds};
+use clipboard::{Clip, Clipped, Copying, Paste, SoundSet, Sounds};
 use core::cell::Cell;
 use core::ops::ControlFlow;
 use erase::Erasing;
@@ -271,6 +271,9 @@ pub struct Control {
     cancel_at: StepCursor,
     /// The cursor as shown when COPY last went down, in whose bar its tap copies (S1).
     copy_at: StepCursor,
+    /// What COPY decides while it is held, from the first pad or T used under it until its release
+    /// (S4).
+    copying: Option<Copying>,
     /// What the clipboard holds: the tree the latest copy took and what of it was copied (S13).
     clip: Option<Clip>,
     /// The paste that `step` runs before any later event once no version waits for its report
@@ -345,6 +348,7 @@ impl Control {
             held_values: None,
             cancel_at: StepCursor { bar: 0, step: 0 },
             copy_at: StepCursor { bar: 0, step: 0 },
+            copying: None,
             clip: None,
             paste: None,
             key_notes: 0,
@@ -916,7 +920,9 @@ impl Control {
     /// decides what a pad does (`holder`), the pads it would point at blink with the beat in place
     /// of their own light: in PADS mode those whose sound has notes on the current track, in KEYS
     /// mode under CANCEL the keys of the selected sound's notes (`key_notes`) and under COPY every
-    /// key while it has notes there (S4, S5). T1 to T4 light the current track, a muted one's
+    /// key while it has notes there (S4, S5). Under COPY a pad whose sound the pads have collected
+    /// is lit without blinking, and so is every key once the selected sound is in; after a T no
+    /// pad blinks (`copying`, S5). T1 to T4 light the current track, a muted one's
     /// blinking instead (`BLINK_SLOW`, S6), PADS/KEYS lights in KEYS mode and ROLL while ROLL
     /// shows. While MENU or PAGE is held, the steps of the screens or pages that exist light: the
     /// steps whose tiles are not empty. Otherwise the steps of the page the step buttons show
@@ -979,19 +985,28 @@ impl Control {
                 }
             }
         }
-        if let Some(holder @ (Holder::Cancel | Holder::Copy)) = self.holder() {
+        if let Some(holder @ (Holder::Cancel | Holder::Copy)) = self.holder()
+            && matches!(self.copying, None | Some(Copying::Pads(_)))
+        {
             let has_notes = |sound: Option<SoundNumber>| {
                 sound
                     .and_then(|sound| self.project.pool.get(sound))
                     .is_some_and(|sound| sound.on_tracks[usize::from(self.project.track)] > 0)
             };
-            let pointed = match (track.mode, holder) {
-                (PadMode::Pads, _) => (0..PADS)
-                    .filter(|&pad| has_notes(track.pads[usize::from(pad)]))
+            let collected = |sound: Option<SoundNumber>| {
+                matches!(&self.copying, Some(Copying::Pads(set))
+                    if sound.is_some_and(|sound| set.contains(&self.project.pool, sound)))
+            };
+            let pads_of = |of: &dyn Fn(Option<SoundNumber>) -> bool| match track.mode {
+                PadMode::Pads => (0..PADS)
+                    .filter(|&pad| of(track.pads[usize::from(pad)]))
                     .fold(0, |pads, pad| pads | 1 << pad),
+                PadMode::Keys if of(track.selected_sound) => (1 << PADS) - 1,
+                PadMode::Keys => 0,
+            };
+            let pointed = match (track.mode, holder) {
                 (PadMode::Keys, Holder::Cancel) => self.key_notes,
-                (PadMode::Keys, _) if has_notes(track.selected_sound) => (1 << PADS) - 1,
-                (PadMode::Keys, _) => 0,
+                _ => pads_of(&has_notes),
             };
             let pressed = self
                 .buttons
@@ -1012,6 +1027,7 @@ impl Control {
             }) {
                 lights.0 |= u64::from(pointed) << Lights::PAD;
             }
+            lights.0 |= u64::from(pads_of(&collected)) << Lights::PAD;
         }
         if self.view.screen == Screen::Roll {
             lights.light(Lights::ROLL);
@@ -1161,8 +1177,9 @@ impl Control {
     /// no last key, and it uses the held buttons, so their release is no tap. Under CANCEL while
     /// stopped it asks to clear the notes of the sound it points at on the current track, a key's
     /// only at its pitch (`ask_clear`, S6), and while playing it erases them as the music passes
-    /// (`erase`, S8). Under COPY it copies the notes of the sound it points at across the pattern,
-    /// of any pitch (`copy`). In KEYS mode it is
+    /// (`erase`, S8). Under COPY, unless a T decided first, it adds the sound it points at to the
+    /// sounds COPY's release copies when the sound has notes on the current track (`copying`,
+    /// S3, S4). In KEYS mode it is
     /// the key of the pitch `key`: that becomes the last key played, and it plays the selected
     /// sound at that pitch. With no sound it plays nothing, and neither does a source that has a
     /// note on already. Its note plays the sound's `note_engine`. With a step held and no picker,
@@ -1193,16 +1210,16 @@ impl Control {
                 PadMode::Keys => track.selected_sound.map(|sound| (sound, Some(key))),
             };
             if holder == Some(Holder::Copy) {
-                match pointed {
-                    Some((sound, _)) => self.copy(
-                        self.project.track,
-                        Clipped::Pattern(
-                            self.project.patterns[usize::from(self.project.pattern)].bars,
-                        ),
-                        Sounds::One(sound, None),
-                        store,
-                    ),
-                    None => self.nothing_to_copy(),
+                if let Copying::Pads(set) =
+                    self.copying.get_or_insert(Copying::Pads(SoundSet::new()))
+                    && let Some((sound, _)) = pointed
+                    && self
+                        .project
+                        .pool
+                        .get(sound)
+                        .is_some_and(|sound| sound.on_tracks[usize::from(self.project.track)] > 0)
+                {
+                    set.insert(&self.project.pool, sound);
                 }
             } else if let Some((sound, pitch)) = pointed {
                 if self.player.run().is_none() {
@@ -1338,7 +1355,7 @@ impl Control {
     ///   or PAGE is open or a step is held, and the current track stays (`set_on`, S4). While
     ///   CANCEL decides what a pad does (`holder`) they ask to clear that track's notes, playing or
     ///   not, and the current track stays (`ask_clear`, S6). While COPY decides they copy that
-    ///   track, and the current track stays (`copy`, S13).
+    ///   track, unless a pad decided first, and the current track stays (`copy`, `copying`, S4).
     /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC, SHIFT + an encoder push and SHIFT + a step do
     ///   nothing, though a step under MENU or PAGE still shows its screen or page.
     /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
@@ -1447,12 +1464,16 @@ impl Control {
                 if self.holder() == Some(Holder::Copy) =>
             {
                 self.buttons.take(button);
-                self.copy(
-                    button.code(),
-                    Clipped::Pattern(self.project.patterns[usize::from(self.project.pattern)].bars),
-                    Sounds::All,
-                    store,
-                );
+                if matches!(self.copying.get_or_insert(Copying::Track), Copying::Track) {
+                    self.copy(
+                        button.code(),
+                        Clipped::Pattern(
+                            self.project.patterns[usize::from(self.project.pattern)].bars,
+                        ),
+                        Sounds::All,
+                        store,
+                    );
+                }
             }
             Button::Ok | Button::Stop | Button::Rec | Button::Push(_)
                 if self.buttons.is_held(Button::Shift) =>
@@ -2663,8 +2684,9 @@ impl Control {
     /// its cell (S12), closes the picker without choosing, answers the question no or, on SAMPLES
     /// and in the sample picker, goes up (`cancel_in_samples`) and on STEP and ROLL removes the
     /// notes of the cell the cursor showed at its press (`remove_notes`). CANCEL going up ends every
-    /// erase (`end_erases`, S9). A tap of COPY copies the selected sound's notes in that bar of the
-    /// current track (`copy`, S1).
+    /// erase (`end_erases`, S9). COPY going up copies the pads' sounds collected under it across
+    /// the pattern, one sound as one sound's notes (`copying`, S3); after a T it does nothing more,
+    /// and a tap copies the selected sound's notes in that bar of the current track (`copy`, S1).
     fn release(
         &mut self,
         button: Button,
@@ -2715,14 +2737,25 @@ impl Control {
             {
                 self.remove_notes(self.cancel_at, self.cell_pitch(), sample, versions, store);
             }
-            (Button::Copy, Release::Tap) => match self.track().selected_sound {
-                Some(sound) => self.copy(
+            (Button::Copy, release) => match (self.copying.take(), release) {
+                (Some(Copying::Pads(set)), _) if set.len() == 0 => self.nothing_to_copy(),
+                (Some(Copying::Pads(set)), _) => self.copy(
                     self.project.track,
-                    Clipped::Bar(self.copy_at.bar),
-                    Sounds::One(sound, None),
+                    Clipped::Pattern(self.project.patterns[usize::from(self.project.pattern)].bars),
+                    set.only(&self.project.pool)
+                        .map_or(Sounds::Several(set), |sound| Sounds::One(sound, None)),
                     store,
                 ),
-                None => self.nothing_to_copy(),
+                (None, Release::Tap) => match self.track().selected_sound {
+                    Some(sound) => self.copy(
+                        self.project.track,
+                        Clipped::Bar(self.copy_at.bar),
+                        Sounds::One(sound, None),
+                        store,
+                    ),
+                    None => self.nothing_to_copy(),
+                },
+                _ => {}
             },
             _ => {}
         }

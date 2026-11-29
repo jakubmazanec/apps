@@ -24,7 +24,7 @@ fn on(rig: &Rig<'_>) -> Vec<Note> {
 }
 
 /// The pads that are lit.
-fn pads_lit(rig: &Rig<'_>) -> Vec<u32> {
+pub(super) fn pads_lit(rig: &Rig<'_>) -> Vec<u32> {
     rig.lit()
         .into_iter()
         .filter(|&bit| bit < Lights::STEP)
