@@ -907,7 +907,8 @@ and be changed there until the two groove together.
 - **Hold COPY and T1–T4:** copies that track's notes across the whole pattern, every sound, at the
   press of the track button. The track button is taken: the current track stays, as with SHIFT.
 - **Under COPY, the first of the arrows, the pads and T1–T4 decides (my call),** and the others are
-  ignored until COPY is let go, as with CANCEL, COPY and a held step.
+  ignored until COPY is let go, as with CANCEL, COPY and a held step; only a later T1–T4 under a T
+  copies its own track in place of the first's, as each copy replaces the last.
 - **Whole patterns** are copied only on the PATTERN screen.
 - **A sign after a copy (owner's choice):** the header says what was copied, in the accent until the
   next press: "Kick, bar 2 copied" after a tap (the bar counted from 1), "Kick, 6 beats copied" or

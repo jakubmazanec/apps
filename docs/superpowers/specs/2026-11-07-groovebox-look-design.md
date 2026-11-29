@@ -533,9 +533,9 @@ is among them, with the beat as REC does while armed **(owner's choice)**:
 - In KEYS mode under CANCEL, the keys of the shown octave whose pitch the selected sound has a note
   at on the track; under COPY, every key while the selected sound has notes on the track.
 - Under COPY, a pad whose sound is among those to copy stays lit without blinking until COPY is let
-  go, a pad that repeats its sound too, and in KEYS mode every key once the selected sound is among
-  them; once the arrows or a track button decide, no pad blinks and the pads show their usual lights
-  **(my call)**.
+  go, and so does a pad that repeats its sound. In KEYS mode every key does once the selected sound
+  is among them. Once the arrows or a track button decide, no pad blinks and the pads show their
+  usual lights **(my call)**.
 - Other pads keep their lights, and T1–T4 do not blink.
 
 The control part works the pad lights out **(owner's choice)**.
