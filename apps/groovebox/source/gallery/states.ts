@@ -241,11 +241,13 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
   },
   {title: 'The clear question for T1', frame: 'erase/frame-835328.png', approved: 'question.png'},
   {
-    title: 'STEP with a bar copied',
+    title: "STEP with a sound's bar copied",
     frame: 'copy-paste/frame-81664.png',
     approved: 'step-message.png',
   },
-  {title: 'POOL with nothing to paste', frame: 'copy-paste/frame-614528.png'},
+  {title: 'STEP with a region being copied', frame: 'copy-paste/frame-100864.png'},
+  {title: 'ROLL with a region being copied', frame: 'copy-paste/frame-627328.png'},
+  {title: 'POOL with nothing to paste', frame: 'copy-paste/frame-652928.png'},
   {title: 'Every glyph of the font', frame: 'gallery/font.png', approved: 'font.png'},
   {
     title: 'Every named colour of the palette',
