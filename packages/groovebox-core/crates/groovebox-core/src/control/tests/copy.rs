@@ -873,11 +873,22 @@ fn a_paste_short_of_room_changes_nothing() {
     shift_cancel(&mut rig, 1_100);
     assert_eq!(tree(&rig, 2), Tree(None));
     assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+
+    // The redo gives way again, but its blocks do not make enough room: the refusal says the undo
+    // went with it.
+    fill_until(&rig, RESERVE - 8);
+    shift_copy(&mut rig, 1_200);
+    report(&mut rig, 1_300);
+    rig.step(1_400);
+    assert_eq!(said(&rig), Some(("Not enough memory. Undo lost", RECORD)));
+    assert_eq!(tree(&rig, 2), Tree(None));
+    shift_cancel(&mut rig, 1_500);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
 }
 
 #[test]
 fn a_paste_while_recording_joins_the_pass_and_can_lose_its_undo() {
-    for short in [false, true] {
+    for ready in [None, Some(RESERVE), Some(0)] {
         let queue = Queue::new();
         let (mut rig, syn_1, _) = recording(&queue);
         let put_in = entered(12, syn_1, 60);
@@ -889,26 +900,37 @@ fn a_paste_while_recording_joins_the_pass_and_can_lose_its_undo() {
         rig.tap(30_000, Button::Copy);
         rig.tap(31_000, Button::T2);
         rig.step(31_010);
-        if short {
+        if let Some(ready) = ready {
             // Only the pass's undo holds the put note's leaf, which makes the room for the
-            // paste's second note.
-            fill_until(&rig, RESERVE);
+            // paste's second note, or with none ready not enough for its first.
+            fill_until(&rig, ready);
         }
 
         shift_copy(&mut rig, 40_000);
         rig.step(41_000);
 
-        assert_eq!(on(&rig, 0).len(), 2, "{short}");
-        assert_eq!(on(&rig, 1), on(&rig, 0), "{short}");
-        if short {
-            assert_eq!(said(&rig), Some(("Undo lost", RECORD)));
-        } else {
-            rig.tap(60_000, Button::Rec);
-            shift_cancel(&mut rig, 70_000);
-            assert_eq!(
-                (on(&rig, 0), on(&rig, 1)),
-                (Vec::from([put_in]), Vec::new())
-            );
+        assert_eq!(on(&rig, 0).len(), 2, "{ready:?}");
+        match ready {
+            None => {
+                assert_eq!(on(&rig, 1), on(&rig, 0));
+                rig.tap(60_000, Button::Rec);
+                shift_cancel(&mut rig, 70_000);
+                assert_eq!(
+                    (on(&rig, 0), on(&rig, 1)),
+                    (Vec::from([put_in]), Vec::new())
+                );
+            }
+            Some(0) => {
+                assert_eq!(said(&rig), Some(("Not enough memory. Undo lost", RECORD)));
+                assert_eq!(on(&rig, 1), []);
+                rig.tap(60_000, Button::Rec);
+                shift_cancel(&mut rig, 70_000);
+                assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
+            }
+            Some(_) => {
+                assert_eq!(on(&rig, 1), on(&rig, 0));
+                assert_eq!(said(&rig), Some(("Undo lost", RECORD)));
+            }
         }
     }
 }

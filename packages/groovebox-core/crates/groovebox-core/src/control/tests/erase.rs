@@ -448,6 +448,67 @@ fn a_sound_clear_short_of_room_runs_bar_by_bar() {
 }
 
 #[test]
+fn a_track_clear_short_of_room_keeps_its_undo_but_a_sound_clear_does_not() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    let notes = [
+        entered(0, syn_1, 60),
+        entered(4, syn_2, 60),
+        entered(8, syn_1, 62),
+    ];
+    put(&mut rig, 0, 0, &notes);
+    fill_until(&rig, RESERVE);
+
+    // A sound's removal copies blocks, which would leave fewer than `RESERVE`.
+    cancel_and_hit(&mut rig, 100, 0);
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::Clear {
+            track: 0,
+            notes: Some((syn_1, None)),
+            count: 2,
+            undoable: false
+        })
+    );
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Can't undo. Clear Syn 1 on T1?", TEXT),
+            ("2 notes", DIM),
+            ("OK clears, Cancel keeps", DIM)
+        ]
+    ));
+    rig.tap(200, Button::Cancel);
+
+    // A whole track's takes an empty tree, which takes no block.
+    cancel_and_track(&mut rig, 300, Button::T1);
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::Clear {
+            track: 0,
+            notes: None,
+            count: 3,
+            undoable: true
+        })
+    );
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Clear T1?", TEXT),
+            ("3 notes", DIM),
+            ("OK clears, Cancel keeps", DIM)
+        ]
+    ));
+    rig.tap(400, Button::Ok);
+    rig.step(410);
+    assert_eq!(on(&rig, 0), []);
+
+    shift_cancel(&mut rig, 500);
+    assert_eq!(on(&rig, 0), notes);
+    assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+}
+
+#[test]
 fn a_notes_cut_with_to_at_or_before_from_takes_the_notes_outside_to_from() {
     // `to` before `from` takes both ends of the pattern, `to` at `from` every note.
     for every in [false, true] {

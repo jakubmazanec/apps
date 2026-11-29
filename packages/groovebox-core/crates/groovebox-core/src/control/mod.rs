@@ -1528,6 +1528,7 @@ impl Control {
                     sample,
                     bar: 0,
                     keep: undoable,
+                    lost: false,
                 });
             }
             Button::Ok if matches!(self.view.picker, Some((Picker::Sample(_), _))) => {

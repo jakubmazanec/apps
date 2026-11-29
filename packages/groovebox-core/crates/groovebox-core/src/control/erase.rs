@@ -31,7 +31,8 @@ impl Control {
     /// notes or those of one of its pitches, or with none every note, on track `track` of the
     /// current pattern, and asks nothing when there are none. As a length cut's, its undo is kept
     /// when the blocks it holds and the removal copies (`cut_cost`) are at most `UNDO_BLOCKS` and
-    /// leave `RESERVE` of the free blocks (S7).
+    /// leave `RESERVE` of the free blocks (S7); a whole track's takes an empty tree and copies
+    /// nothing, so only the first counts.
     pub(super) fn ask_clear(
         &mut self,
         track: u8,
@@ -71,7 +72,8 @@ impl Control {
             track,
             notes,
             count,
-            undoable: cost <= budget::UNDO_BLOCKS && store.free() >= cost + RESERVE,
+            undoable: cost <= budget::UNDO_BLOCKS
+                && (notes.is_none() || store.free() >= cost + RESERVE),
         });
     }
 

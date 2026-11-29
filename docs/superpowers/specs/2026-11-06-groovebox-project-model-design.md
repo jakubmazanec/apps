@@ -378,9 +378,10 @@ taken. An insert takes a block only while at least `RESERVE` are free, and a rem
 blocks it copies are free. If it falls short, the half-built tree is let go and nothing has changed;
 the kept version then gives way when that frees blocks (see "Undo, the clipboard and running out of
 memory"), and the paste tries again once the reports are in, and otherwise "Not enough memory" shows
-in red. When it is done the counts of notes follow and the track takes the tree as one version, its
-moment the press, or the OK of its question, plus the edit lead. While playing, the pasted notes
-after that moment in the bar playing sound in this pass and those before it from the next.
+in red, or "Not enough memory. Undo lost" when the kept version gave way for this paste. When it is
+done the counts of notes follow and the track takes the tree as one version, its moment the press,
+or the OK of its question, plus the edit lead. While playing, the pasted notes after that moment in
+the bar playing sound in this pass and those before it from the next.
 
 A clear of a track publishes an empty version. A clear of a sound removes its notes bar by bar, as a
 signature change's removal does, so it never needs more blocks than are free.
@@ -465,13 +466,15 @@ would hold and its removal would copy: twice each block on the way to a cut note
 joins a neighbour) and each cut note's curve block, over every tree the change cuts. When it is over
 the budget, or over the free blocks less `RESERVE`, the question reads "Can't undo. Delete 24
 notes?" (for a clear, "Can't undo. Clear Kick on T1?") and its OK changes without undo, letting go
-of the kept version. Otherwise it is "Delete 24 notes?" and its OK keeps the undo. Both are decided
-when the question opens, and Cancel changes nothing. A paste over a sound's or a track's notes
-counts the notes it replaces in the same way against the budget alone and asks "Can't undo. Paste
-over Kick on T1?" when they are over it; a bar paste never asks and keeps its undo whatever its
-size. A recording pass, a held step and the NOTE panel cannot ask: such an action stays undoable as
-long as it fits, and if memory runs out during it, its undo is dropped first and the header shows
-UNDO LOST.
+of the kept version. Otherwise it is "Delete 24 notes?" and its OK keeps the undo. A clear of a
+whole track copies no block, since it publishes an empty version and its undo only keeps hold of the
+old tree, so it asks "Can't undo. Clear T2?" over the budget alone, however few blocks are free.
+Both are decided when the question opens, and Cancel changes nothing. A paste over a sound's or a
+track's notes counts the notes it replaces in the same way against the budget alone and asks "Can't
+undo. Paste over Kick on T1?" when they are over it; a bar paste never asks and keeps its undo
+whatever its size. A recording pass, a held step and the NOTE panel cannot ask: such an action stays
+undoable as long as it fits, and if memory runs out during it, its undo is dropped first and the
+header shows UNDO LOST.
 
 **The clipboard keeps hold, it does not copy.** COPY makes the clipboard hold the whole tree it
 copies from and what was copied of it: a bar, a sound's notes or the track (a whole pattern holds
@@ -494,14 +497,15 @@ up frees memory, that is when one of its tracks holds notes and they differ from
 kept version of an action that has ended (the redo version after an undo), silently, since the
 change replaces it anyway; then that of the action going on, with the question for a deliberate
 action and UNDO LOST during recording, a held step or the NOTE panel; then the action is refused:
-step entry and paste say NOT ENOUGH MEMORY, a paste being all or nothing; recording keeps the pad
-sounding but stores nothing and shows FULL until the pass ends or an undo or redo clears it; a
-pressure curve that does not fit is dropped before its note. The first step is silent; the lost undo
-and the refusals are shown in the header. The action going on then lasts without undo, so a press of
-SHIFT + CANCEL after it says "Nothing to undo". **The clipboard is never taken away** for memory;
-only deleting a sound whose notes it holds empties it (see "Deleting a sound in use"). A length or
-signature change frees memory only without undo; with it, the question makes sure it fits, and its
-removal makes the same check as any change.
+step entry and paste say NOT ENOUGH MEMORY, a paste being all or nothing and saying "Not enough
+memory. Undo lost" when its undo went first; recording keeps the pad sounding but stores nothing and
+shows FULL until the pass ends or an undo or redo clears it; a pressure curve that does not fit is
+dropped before its note. The first step is silent; the lost undo and the refusals are shown in the
+header. The action going on then lasts without undo, so a press of SHIFT + CANCEL after it says
+"Nothing to undo". **The clipboard is never taken away** for memory; only deleting a sound whose
+notes it holds empties it (see "Deleting a sound in use"). A length or signature change frees memory
+only without undo; with it, the question makes sure it fits, and its removal makes the same check as
+any change.
 
 ## The files and their format
 

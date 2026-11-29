@@ -851,7 +851,9 @@ memory and work.
     (owner's choice).
 - **Hold CANCEL and T1–T4:** the question "Clear T2?" asks whether that track's notes in the pattern
   go, playing or not. The track button is taken: the current track stays, as with SHIFT. A track
-  with no notes asks nothing.
+  with no notes asks nothing. It opens "Can't undo. Clear T2?" only when the notes are too big to
+  keep for undo (the budget in Project model); few free blocks never make it so, since a track's
+  clear takes an empty tree and needs none.
 - **CLEAR on the PATTERN screen** empties a pattern, after a question.
 - **Big deletions ask, small ones don't.** Removing notes or erasing while playing does not ask.
   Clearing a sound, a track or a pattern does, and so do length and signature changes that delete
@@ -902,7 +904,9 @@ means "remove" on STEP and ROLL.
   Pasting over a sound's, a track's or a pattern's notes asks first, such as "Paste over Kick on
   T1?" or "Paste over T2?", counting the notes it replaces. A bar never asks. Whatever does not fit,
   such as bars from a longer pattern or places past a shorter bar's end, is dropped; the notes that
-  stay keep their lengths.
+  stay keep their lengths. A paste with too little memory changes nothing and says "Not enough
+  memory" in red; when the undo had to be let go to make room, it says "Not enough memory. Undo
+  lost", and SHIFT + CANCEL then says "Nothing to undo" (Project model).
 
 - **There is one clipboard.** It keeps the notes as they were when copied, whatever is edited
   afterwards, until the next copy replaces them. It keeps the last copy while you switch tracks or
@@ -1050,7 +1054,8 @@ TEMPO, and screens 11 to 16.
 - the bar the step buttons show and the bar playing;
 - recording armed or running;
 - the metronome, when it is on;
-- the messages UNDO LOST, FULL and NOT ENOUGH MEMORY (Project model);
+- the messages UNDO LOST, FULL and NOT ENOUGH MEMORY, which reads "Not enough memory. Undo lost"
+  when a refused paste let go of its undo first (Project model);
 - the notices Undo and Redo after SHIFT + CANCEL, and Nothing to undo when there is nothing to take
   back (Look);
 - the notices Bar 2 copied, Kick copied and T2 copied after a copy, Nothing to copy when there is

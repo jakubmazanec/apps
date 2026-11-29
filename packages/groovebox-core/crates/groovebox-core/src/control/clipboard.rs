@@ -31,12 +31,13 @@ pub(super) enum Clipped {
 }
 
 /// A paste that waits to run (S19): the sample of the press or the OK it comes from, the bar a
-/// bar's notes go into and whether it keeps its undo.
+/// bar's notes go into and whether it keeps its undo, and whether the undo gave way for it.
 #[derive(Clone, Copy)]
 pub(super) struct Paste {
     pub(super) sample: u64,
     pub(super) bar: u16,
     pub(super) keep: bool,
+    pub(super) lost: bool,
 }
 
 impl Control {
@@ -169,6 +170,7 @@ impl Control {
                 sample,
                 bar: self.shown_bar(sample),
                 keep: true,
+                lost: false,
             });
         } else {
             self.view.question = Some(Question::Paste {
@@ -189,17 +191,19 @@ impl Control {
     /// a bar's end or at a pitch past 0 to 127 is dropped, and lengths stay. Short of room it lets
     /// go of what it built, so nothing changed: when the kept version frees memory (`gives_way`) it
     /// gives way as in `room` and the paste breaks, to try again once the reports are in;
-    /// otherwise it says "Not enough memory" in red and ends. Done, the notes are counted, a bar's
-    /// and a track's off the old tree and on the new one and a sound's on its own, and the track
-    /// takes the tree (`edit`) at the paste's sample; then it lets go of the undo unless the paste
-    /// `keep`s it, and ends.
+    /// otherwise it says "Not enough memory" in red, "Not enough memory. Undo lost" when the undo
+    /// gave way for this paste, and ends. Done, the notes are counted, a bar's and a track's off
+    /// the old tree and on the new one and a sound's on its own, and the track takes the tree
+    /// (`edit`) at the paste's sample; then it lets go of the undo unless the paste `keep`s it, and
+    /// ends.
     pub(super) fn next_paste(
         &mut self,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) -> ControlFlow<()> {
-        let Paste { sample, bar, keep } =
-            self.paste.expect("`step` pastes only while a paste waits");
+        let paste @ Paste {
+            sample, bar, keep, ..
+        } = self.paste.expect("`step` pastes only while a paste waits");
         let Clip { tree: clip, what } = self
             .clip
             .expect("no event empties the clipboard while a paste waits");
@@ -286,9 +290,20 @@ impl Control {
             if self.gives_way() {
                 // Short of every block, `room` lets the kept version go.
                 self.room(usize::MAX, store);
+                self.paste = Some(Paste {
+                    lost: true,
+                    ..paste
+                });
                 return ControlFlow::Break(());
             }
-            self.say("Not enough memory", RECORD);
+            self.say(
+                if paste.lost {
+                    "Not enough memory. Undo lost"
+                } else {
+                    "Not enough memory"
+                },
+                RECORD,
+            );
             self.paste = None;
             return ControlFlow::Continue(());
         };
