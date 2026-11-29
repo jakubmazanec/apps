@@ -877,17 +877,28 @@ and be changed there until the two groove together.
   showed when COPY went down.
 - **Hold COPY and press the arrows, on STEP or ROLL (owner's choice):** copies a region, every note
   that starts in it, when COPY is let go.
-  - The region starts as the beat the cursor is in, on the cursor's lane: the selected sound on
-    STEP, the cursor's pitch of the selected sound on ROLL. A beat is what STEP's beat lines mark, a
-    quarter in x/4 and an eighth in x/8.
+  - The region starts as the beat the cursor showed when COPY went down, as for the tap's bar, on
+    the cursor's lane: the selected sound on STEP, the cursor's pitch of the selected sound on ROLL.
+    A beat is what STEP's beat lines mark, a quarter in x/4 and an eighth in x/8.
   - Right adds the next beat and left takes the last one away; past the beat it started on, left
     grows it backwards and right takes those beats away again. The region can cross bar lines and
     stays inside the pattern.
-  - Up and down do the same with lanes: neighbouring sounds on STEP, neighbouring pitches on ROLL. A
-    copy lane or an empty pad's lane adds no notes.
+  - Up and down do the same with lanes: neighbouring sounds on STEP, neighbouring pitches on ROLL.
+  - **On STEP every lane the region covers counts (owner's choice),** whether or not its sound has a
+    note in the region, except a copy lane and an empty pad's lane, which add no sound. A region
+    over Kick, Snare and Hat copies three sounds though Snare has no note in it, and its paste
+    replaces Snare's notes where it lands too. One such sound is one sound's notes, which a paste
+    puts onto the selected sound; two or more are several sounds' notes, which keep their own
+    sounds. On ROLL the region copies the selected sound's notes at the pitches it covers, one
+    sound. A region with no note of its sounds in it, or on ROLL with no sound selected, says
+    "Nothing to copy".
+  - SHIFT changes nothing under COPY: with an arrow it still grows the region by a beat or a lane,
+    not a page or 12 rows.
   - The cursor stays where it is, and the view scrolls to keep the region's growing end in view, as
     it follows the cursor **(my call)**. The region is outlined on the screen while it grows (Look).
     The arrows repeat while held, as always.
+  - The region grows only on the screen it started on and shows only there; letting go of COPY
+    copies it as it was, whatever screen shows.
 - **Hold COPY and hit pads (owner's choice):** copies those sounds' notes on the current track
   across the whole pattern, when COPY is let go. A pad whose sound has no notes on the track adds
   nothing, and a pad hit twice counts once. In KEYS mode a key points at the selected sound, so it
@@ -923,7 +934,9 @@ and be changed there until the two groove together.
     loses the bars past the current pattern's end; one from a shorter pattern fills only its own
     bars, and the bars after them keep their notes **(owner's choice)**.
 
-  Whatever runs past the pattern's end is dropped; the notes that stay keep their lengths.
+  A note that would land outside the time the paste covers is dropped: past the cursor's bar, past
+  the end of a shorter bar, past the copied bars or past the pattern's end. The notes that stay keep
+  their lengths.
 
 - **A paste replaces what lies under it (owner's choice),** and one undo takes it back: the notes of
   the pasted sounds that start in the time it covers go, and nothing else.
@@ -1031,9 +1044,10 @@ A new **COPY** button **(owner's choice)** makes 22 function buttons, since ther
   - **A step pressed while CANCEL or COPY decides does nothing (owner's choice),** and does not act
     when it is let go either: no tap, no hold and no NOTE strip. Under MENU or PAGE it still shows
     its screen or page.
-  - **Under COPY an arrow grows the region to copy** on STEP and ROLL and does nothing elsewhere; it
-    never moves the cursor. Of the arrows, the pads and T1–T4, the first used under COPY decides,
-    and the others are ignored until COPY is let go **(my call)**.
+  - **Under COPY an arrow grows the region to copy** on STEP and ROLL and does nothing elsewhere,
+    where it decides nothing either; it never moves the cursor. Of the arrows, the pads and T1–T4,
+    the first used under COPY decides, and the others are ignored until COPY is let go, except that
+    a later T1–T4 under a T copies its own track in place of the first's **(my call)**.
   - **With a picker, a question or the NOTE panel open,** CANCEL and COPY belong to what is open, so
     a pad does not point: it sounds, is recorded and does not select, as it does there (Workflow A).
 - Acting on release also makes holding work cleanly: holding an empty step and hitting pads or keys

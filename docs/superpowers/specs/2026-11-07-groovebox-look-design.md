@@ -214,16 +214,17 @@ the owner "for now", expected to change with testing.
 - **A message** replaces the transport group, in red for errors (Storage full. Not saved; kick.wav
   not imported: library full; Library can't be read; Undo lost) and in the accent for notices (2
   samples missing; Loading library; No unused sounds; Undo; Redo; Nothing to undo; Kick, bar 2
-  copied; Kick, 6 beats copied; 3 sounds copied; T2 copied; Nothing to copy; Nothing to paste; No
-  sound selected), until a later press of a button clears it **(owner's choice)**:
+  copied; Kick, 6 beats copied; Kick, 1 beat copied; 3 sounds copied; T2 copied; Nothing to copy;
+  Nothing to paste; No sound selected), until a later press of a button clears it **(owner's
+  choice)**:
   - The presses that clear it are the 22 function buttons, a step and an encoder push. The press
     that caused the message does not count, and the clearing press still acts. Pads, MIDI notes,
     turns and the volume do not clear it.
   - A progress message stays while its work runs, then its result shows. A new message replaces the
     shown one. Nothing times out.
   - A copy notice names the sound or how many sounds, then the bar (counted from 1) or how many
-    beats, or the track copied (Workflow B). A sound's name too long for the room is shortened with
-    "…" so that the rest still shows, as a file's name is.
+    beats ("1 beat" for one), or the track copied (Workflow B). A sound's name too long for the room
+    is shortened with "…" so that the rest still shows, as a file's name is.
 
 Rejected: every item spread evenly across the width (the groups get lost); a two-line header.
 
@@ -300,7 +301,9 @@ text overrules.
 **The music** is a 1 px white line. **The cursor** is the orange outline around the cell, 1 px
 outside it. **A region being copied** (COPY held with the arrows, Workflow B) takes the cursor's
 place: the same outline drawn around all its cells, 1 px outside them, on STEP and on ROLL **(my
-call)**.
+call)**. It is one outline from the region's first cell to its last, with a short bar's dark cells
+between two bars inside it. Only the part on the screen is outlined, and a side whose cells go on
+past the screen's edge is left open, so the outline never claims an end it does not have.
 
 ![STEP in 7/8](./2026-11-07-groovebox-look/step-7-8.png)
 ![STEP in 5/4](./2026-11-07-groovebox-look/step-5-4.png)
@@ -529,8 +532,10 @@ is among them, with the beat as REC does while armed **(owner's choice)**:
   pad's sound included.
 - In KEYS mode under CANCEL, the keys of the shown octave whose pitch the selected sound has a note
   at on the track; under COPY, every key while the selected sound has notes on the track.
-- Under COPY, a pad already hit stays lit without blinking until COPY is let go, and once the arrows
-  decide, no pad blinks **(my call)**.
+- Under COPY, a pad whose sound is among those to copy stays lit without blinking until COPY is let
+  go, a pad that repeats its sound too, and in KEYS mode every key once the selected sound is among
+  them; once the arrows or a track button decide, no pad blinks and the pads show their usual lights
+  **(my call)**.
 - Other pads keep their lights, and T1–T4 do not blink.
 
 The control part works the pad lights out **(owner's choice)**.
