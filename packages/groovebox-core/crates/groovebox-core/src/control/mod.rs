@@ -51,7 +51,7 @@ use crate::ui::text::SCROLL_PIXEL;
 use crate::ui::tiles::{Tile, TileState};
 use bars::{Change, Cut, LENGTHS, Trim};
 use buttons::{Buttons, REPEATING, Release};
-use clipboard::{Clip, Clipped, Paste};
+use clipboard::{Clip, Clipped, Paste, Sounds};
 use core::cell::Cell;
 use core::ops::ControlFlow;
 use erase::Erasing;
@@ -269,8 +269,8 @@ pub struct Control {
     held_values: Option<Held>,
     /// The cell the cursor showed when CANCEL last went down, on which its tap acts (S11).
     cancel_at: StepCursor,
-    /// The bar the cursor showed when COPY last went down, which its tap copies (S13).
-    copy_at: u16,
+    /// The cursor as shown when COPY last went down, in whose bar its tap copies (S1).
+    copy_at: StepCursor,
     /// What the clipboard holds: the tree the latest copy took and what of it was copied (S13).
     clip: Option<Clip>,
     /// The paste that `step` runs before any later event once no version waits for its report
@@ -344,7 +344,7 @@ impl Control {
             held: [StepCursor { bar: 0, step: 0 }; 16],
             held_values: None,
             cancel_at: StepCursor { bar: 0, step: 0 },
-            copy_at: 0,
+            copy_at: StepCursor { bar: 0, step: 0 },
             clip: None,
             paste: None,
             key_notes: 0,
@@ -1161,8 +1161,8 @@ impl Control {
     /// no last key, and it uses the held buttons, so their release is no tap. Under CANCEL while
     /// stopped it asks to clear the notes of the sound it points at on the current track, a key's
     /// only at its pitch (`ask_clear`, S6), and while playing it erases them as the music passes
-    /// (`erase`, S8). Under COPY it copies the notes of the sound it points at, of any pitch
-    /// (`copy`, S13). In KEYS mode it is
+    /// (`erase`, S8). Under COPY it copies the notes of the sound it points at across the pattern,
+    /// of any pitch (`copy`). In KEYS mode it is
     /// the key of the pitch `key`: that becomes the last key played, and it plays the selected
     /// sound at that pitch. With no sound it plays nothing, and neither does a source that has a
     /// note on already. Its note plays the sound's `note_engine`. With a step held and no picker,
@@ -1194,9 +1194,14 @@ impl Control {
             };
             if holder == Some(Holder::Copy) {
                 match pointed {
-                    Some((sound, _)) => {
-                        self.copy(self.project.track, Clipped::Sound(sound), store);
-                    }
+                    Some((sound, _)) => self.copy(
+                        self.project.track,
+                        Clipped::Pattern(
+                            self.project.patterns[usize::from(self.project.pattern)].bars,
+                        ),
+                        Sounds::One(sound, None),
+                        store,
+                    ),
                     None => self.nothing_to_copy(),
                 }
             } else if let Some((sound, pitch)) = pointed {
@@ -1343,7 +1348,7 @@ impl Control {
     /// - SHIFT + CANCEL undoes or redoes the last action on the notes (`undo`) on every screen, and
     ///   does nothing with the NOTE panel open or a step held (S3). With a picker or a question
     ///   open it is CANCEL there, and under MENU or PAGE it is taken.
-    /// - SHIFT + COPY pastes the clipboard into what is selected (`shift_copy`) on every screen,
+    /// - SHIFT + COPY pastes the clipboard at the cursor (`shift_copy`) on every screen,
     ///   and does nothing with a step held (S16). With a picker, a question or the NOTE panel open,
     ///   or under MENU or PAGE, it is taken as COPY is.
     /// - PADS/KEYS held + up or down moves the octave in KEYS mode, stopping at C0 and C8, and in
@@ -1393,8 +1398,8 @@ impl Control {
     /// held. A step and TEMPO act when they are let go
     /// (`release`), a step on the bar and sixteenth it showed at its press (`pressed`, S16), and so
     /// does CANCEL on STEP and ROLL, on the cell the cursor showed at its press (`cancel_at`, S11),
-    /// unless SHIFT is held at its press, which takes it. A tap of COPY copies the bar the cursor
-    /// showed at its press (`copy_at`, S13).
+    /// unless SHIFT is held at its press, which takes it. A tap of COPY copies the selected sound's
+    /// notes in the bar the cursor showed at its press (`copy_at`, S1).
     fn press(
         &mut self,
         button: Button,
@@ -1442,7 +1447,12 @@ impl Control {
                 if self.holder() == Some(Holder::Copy) =>
             {
                 self.buttons.take(button);
-                self.copy(button.code(), Clipped::Track, store);
+                self.copy(
+                    button.code(),
+                    Clipped::Pattern(self.project.patterns[usize::from(self.project.pattern)].bars),
+                    Sounds::All,
+                    store,
+                );
             }
             Button::Ok | Button::Stop | Button::Rec | Button::Push(_)
                 if self.buttons.is_held(Button::Shift) =>
@@ -1534,13 +1544,12 @@ impl Control {
                 self.view.question = None;
                 self.clear(track, notes, undoable, sample, versions, store);
             }
-            Button::Ok if let Some(Question::Paste { undoable, .. }) = self.view.question => {
+            Button::Ok if let Some(Question::Paste { at, .. }) = self.view.question => {
                 self.view.question = None;
-                // A bar's paste never asks.
                 self.paste = Some(Paste {
                     sample,
-                    bar: 0,
-                    keep: undoable,
+                    at,
+                    keep: false,
                     lost: false,
                 });
             }
@@ -1777,7 +1786,7 @@ impl Control {
                 self.held[usize::from(step)] = place;
             }
             Button::Cancel => self.cancel_at = self.cursor_at(sample),
-            Button::Copy => self.copy_at = self.shown_bar(sample),
+            Button::Copy => self.copy_at = self.cursor_at(sample),
             _ => {}
         }
     }
@@ -2654,7 +2663,8 @@ impl Control {
     /// its cell (S12), closes the picker without choosing, answers the question no or, on SAMPLES
     /// and in the sample picker, goes up (`cancel_in_samples`) and on STEP and ROLL removes the
     /// notes of the cell the cursor showed at its press (`remove_notes`). CANCEL going up ends every
-    /// erase (`end_erases`, S9). A tap of COPY copies that bar of the current track (`copy`, S13).
+    /// erase (`end_erases`, S9). A tap of COPY copies the selected sound's notes in that bar of the
+    /// current track (`copy`, S1).
     fn release(
         &mut self,
         button: Button,
@@ -2705,9 +2715,15 @@ impl Control {
             {
                 self.remove_notes(self.cancel_at, self.cell_pitch(), sample, versions, store);
             }
-            (Button::Copy, Release::Tap) => {
-                self.copy(self.project.track, Clipped::Bar(self.copy_at), store);
-            }
+            (Button::Copy, Release::Tap) => match self.track().selected_sound {
+                Some(sound) => self.copy(
+                    self.project.track,
+                    Clipped::Bar(self.copy_at.bar),
+                    Sounds::One(sound, None),
+                    store,
+                ),
+                None => self.nothing_to_copy(),
+            },
             _ => {}
         }
     }

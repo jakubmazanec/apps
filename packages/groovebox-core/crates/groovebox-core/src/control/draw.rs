@@ -1,5 +1,4 @@
 use super::bars::Change;
-use super::clipboard::Clipped;
 use super::held::write_length;
 use super::pages::{ItemDef, ItemKind, LIBRARY_METER, NOTE, Picture};
 use super::record::Rec;
@@ -855,28 +854,13 @@ impl Control {
                     "OK clears, Cancel keeps"
                 }
                 Question::Paste {
-                    count: replaced,
-                    undoable,
+                    count: replaced, ..
                 } => {
                     write!(
                         question,
-                        "{}Paste over ",
-                        if undoable { "" } else { "Can't undo. " }
+                        "Can't undo. Paste on T{}?",
+                        self.project.track + 1
                     )
-                    .expect("writing to a label never fails");
-                    let track = self.project.track + 1;
-                    match self.clip.map(|clip| clip.what) {
-                        Some(Clipped::Sound(_)) => write!(
-                            question,
-                            "{} on T{track}?",
-                            self.name(
-                                self.track()
-                                    .selected_sound
-                                    .expect("a sound's paste asks with a sound selected")
-                            )
-                        ),
-                        _ => write!(question, "T{track}?"),
-                    }
                     .expect("writing to a label never fails");
                     write!(
                         count,

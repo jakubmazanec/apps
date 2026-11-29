@@ -1,9 +1,9 @@
-//! COPY copies the cursor's bar with a tap, a sound's notes with a pad and a track with T1 to T4
-//! into a clipboard that holds a tree, and deleting a sound empties a clipboard holding its notes.
-//! SHIFT + COPY pastes it into what is selected. At 120 BPM in 4/4 a beat is 24,000 samples and a
-//! bar 96,000.
+//! COPY copies notes, never sounds: with a tap the selected sound's in the cursor's bar, with a pad
+//! a sound's and with T1 to T4 a track's, into a clipboard that holds a tree, and deleting a sound
+//! empties a clipboard holding its notes. SHIFT + COPY pastes them at the cursor, one sound's notes
+//! onto the selected sound. At 120 BPM in 4/4 a beat is 24,000 samples and a bar 96,000.
 
-use super::super::clipboard::{Clip, Clipped};
+use super::super::clipboard::{Clip, Clipped, Sounds};
 use super::erase::asks;
 use super::pattern::{count, entered, fill_until, put, ready, versions};
 use super::sample_sounds::{KICK, library, sample_on};
@@ -11,15 +11,14 @@ use super::step_view::on_tracks;
 use super::timing::{choose, on_bars, playing_4_bars};
 use super::undo::{in_bar, on, put_each, recording, report, shift_cancel, two_synths};
 use super::*;
-use crate::library::FileId;
 use crate::sequencer::{Event, Sequencer};
 use crate::store::note::{Key, Note};
 use crate::store::{NoteReader, Tree};
 use std::format;
 
-/// The clipboard that holds `tree` copied as `what`.
-fn holding(tree: Tree, what: Clipped) -> Option<Clip> {
-    Some(Clip { tree, what })
+/// The clipboard that holds `tree` copied as `what` of `sounds`.
+fn holding(tree: Tree, what: Clipped, sounds: Sounds) -> Option<Clip> {
+    Some(Clip { tree, what, sounds })
 }
 
 /// The tree of track `track` of pattern 1.
@@ -38,22 +37,61 @@ fn copy_and_hit(rig: &mut Rig<'_>, sample: u64, pad: u8) {
 }
 
 #[test]
-fn a_tap_of_copy_copies_the_bar_the_cursor_showed_at_its_press() {
+fn a_tap_of_copy_copies_the_selected_sounds_bar() {
     // Stopped, with the cursor in bar 2.
     let queue = Queue::new();
-    let (mut rig, syn_1, _) = two_synths(&queue);
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
     rig.control.project.patterns[0].bars = 2;
-    put(&mut rig, 0, 0, &[in_bar(0, syn_1), in_bar(1, syn_1)]);
+    let notes = [
+        Note {
+            bar: 1,
+            ..entered(0, syn_1, 60)
+        },
+        Note {
+            bar: 1,
+            ..entered(4, syn_1, 64)
+        },
+        in_bar(1, syn_2),
+    ];
+    put(&mut rig, 0, 0, &notes);
     rig.control.view.steps.bar = 1;
+    let copied = holding(tree(&rig, 0), Clipped::Bar(1), Sounds::One(syn_1, None));
+    let holds = |rig: &Rig<'_>| {
+        notes.map(|note| {
+            rig.control
+                .clip
+                .unwrap()
+                .holds(&note, &rig.control.project.pool)
+        })
+    };
     rig.tap(100, Button::Copy);
     rig.step(200);
-    assert_eq!(
-        rig.control.clip,
-        holding(tree(&rig, 0), Clipped::Bar(1)),
-        "stopped"
-    );
-    assert_eq!(said(&rig), Some(("Bar 2 copied", ACCENT)));
+    assert_eq!(rig.control.clip, copied, "stopped");
+    assert_eq!(said(&rig), Some(("Syn 1, bar 2 copied", ACCENT)));
+    assert_eq!(holds(&rig), [true, true, false]);
     assert_eq!(rig.sent(), []);
+
+    // On ROLL and in KEYS mode it copies every pitch too.
+    rig.tap(300, Button::Roll);
+    rig.tap(400, Button::Copy);
+    rig.step(500);
+    assert_eq!(rig.control.view.screen, view::Screen::Roll);
+    assert_eq!(rig.control.clip, copied, "ROLL");
+    assert_eq!(said(&rig), Some(("Syn 1, bar 2 copied", ACCENT)), "ROLL");
+    assert_eq!(holds(&rig), [true, true, false], "ROLL");
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+    rig.tap(600, Button::Copy);
+    rig.step(700);
+    assert_eq!(rig.control.clip, copied, "KEYS");
+    assert_eq!(said(&rig), Some(("Syn 1, bar 2 copied", ACCENT)), "KEYS");
+    assert_eq!(holds(&rig), [true, true, false], "KEYS");
+
+    // A hold of 400 ms copies nothing, and nothing is said.
+    rig.press(1_000, Button::Copy);
+    rig.let_go(1_000 + 19_200, Button::Copy);
+    rig.step(21_000);
+    assert_eq!(said(&rig), None);
+    assert_eq!(rig.control.clip, copied, "held");
 
     // Playing and following, COPY pressed in bar 1 and let go in bar 2 copies bar 1.
     let queue = Queue::new();
@@ -66,31 +104,37 @@ fn a_tap_of_copy_copies_the_bar_the_cursor_showed_at_its_press() {
     assert_eq!(rig.control.shown_bar(98_000), 1);
     assert_eq!(
         rig.control.clip,
-        holding(tree(&rig, 0), Clipped::Bar(0)),
+        holding(tree(&rig, 0), Clipped::Bar(0), Sounds::One(syn_1, None)),
         "playing"
     );
-    assert_eq!(said(&rig), Some(("Bar 1 copied", ACCENT)));
+    assert_eq!(said(&rig), Some(("Syn 1, bar 1 copied", ACCENT)));
+}
 
-    // A hold of 400 ms copies nothing, and nothing is said.
+#[test]
+fn a_tap_with_no_sound_selected_or_none_of_its_notes_copies_nothing() {
     let queue = Queue::new();
-    let (mut rig, syn_1, _) = two_synths(&queue);
-    put(&mut rig, 0, 0, &[in_bar(0, syn_1)]);
-    rig.press(100, Button::Copy);
-    rig.let_go(100 + 19_200, Button::Copy);
-    rig.step(20_000);
-    assert_eq!(rig.control.clip, None, "held");
-    assert_eq!(said(&rig), None);
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 2;
+    put(&mut rig, 0, 0, &[in_bar(0, syn_1), in_bar(1, syn_2)]);
+    rig.tap(100, Button::Copy);
+    rig.step(110);
+    let bar = holding(tree(&rig, 0), Clipped::Bar(0), Sounds::One(syn_1, None));
+    assert_eq!(rig.control.clip, bar);
 
-    // On SOUND too.
-    rig.menu(30_000, 2);
-    rig.tap(30_100, Button::Copy);
-    rig.step(30_200);
-    assert_eq!(
-        rig.control.clip,
-        holding(tree(&rig, 0), Clipped::Bar(0)),
-        "SOUND"
-    );
-    assert_eq!(said(&rig), Some(("Bar 1 copied", ACCENT)));
+    // Pad 3, which is empty, selected.
+    rig.control.project.tracks[0].select(2);
+    rig.tap(200, Button::Copy);
+    rig.step(210);
+    assert_eq!(said(&rig), Some(("Nothing to copy", ACCENT)), "no sound");
+    assert_eq!(rig.control.clip, bar, "no sound");
+
+    // Syn 1 selected, with only Syn 2 in bar 2.
+    rig.control.project.tracks[0].select(0);
+    rig.control.view.steps.bar = 1;
+    rig.tap(300, Button::Copy);
+    rig.step(310);
+    assert_eq!(said(&rig), Some(("Nothing to copy", ACCENT)), "no note");
+    assert_eq!(rig.control.clip, bar, "no note");
 }
 
 #[test]
@@ -109,7 +153,7 @@ fn copy_and_a_pad_copies_its_sounds_notes() {
 
     assert_eq!(
         rig.control.clip,
-        holding(tree(&rig, 0), Clipped::Sound(syn_2))
+        holding(tree(&rig, 0), Clipped::Pattern(1), Sounds::One(syn_2, None))
     );
     assert_eq!(said(&rig), Some(("Syn 2 copied", ACCENT)));
     assert_eq!(rig.sent(), []);
@@ -120,7 +164,7 @@ fn copy_and_a_pad_copies_its_sounds_notes() {
     copy_and_hit(&mut rig, 200, 7);
     assert_eq!(
         rig.control.clip,
-        holding(tree(&rig, 0), Clipped::Sound(syn_1))
+        holding(tree(&rig, 0), Clipped::Pattern(1), Sounds::One(syn_1, None))
     );
     assert_eq!(said(&rig), Some(("Syn 1 copied", ACCENT)));
     assert_eq!(rig.sent(), []);
@@ -130,6 +174,7 @@ fn copy_and_a_pad_copies_its_sounds_notes() {
 fn copy_and_a_track_button_copies_that_track() {
     let queue = Queue::new();
     let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 2;
     put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
     put(&mut rig, 0, 1, &[entered(0, syn_2, 60)]);
 
@@ -138,7 +183,10 @@ fn copy_and_a_track_button_copies_that_track() {
     rig.let_go(130, Button::Copy);
     rig.step(140);
 
-    assert_eq!(rig.control.clip, holding(tree(&rig, 1), Clipped::Track));
+    assert_eq!(
+        rig.control.clip,
+        holding(tree(&rig, 1), Clipped::Pattern(2), Sounds::All)
+    );
     assert_eq!(said(&rig), Some(("T2 copied", ACCENT)));
     assert_eq!(rig.control.project.track, 0);
     assert_eq!(rig.sent(), []);
@@ -153,7 +201,7 @@ fn copying_nothing_keeps_the_clipboard() {
     put(&mut rig, 0, 1, &[in_bar(0, syn_2)]);
     rig.tap(100, Button::Copy);
     rig.step(110);
-    let bar = holding(tree(&rig, 0), Clipped::Bar(0));
+    let bar = holding(tree(&rig, 0), Clipped::Bar(0), Sounds::One(syn_1, None));
     assert_eq!(rig.control.clip, bar);
 
     // An empty bar.
@@ -190,14 +238,18 @@ fn a_long_name_shortens_in_its_notice() {
     *label = Label::new();
     label.push_str(&name);
     put(&mut rig, 0, 0, &[entered(0, long, 60)]);
+    rig.control.project.tracks[0].select(1);
 
-    copy_and_hit(&mut rig, 100, 1);
+    rig.tap(100, Button::Copy);
+    rig.step(110);
+    // Empty pad 1 selected again: the header names no sound and the strip shows nothing.
+    rig.control.project.tracks[0].select(0);
 
     let message = rig.control.message.unwrap();
-    assert_eq!(message.text.as_str(), format!("{name} copied"));
+    assert_eq!(message.text.as_str(), format!("{name}, bar 1 copied"));
     assert_eq!((message.name, message.color), ((0, 64), ACCENT));
-    // Right of STEP's pieces 386 pixels hold 64 characters: 56 of the name, the "…" and the rest.
-    let shortened = format!("{}… copied", "x".repeat(56));
+    // Right of STEP's pieces 386 pixels hold 64 characters: 49 of the name, the "…" and the rest.
+    let shortened = format!("{}…, bar 1 copied", "x".repeat(49));
     assert!(shows_frame(
         &rig.control,
         &drawn(&STEP_HEADER, Some((&shortened, ACCENT)), |_| {}, &[None; 4])
@@ -228,7 +280,10 @@ fn a_new_copy_lets_go_of_the_old_tree_after_the_latest_report() {
     rig.tap(610, Button::T2);
     rig.let_go(630, Button::Copy);
     rig.step(640);
-    assert_eq!(rig.control.clip, holding(tree(&rig, 1), Clipped::Track));
+    assert_eq!(
+        rig.control.clip,
+        holding(tree(&rig, 1), Clipped::Pattern(1), Sounds::All)
+    );
     assert_eq!(ready(&rig), before);
 
     rig.applied(0, 700);
@@ -261,24 +316,24 @@ fn deleting_a_sound_empties_a_clipboard_holding_its_notes() {
     );
     copy_and_hit(&mut rig, 100, 1);
     assert_eq!(
-        rig.control.clip.map(|clip| clip.what),
-        Some(Clipped::Sound(syn_2))
+        rig.control.clip.map(|clip| clip.sounds),
+        Some(Sounds::One(syn_2, None))
     );
     delete_syn_2(&mut rig, 200);
     assert_eq!(rig.control.clip, None, "sound");
 
-    // A bar holding a note of Syn 2 and one that holds none: Syn 2's note is in bar 2 only.
-    for (bar, emptied) in [(0, false), (1, true)] {
+    // A tapped bar of Syn 1 stays, and one of Syn 2 goes, though both sounds have notes in it.
+    for (pad, emptied) in [(0, false), (1, true)] {
         let queue = Queue::new();
         let (mut rig, syn_1, syn_2) = two_synths(&queue);
-        rig.control.project.patterns[0].bars = 2;
-        put(&mut rig, 0, 0, &[in_bar(0, syn_1), in_bar(1, syn_2)]);
-        rig.control.view.steps.bar = bar;
+        put(&mut rig, 0, 0, &[in_bar(0, syn_1), in_bar(0, syn_2)]);
+        rig.control.project.tracks[0].select(pad);
         rig.tap(100, Button::Copy);
         rig.step(110);
         assert!(rig.control.clip.is_some());
+        rig.control.project.tracks[0].select(0);
         delete_syn_2(&mut rig, 200);
-        assert_eq!(rig.control.clip.is_none(), emptied, "bar {bar}");
+        assert_eq!(rig.control.clip.is_none(), emptied, "pad {pad}");
     }
 
     // A track without Syn 2 stays, and one with it goes.
@@ -291,7 +346,7 @@ fn deleting_a_sound_empties_a_clipboard_holding_its_notes() {
         rig.tap(110, track);
         rig.let_go(130, Button::Copy);
         rig.step(140);
-        assert_eq!(rig.control.clip.map(|clip| clip.what), Some(Clipped::Track));
+        assert_eq!(rig.control.clip.map(|clip| clip.sounds), Some(Sounds::All));
         delete_syn_2(&mut rig, 200);
         assert_eq!(rig.control.clip.is_none(), emptied);
     }
@@ -341,7 +396,7 @@ fn copy_track(rig: &mut Rig<'_>, sample: u64, track: Button) {
 }
 
 #[test]
-fn shift_copy_pastes_a_bar_into_the_cursors_bar() {
+fn a_sounds_bar_lands_in_the_cursors_bar_on_the_selected_sound() {
     let queue = Queue::new();
     let (mut rig, syn_1, syn_2) = two_synths(&queue);
     rig.control.project.patterns[0].bars = 2;
@@ -349,22 +404,38 @@ fn shift_copy_pastes_a_bar_into_the_cursors_bar() {
         entered(0, syn_1, 60),
         Note {
             length: 1_440,
+            velocity: 90,
             ..entered(4, syn_1, 64)
         },
-        entered(8, syn_2, 60),
     ];
-    put(&mut rig, 0, 0, &copied);
-    let kept = entered(2, syn_2, 62);
+    put(
+        &mut rig,
+        0,
+        0,
+        &[copied[0], copied[1], entered(8, syn_2, 60)],
+    );
+    let syn_3 = rig.control.project.pool.new_synth().unwrap();
+    let syn_4 = rig.control.project.pool.new_synth().unwrap();
+    rig.control.project.tracks[1].put(0, Some(syn_3));
+    rig.control.project.tracks[1].put(1, Some(syn_4));
+    let kept = [
+        entered(2, syn_3, 62),
+        Note {
+            bar: 1,
+            ..entered(2, syn_4, 62)
+        },
+    ];
     put(
         &mut rig,
         0,
         1,
         &[
-            kept,
+            kept[0],
             Note {
                 bar: 1,
-                ..entered(12, syn_2, 67)
+                ..entered(8, syn_3, 67)
             },
+            kept[1],
         ],
     );
     rig.tap(100, Button::Copy);
@@ -376,13 +447,12 @@ fn shift_copy_pastes_a_bar_into_the_cursors_bar() {
     shift_copy(&mut rig, 300);
 
     assert_eq!(rig.control.view.question, None);
-    assert_eq!(
-        on(&rig, 1),
-        [kept]
-            .into_iter()
-            .chain(copied.map(|note| Note { bar: 1, ..note }))
-            .collect::<Vec<_>>()
-    );
+    let pasted = copied.map(|note| Note {
+        bar: 1,
+        sound: syn_3,
+        ..note
+    });
+    assert_eq!(on(&rig, 1), [kept[0], pasted[0], kept[1], pasted[1]]);
     assert_eq!(
         versions(&mut rig)
             .iter()
@@ -391,66 +461,36 @@ fn shift_copy_pastes_a_bar_into_the_cursors_bar() {
         [(1, 300 + budget::EDIT_LEAD as u64)]
     );
     assert_eq!(
-        (on_tracks(&rig, syn_1), on_tracks(&rig, syn_2)),
-        ([2, 2, 0, 0], [1, 2, 0, 0])
+        (on_tracks(&rig, syn_3), on_tracks(&rig, syn_4)),
+        ([0, 3, 0, 0], [0, 1, 0, 0])
     );
-    assert_eq!(count(&rig, syn_1), 4);
+    assert_eq!((count(&rig, syn_3), count(&rig, syn_4)), (3, 1));
 
     shift_cancel(&mut rig, 400);
     assert_eq!(tree(&rig, 1), before);
     assert_eq!(
-        (on_tracks(&rig, syn_1), on_tracks(&rig, syn_2)),
-        ([2, 0, 0, 0], [1, 2, 0, 0])
+        (on_tracks(&rig, syn_3), on_tracks(&rig, syn_4)),
+        ([0, 2, 0, 0], [0, 1, 0, 0])
     );
-    assert_eq!(count(&rig, syn_1), 2);
-}
-
-#[test]
-fn shift_copy_pastes_a_sounds_notes_onto_the_selected_sound() {
-    let queue = Queue::new();
-    let (mut rig, syn_1, _) = two_synths(&queue);
-    let syn_3 = rig.control.project.pool.new_synth().unwrap();
-    rig.control.project.tracks[1].put(0, Some(syn_3));
-    let notes = [entered(0, syn_1, 60), entered(6, syn_1, 64)];
-    put(&mut rig, 0, 0, &notes);
-    copy_and_hit(&mut rig, 100, 0);
-    rig.tap(200, Button::T2);
-    rig.step(210);
-
-    shift_copy(&mut rig, 300);
-
-    assert_eq!(rig.control.view.question, None);
-    assert_eq!(
-        on(&rig, 1),
-        notes.map(|note| Note {
-            sound: syn_3,
-            ..note
-        })
-    );
-    assert_eq!(on(&rig, 0), notes);
-    assert_eq!(on_tracks(&rig, syn_3), [0, 2, 0, 0]);
     assert_eq!(count(&rig, syn_3), 2);
 }
 
 #[test]
-fn a_pasted_sounds_notes_move_with_the_root_note() {
+fn pitches_stay_as_they_were() {
     let queue = Queue::new();
     let mut rig = Rig::with_files(&queue, &library());
     rig.open();
-    // The root note of kick.wav is C3 and that of snare.wav, file 3, C4.
+    // The root note of kick.wav is C3.
     let kick = sample_on(&mut rig, 0, KICK.file);
-    let snare = sample_on(&mut rig, 1, FileId(3));
-    put(
-        &mut rig,
-        0,
-        0,
-        &[
-            entered(0, kick, 48),
-            entered(4, kick, 50),
-            entered(8, kick, 120),
-        ],
-    );
-    copy_and_hit(&mut rig, 100, 0);
+    let synth = rig.synth_on(1);
+    let notes = [
+        entered(0, kick, 48),
+        entered(4, kick, 50),
+        entered(8, kick, 120),
+    ];
+    put(&mut rig, 0, 0, &notes);
+    rig.tap(100, Button::Copy);
+    rig.step(110);
     rig.control.project.tracks[0].select(1);
 
     shift_copy(&mut rig, 200);
@@ -458,83 +498,127 @@ fn a_pasted_sounds_notes_move_with_the_root_note() {
     assert_eq!(
         on(&rig, 0)
             .into_iter()
-            .filter(|note| note.sound == snare)
+            .filter(|note| note.sound == synth)
             .collect::<Vec<_>>(),
-        [entered(0, snare, 60), entered(4, snare, 62)]
+        notes.map(|note| Note {
+            sound: synth,
+            ..note
+        })
     );
-    assert_eq!(count(&rig, snare), 2);
+    assert_eq!(count(&rig, synth), 3);
 }
 
 #[test]
-fn pasting_over_notes_asks_first() {
+fn a_sounds_pattern_lands_from_bar_1_on_the_bars_it_covers() {
+    // Copied from 2 bars and pasted into 4, with the cursor in bar 3.
     let queue = Queue::new();
-    let (mut rig, syn_1, syn_2) = two_synths(&queue);
-    rig.control.project.tracks[1].put(0, Some(syn_2));
-    put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
-    let replaced = [
-        entered(2, syn_2, 60),
-        entered(6, syn_2, 60),
-        entered(10, syn_2, 60),
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 2;
+    let copied = [
+        entered(0, syn_1, 60),
+        Note {
+            bar: 1,
+            ..entered(4, syn_1, 64)
+        },
     ];
-    put(&mut rig, 0, 1, &replaced);
+    put(&mut rig, 0, 0, &copied);
     copy_and_hit(&mut rig, 100, 0);
+    rig.control.project.patterns[0].bars = 4;
+    let syn_3 = rig.control.project.pool.new_synth().unwrap();
+    rig.control.project.tracks[1].put(0, Some(syn_3));
+    let own: Vec<Note> = (0..4)
+        .map(|bar| Note {
+            bar,
+            ..entered(2, syn_3, 62)
+        })
+        .collect();
+    put(&mut rig, 0, 1, &own);
     rig.tap(200, Button::T2);
     rig.step(210);
+    rig.control.view.steps.bar = 2;
 
     shift_copy(&mut rig, 300);
-    assert_eq!(
-        rig.control.view.question,
-        Some(Question::Paste {
-            count: 3,
-            undoable: true
-        })
-    );
-    assert!(asks(
-        &mut rig,
-        &[
-            ("Paste over Syn 2 on T2?", TEXT),
-            ("3 notes", DIM),
-            ("OK pastes, Cancel keeps", DIM)
-        ]
-    ));
-    rig.tap(400, Button::Cancel);
-    rig.step(410);
-    assert_eq!(rig.control.view.question, None);
-    assert_eq!(on(&rig, 1), replaced);
-    assert_eq!(versions(&mut rig), []);
 
-    shift_copy(&mut rig, 500);
-    rig.tap(600, Button::Ok);
-    rig.step(610);
-    assert_eq!(rig.control.view.question, None);
-    assert_eq!(on(&rig, 1), [entered(0, syn_2, 60)]);
-    assert_eq!(on_tracks(&rig, syn_2), [0, 1, 0, 0]);
-
-    // A track onto a track with notes.
-    copy_track(&mut rig, 700, Button::T1);
-    shift_copy(&mut rig, 800);
     assert_eq!(
-        rig.control.view.question,
-        Some(Question::Paste {
-            count: 1,
-            undoable: true
-        })
+        on(&rig, 1),
+        copied
+            .map(|note| Note {
+                sound: syn_3,
+                ..note
+            })
+            .into_iter()
+            .chain(own[2..].iter().copied())
+            .collect::<Vec<_>>()
     );
-    assert!(asks(
+    assert_eq!(
+        (count(&rig, syn_3), on_tracks(&rig, syn_3)),
+        (4, [0, 4, 0, 0])
+    );
+
+    // Copied from 4 bars and pasted into 2.
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 4;
+    put(
         &mut rig,
-        &[
-            ("Paste over T2?", TEXT),
-            ("1 note", DIM),
-            ("OK pastes, Cancel keeps", DIM)
-        ]
-    ));
-    rig.tap(900, Button::Ok);
-    rig.step(910);
-    assert_eq!(tree(&rig, 1), tree(&rig, 0));
+        0,
+        0,
+        &(0..4).map(|bar| in_bar(bar, syn_1)).collect::<Vec<_>>(),
+    );
+    copy_and_hit(&mut rig, 100, 0);
+    on_bars(&mut rig, 200);
+    // 2 bars, the row above 4 bars, and OK on "Delete 2 notes?".
+    choose(&mut rig, 300, 0, &[Button::Up]);
+    rig.tap(400, Button::Ok);
+    rig.control.project.tracks[1].put(0, Some(syn_2));
+    rig.tap(500, Button::T2);
+    shift_copy(&mut rig, 600);
+    assert_eq!(rig.control.project.patterns[0].bars, 2);
+    assert_eq!(on(&rig, 1), [in_bar(0, syn_2), in_bar(1, syn_2)]);
+    assert_eq!(count(&rig, syn_2), 2);
 }
 
 #[test]
-fn shift_copy_pastes_a_track_sharing_its_blocks() {
+fn a_track_from_a_shorter_pattern_keeps_the_bars_after_it() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 2;
+    let copied = [in_bar(0, syn_1), in_bar(1, syn_2)];
+    put(&mut rig, 0, 0, &copied);
+    copy_track(&mut rig, 100, Button::T1);
+    rig.control.project.patterns[0].bars = 4;
+    let own: Vec<Note> = (0..4)
+        .flat_map(|bar| {
+            [
+                Note {
+                    bar,
+                    ..entered(2, syn_1, 62)
+                },
+                Note {
+                    bar,
+                    ..entered(6, syn_2, 62)
+                },
+            ]
+        })
+        .collect();
+    put(&mut rig, 0, 1, &own);
+    rig.tap(200, Button::T2);
+
+    shift_copy(&mut rig, 300);
+
+    assert_eq!(
+        on(&rig, 1),
+        copied
+            .into_iter()
+            .chain(own[4..].iter().copied())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        (on_tracks(&rig, syn_1), on_tracks(&rig, syn_2)),
+        ([1, 3, 0, 0], [1, 3, 0, 0])
+    );
+
+    // From a pattern as long, T2 takes the clipboard's tree and no block.
     let queue = Queue::new();
     let (mut rig, syn_1, syn_2) = two_synths(&queue);
     put(
@@ -543,6 +627,7 @@ fn shift_copy_pastes_a_track_sharing_its_blocks() {
         0,
         &[entered(0, syn_1, 60), entered(4, syn_2, 62)],
     );
+    put(&mut rig, 0, 1, &[entered(8, syn_2, 60)]);
     rig.tap(10, Button::T2);
     copy_track(&mut rig, 100, Button::T1);
     let before = ready(&rig);
@@ -557,32 +642,12 @@ fn shift_copy_pastes_a_track_sharing_its_blocks() {
 }
 
 #[test]
-fn what_no_longer_fits_is_dropped() {
-    // A track of 4 bars copied, and the pattern then 2 bars long.
+fn what_lands_outside_the_landing_time_is_dropped() {
+    // A bar copied in 4/4 and pasted in 3/4, with the cursor in bar 1 of 2.
     let queue = Queue::new();
     let (mut rig, syn_1, _) = two_synths(&queue);
-    rig.control.project.patterns[0].bars = 4;
-    let notes = [
-        in_bar(0, syn_1),
-        in_bar(1, syn_1),
-        in_bar(2, syn_1),
-        in_bar(3, syn_1),
-    ];
-    put(&mut rig, 0, 0, &notes);
-    copy_track(&mut rig, 100, Button::T1);
-    on_bars(&mut rig, 200);
-    // 2 bars, the row above 4 bars, and OK on "Delete 2 notes?".
-    choose(&mut rig, 300, 0, &[Button::Up]);
-    rig.tap(400, Button::Ok);
-    rig.tap(500, Button::T2);
-    shift_copy(&mut rig, 600);
-    assert_eq!(rig.control.project.patterns[0].bars, 2);
-    assert_eq!(on(&rig, 1), notes[..2].to_vec());
-    assert_eq!(count(&rig, syn_1), 4);
-
-    // A bar copied in 4/4, and the signature then 3/4.
-    let queue = Queue::new();
-    let (mut rig, syn_1, _) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 2;
+    rig.control.project.tracks[1].put(0, Some(syn_1));
     let notes = [entered(0, syn_1, 60), entered(15, syn_1, 60)];
     put(&mut rig, 0, 0, &notes);
     rig.tap(100, Button::Copy);
@@ -592,7 +657,112 @@ fn what_no_longer_fits_is_dropped() {
     rig.tap(400, Button::Ok);
     rig.tap(500, Button::T2);
     shift_copy(&mut rig, 600);
+    assert_eq!(rig.control.project.signature.bar_ticks(), 5_760);
     assert_eq!(on(&rig, 1), [notes[0]]);
+
+    // A track of 4 bars copied in 4/4 and pasted in 3/4.
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 4;
+    let notes = [
+        in_bar(0, syn_1),
+        Note {
+            bar: 3,
+            ..entered(15, syn_1, 60)
+        },
+    ];
+    put(&mut rig, 0, 0, &notes);
+    copy_track(&mut rig, 100, Button::T1);
+    on_bars(&mut rig, 200);
+    choose(&mut rig, 300, 1, &[Button::Up]);
+    rig.tap(400, Button::Ok);
+    rig.tap(500, Button::T2);
+    shift_copy(&mut rig, 600);
+    assert_eq!(on(&rig, 1), [notes[0]]);
+    assert_eq!(count(&rig, syn_1), 2);
+}
+
+#[test]
+fn a_paste_never_asks_unless_its_undo_is_too_big() {
+    // Onto the selected sound's 3 notes.
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.tracks[1].put(0, Some(syn_2));
+    put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
+    let replaced = [
+        entered(2, syn_2, 60),
+        entered(6, syn_2, 60),
+        entered(10, syn_2, 60),
+    ];
+    put(&mut rig, 0, 1, &replaced);
+    rig.tap(100, Button::Copy);
+    rig.tap(200, Button::T2);
+    shift_copy(&mut rig, 300);
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(on(&rig, 1), [entered(0, syn_2, 60)]);
+    assert_eq!(on_tracks(&rig, syn_2), [0, 1, 0, 0]);
+    shift_cancel(&mut rig, 400);
+    assert_eq!(on(&rig, 1), replaced);
+    assert_eq!(on_tracks(&rig, syn_2), [0, 3, 0, 0]);
+
+    // Syn 2 in bar 1 on every tick at pitch 0, then at pitch 1 and so on, until the undo of a
+    // paste onto it would be too big.
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 2;
+    put_each(&mut rig, [in_bar(0, syn_1)]);
+    let mut notes = (0..).map(|i: u32| Note {
+        place: (i % 7_680) as u16,
+        pitch: (i / 7_680) as u8,
+        ..in_bar(0, syn_2)
+    });
+    let mut put_in = 0;
+    while {
+        // SAFETY: the store lives while no step runs.
+        #[allow(unsafe_code)]
+        let store = unsafe { rig.notes.store() };
+        store.cut_cost(tree(&rig, 0), Key::at(0, 0), Key::at(1, 0), |note| {
+            note.sound == syn_2
+        }) <= budget::UNDO_BLOCKS
+    } {
+        put_each(&mut rig, notes.by_ref().take(1_000));
+        put_in += 1_000;
+    }
+    rig.tap(100, Button::Copy);
+    rig.step(110);
+    rig.control.project.tracks[0].select(1);
+
+    shift_copy(&mut rig, 200);
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::Paste {
+            count: put_in,
+            at: StepCursor { bar: 0, step: 0 }
+        })
+    );
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Can't undo. Paste on T1?", TEXT),
+            (&format!("{put_in} notes"), DIM),
+            ("OK pastes, Cancel keeps", DIM)
+        ]
+    ));
+    rig.tap(300, Button::Cancel);
+    rig.step(310);
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(count(&rig, syn_2), put_in);
+    assert_eq!(versions(&mut rig), []);
+
+    // Playing and following, SHIFT + COPY in bar 1 and its OK in bar 2 paste into bar 1.
+    rig.tap(1_000, Button::Play);
+    shift_copy(&mut rig, 50_000);
+    rig.tap(100_000, Button::Ok);
+    rig.step(100_010);
+    assert_eq!(on(&rig, 0), [in_bar(0, syn_1), in_bar(0, syn_2)]);
+    assert_eq!(count(&rig, syn_2), 1);
+    shift_cancel(&mut rig, 110_000);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
 }
 
 #[test]
@@ -655,8 +825,6 @@ fn a_paste_is_one_action_and_undo_brings_back_what_it_replaced() {
     let tapped = tree(&rig, 1);
 
     shift_copy(&mut rig, 400);
-    rig.tap(500, Button::Ok);
-    rig.step(510);
     assert_eq!(tree(&rig, 1), tree(&rig, 0));
     assert_eq!(
         (count(&rig, syn_1), count(&rig, syn_2), count(&rig, syn_3)),
@@ -694,6 +862,7 @@ fn a_paste_into_the_bar_playing_plays_from_its_moment() {
         .map(|sixteenth| entered(sixteenth, syn_1, 60))
         .collect();
     put(&mut rig, 0, 0, &sixteenths);
+    rig.control.project.tracks[1].put(0, Some(syn_1));
     rig.tap(10, Button::Copy);
     rig.tap(20, Button::T2);
     rig.tap(100, Button::Play);
@@ -736,19 +905,11 @@ fn a_sound_pasted_onto_itself_changes_nothing() {
         entered(6, syn_2, 60),
     ];
     put(&mut rig, 0, 0, &notes);
-    copy_and_hit(&mut rig, 100, 0);
+    rig.tap(100, Button::Copy);
 
     shift_copy(&mut rig, 200);
-    assert_eq!(
-        rig.control.view.question,
-        Some(Question::Paste {
-            count: 2,
-            undoable: true
-        })
-    );
-    rig.tap(300, Button::Ok);
-    rig.step(310);
 
+    assert_eq!(rig.control.view.question, None);
     assert_eq!(on(&rig, 0), notes);
     assert_eq!(count(&rig, syn_1), 2);
     assert_eq!(on_tracks(&rig, syn_1), [2, 0, 0, 0]);
@@ -784,6 +945,7 @@ fn a_paste_waits_for_reports_before_it_builds() {
     let queue = Queue::new();
     let (mut rig, syn_1, _) = two_synths(&queue);
     put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
+    rig.control.project.tracks[1].put(0, Some(syn_1));
     rig.tap(100, Button::Copy);
     // Three taps, three actions: the third lets go of the first's tree, whose blocks wait for the
     // report of the second's version.
@@ -890,7 +1052,16 @@ fn a_paste_short_of_room_changes_nothing() {
 fn a_paste_while_recording_joins_the_pass_and_can_lose_its_undo() {
     for ready in [None, Some(RESERVE), Some(0)] {
         let queue = Queue::new();
-        let (mut rig, syn_1, _) = recording(&queue);
+        let (mut rig, syn_1, syn_2) = recording(&queue);
+        let as_syn_2 = |notes: Vec<Note>| {
+            notes
+                .into_iter()
+                .map(|note| Note {
+                    sound: syn_2,
+                    ..note
+                })
+                .collect::<Vec<_>>()
+        };
         let put_in = entered(12, syn_1, 60);
         put(&mut rig, 0, 0, &[put_in]);
         rig.hit(24_000, 0, 100);
@@ -912,7 +1083,7 @@ fn a_paste_while_recording_joins_the_pass_and_can_lose_its_undo() {
         assert_eq!(on(&rig, 0).len(), 2, "{ready:?}");
         match ready {
             None => {
-                assert_eq!(on(&rig, 1), on(&rig, 0));
+                assert_eq!(on(&rig, 1), as_syn_2(on(&rig, 0)));
                 rig.tap(60_000, Button::Rec);
                 shift_cancel(&mut rig, 70_000);
                 assert_eq!(
@@ -928,62 +1099,9 @@ fn a_paste_while_recording_joins_the_pass_and_can_lose_its_undo() {
                 assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
             }
             Some(_) => {
-                assert_eq!(on(&rig, 1), on(&rig, 0));
+                assert_eq!(on(&rig, 1), as_syn_2(on(&rig, 0)));
                 assert_eq!(said(&rig), Some(("Undo lost", RECORD)));
             }
         }
     }
-}
-
-#[test]
-fn a_paste_over_the_undo_budget_asks_cant_undo() {
-    let queue = Queue::new();
-    let (mut rig, syn_1, syn_2) = two_synths(&queue);
-    rig.control.project.patterns[0].bars = 2;
-    put_each(&mut rig, [in_bar(0, syn_1)]);
-    // Syn 2 in bar 2 on every tick at pitch 0, then at pitch 1 and so on.
-    let mut notes = (0..).map(|i: u32| Note {
-        bar: 1,
-        place: (i % 7_680) as u16,
-        pitch: (i / 7_680) as u8,
-        ..in_bar(0, syn_2)
-    });
-    let mut put_in = 0;
-    while {
-        // SAFETY: the store lives while no step runs.
-        #[allow(unsafe_code)]
-        let store = unsafe { rig.notes.store() };
-        store.cut_cost(tree(&rig, 0), Key::at(0, 0), Key::MAX, |note| {
-            note.sound == syn_2
-        }) <= budget::UNDO_BLOCKS
-    } {
-        put_each(&mut rig, notes.by_ref().take(1_000));
-        put_in += 1_000;
-    }
-    copy_and_hit(&mut rig, 100, 0);
-    rig.control.project.tracks[0].select(1);
-
-    shift_copy(&mut rig, 200);
-    assert_eq!(
-        rig.control.view.question,
-        Some(Question::Paste {
-            count: put_in,
-            undoable: false
-        })
-    );
-    assert!(asks(
-        &mut rig,
-        &[
-            ("Can't undo. Paste over Syn 2 on T1?", TEXT),
-            (&format!("{put_in} notes"), DIM),
-            ("OK pastes, Cancel keeps", DIM)
-        ]
-    ));
-    rig.tap(300, Button::Ok);
-    rig.step(310);
-
-    assert_eq!(on(&rig, 0), [in_bar(0, syn_1), in_bar(0, syn_2)]);
-    assert_eq!(count(&rig, syn_2), 1);
-    shift_cancel(&mut rig, 400);
-    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
 }
