@@ -1,8 +1,8 @@
 //! COPY copies notes, never sounds, into the clipboard, which holds the tree it copied from and
 //! what of it counts: its time and its sounds. A tap copies the selected sound's notes in the
-//! cursor's bar, pads their sounds' when COPY is let go and T1 to T4 a track's across the pattern,
-//! the arrows grow a region of beats on STEP or ROLL, and SHIFT + COPY pastes them at the cursor,
-//! one sound's notes onto the selected sound and several sounds' keeping their own (Workflow B).
+//! cursor's bar, pads their sounds' when COPY is let go, T1 to T4 a track's across the pattern and
+//! the arrows a region of beats on STEP or ROLL. SHIFT + COPY pastes them at the cursor, one
+//! sound's notes onto the selected sound and several sounds' keeping their own (Workflow B).
 
 use super::lanes::Lane;
 use super::roll::HIGHEST;
@@ -265,8 +265,6 @@ impl Control {
     /// another screen it does nothing and decides nothing.
     pub(super) fn grow_region(&mut self, button: Button) {
         let screen = self.view.screen;
-        let signature = self.project.signature;
-        let beats = u32::from(signature.beats);
         let (lane, last_lane) = if screen == Screen::Roll {
             (u32::from(self.view.roll.pitch), u32::from(HIGHEST))
         } else {
@@ -288,7 +286,7 @@ impl Control {
             (Button::Right, _) => {
                 *end = (*end + 1).min(
                     u32::from(self.project.patterns[usize::from(self.project.pattern)].bars)
-                        * beats
+                        * u32::from(self.project.signature.beats)
                         - 1,
                 );
             }
@@ -368,7 +366,8 @@ impl Control {
 
     /// A sound is deleted (S17): the clipboard is emptied when its sounds are or include `sound`,
     /// or when it is a track's copy holding a note of `sound` in the copied bars. Otherwise its
-    /// set of several sounds, and the pads' collected under COPY, take the sound's place out.
+    /// set of several sounds takes the sound's place out. The pads' set collected under COPY always
+    /// does, emptied clipboard or not.
     pub(super) fn empty_clip_of(&mut self, sound: SoundNumber, store: &mut Store<'_>) {
         if let Some(Copying::Pads(set)) = &mut self.copying {
             set.forget(&self.project.pool, sound);
@@ -495,9 +494,9 @@ impl Control {
     /// the track no longer fits. Any other starts from the track's tree without the notes it
     /// replaces where it lands (`landing`, `replaced`), the removal taking blocks only while its
     /// `cut_cost` leaves them, and then the clip's notes of its sounds (`holds`) come in key order,
-    /// a bar's moved into the bar it lands in, a region's keeping their distance in ticks from its
-    /// start, counted in the copy's bars, and one sound's as the selected sound's, each taking
-    /// blocks only while `RESERVE` are free. A note landing outside the landing time or past a
+    /// each taking blocks only while `RESERVE` are free: a bar's moved into the bar it lands in, a
+    /// region's keeping their distance in ticks from its start (counted in the copy's bars) and
+    /// one sound's made the selected sound's. A note landing outside the landing time or past a
     /// bar's end is dropped; pitches and lengths stay. Short of room it lets go of what it built,
     /// so nothing changed: when the kept version frees memory (`gives_way`) it gives way as in
     /// `room` and the paste breaks, to try again once the reports are in; otherwise it says "Not
@@ -620,8 +619,8 @@ impl Control {
             self.paste = None;
             return ControlFlow::Continue(());
         };
-        // shortcut: a track's two trees are read in full, as `undo` reads them; count only the
-        // leaves they do not share if a long track's paste is too slow on the device
+        // shortcut: the landing range of both trees is read in full, as `undo` reads them; count
+        // only the leaves they do not share if a long track's paste is too slow on the device
         for (counted, change) in [(old, -1), (tree, 1)] {
             for note in store
                 .reader()

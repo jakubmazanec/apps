@@ -285,6 +285,24 @@ fn copy_and_pads_copy_their_sounds_when_copy_is_let_go() {
 }
 
 #[test]
+fn a_pad_whose_sound_has_notes_on_another_track_only_adds_nothing() {
+    // Pad 1's Syn 1 has notes on T1, and pad 6's sound on T2 only.
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    let other = rig.synth_on(5);
+    put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
+    put(&mut rig, 0, 1, &[entered(0, other, 60)]);
+
+    copy_pads(&mut rig, 100, &[0, 5]);
+
+    assert_eq!(
+        rig.control.clip,
+        holding(tree(&rig, 0), Clipped::Pattern(1), Sounds::One(syn_1, None))
+    );
+    assert_eq!(said(&rig), Some(("Syn 1 copied", ACCENT)));
+}
+
+#[test]
 fn the_first_of_the_pads_and_a_track_button_decides() {
     let queue = Queue::new();
     let (mut rig, syn_1, syn_2) = two_synths(&queue);
@@ -857,6 +875,64 @@ fn a_track_from_a_shorter_pattern_keeps_the_bars_after_it() {
     assert_eq!(ready(&rig), before);
     assert_eq!(on_tracks(&rig, syn_1), [1, 1, 0, 0]);
     assert_eq!(count(&rig, syn_2), 2);
+}
+
+#[test]
+fn a_track_from_a_longer_pattern_lands_only_on_the_bars_the_pattern_has() {
+    // Copied from 4 bars and pasted into 2.
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.patterns[0].bars = 4;
+    let in_bar_with_syn_2 = |bar| Note {
+        bar,
+        ..entered(4, syn_2, 62)
+    };
+    put(
+        &mut rig,
+        0,
+        0,
+        &(0..4)
+            .flat_map(|bar| [in_bar(bar, syn_1), in_bar_with_syn_2(bar)])
+            .collect::<Vec<_>>(),
+    );
+    copy_track(&mut rig, 100, Button::T1);
+    on_bars(&mut rig, 200);
+    // 2 bars, the row above 4 bars, and OK on "Delete 4 notes?".
+    choose(&mut rig, 300, 0, &[Button::Up]);
+    rig.tap(400, Button::Ok);
+    rig.step(410);
+    assert_eq!(rig.control.project.patterns[0].bars, 2);
+    // T2's own notes in both bars, all replaced.
+    put(
+        &mut rig,
+        0,
+        1,
+        &[
+            Note {
+                bar: 1,
+                ..entered(2, syn_2, 64)
+            },
+            entered(2, syn_2, 64),
+        ],
+    );
+    rig.tap(500, Button::T2);
+
+    shift_copy(&mut rig, 600);
+
+    assert_eq!(
+        on(&rig, 1),
+        [
+            in_bar(0, syn_1),
+            in_bar_with_syn_2(0),
+            in_bar(1, syn_1),
+            in_bar_with_syn_2(1)
+        ]
+    );
+    assert_eq!(
+        (on_tracks(&rig, syn_1), on_tracks(&rig, syn_2)),
+        ([2, 2, 0, 0], [2, 2, 0, 0])
+    );
+    assert_eq!((count(&rig, syn_1), count(&rig, syn_2)), (4, 4));
 }
 
 #[test]

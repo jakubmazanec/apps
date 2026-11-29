@@ -8,8 +8,9 @@ use super::copy::{delete_syn_2, holding, set_of, shift_copy, tree};
 use super::holds::pads_lit;
 use super::pattern::{entered, put, versions};
 use super::roll::taps;
+use super::step_view::on_tracks;
 use super::timing::{choose, on_bars, playing_4_bars};
-use super::undo::on;
+use super::undo::{on, shift_cancel};
 use super::*;
 use crate::store::note::Note;
 
@@ -82,6 +83,17 @@ fn every_beat(sounds: [SoundNumber; 3]) -> Vec<Note> {
 /// The notes of T1 after bar 1.
 fn after_bar_1(rig: &Rig<'_>) -> Vec<Note> {
     on(rig, 0).into_iter().filter(|note| note.bar > 0).collect()
+}
+
+/// Each sound's notes on T1 as the pool counts them and as the tree holds them.
+fn counted_and_held(rig: &Rig<'_>, sounds: [SoundNumber; 3]) -> [(u32, usize); 3] {
+    let held = on(rig, 0);
+    sounds.map(|sound| {
+        (
+            on_tracks(rig, sound)[0],
+            held.iter().filter(|note| note.sound == sound).count(),
+        )
+    })
 }
 
 /// The accent pixels of the grid's area: from x 38, the left line of 55 columns, over 16 lanes.
@@ -338,7 +350,7 @@ fn a_region_takes_the_cursors_place_on_the_screen() {
     assert_eq!(accent_in_grid(&screen), 2 * (65 + 29) - 4);
     rig.let_go(200, Button::Copy);
 
-    // On ROLL the rows of 61 and 60 are the 7th and 8th under its top row, 67: rows 100 to 128.
+    // On ROLL the rows of 61 and 60 are the 6th and 7th under its top row, 67: rows 100 to 128.
     rig.tap(300, Button::Roll);
     rig.press(400, Button::Copy);
     let at = taps(&mut rig, 410, Button::Right, false, 1);
@@ -568,6 +580,74 @@ fn a_region_lands_on_the_cursors_beat() {
 }
 
 #[test]
+fn a_region_replaces_the_notes_of_a_lane_with_none_to_paste_too() {
+    let queue = Queue::new();
+    let (mut rig, sounds @ [syn_1, syn_2, syn_3]) = three_pads(&queue);
+    let in_bar_2 = |sixteenth, sound, pitch| Note {
+        bar: 1,
+        ..entered(sixteenth, sound, pitch)
+    };
+    // Bar 1: Syn 2's notes on beats 2 and 3 (the copied ones) and Syn 3's on beats 1 and 4 (none in
+    // the copied beats). Bar 2: Syn 2 and Syn 3 each have a note in beats 1 and 2, where the copy
+    // lands; each has another after them, and Syn 1 has one among them.
+    let bar_1 = [
+        entered(0, syn_3, 62),
+        entered(4, syn_2, 60),
+        entered(5, syn_1, 60),
+        entered(9, syn_2, 61),
+        entered(12, syn_3, 62),
+    ];
+    let kept = [
+        in_bar_2(1, syn_1, 74),
+        in_bar_2(10, syn_2, 71),
+        in_bar_2(14, syn_3, 73),
+    ];
+    let mut notes = bar_1.to_vec();
+    notes.extend(kept);
+    notes.extend([in_bar_2(5, syn_2, 70), in_bar_2(2, syn_3, 72)]);
+    put(&mut rig, 0, 0, &notes);
+
+    // Pad 2's and pad 3's lanes over beats 2 and 3, pasted on beat 1 of bar 2.
+    copy_over(&mut rig, 100, &[Button::Right, Button::Down]);
+    assert_eq!(said(&rig), Some(("2 sounds, 2 beats copied", ACCENT)));
+    rig.control.view.steps = StepCursor { bar: 1, step: 0 };
+    assert_eq!(
+        counted_and_held(&rig, sounds),
+        [(2, 2), (4, 4), (4, 4)],
+        "before"
+    );
+    shift_copy(&mut rig, 200);
+
+    let pasted = [
+        in_bar_2(0, syn_2, 60),
+        kept[0],
+        in_bar_2(5, syn_2, 61),
+        kept[1],
+        kept[2],
+    ];
+    assert_eq!(on(&rig, 0)[..5], bar_1);
+    assert_eq!(after_bar_1(&rig), pasted);
+    assert_eq!(
+        counted_and_held(&rig, sounds),
+        [(2, 2), (5, 5), (3, 3)],
+        "pasted"
+    );
+    shift_cancel(&mut rig, 300);
+    assert_eq!(
+        counted_and_held(&rig, sounds),
+        [(2, 2), (4, 4), (4, 4)],
+        "undone"
+    );
+    shift_cancel(&mut rig, 400);
+    assert_eq!(after_bar_1(&rig), pasted, "redone");
+    assert_eq!(
+        counted_and_held(&rig, sounds),
+        [(2, 2), (5, 5), (3, 3)],
+        "redone"
+    );
+}
+
+#[test]
 fn a_roll_region_lands_on_its_pitches_and_replaces_only_them() {
     let queue = Queue::new();
     let (mut rig, sounds @ [syn_1, syn_2, _]) = three_pads(&queue);
@@ -595,21 +675,42 @@ fn a_roll_region_lands_on_its_pitches_and_replaces_only_them() {
     copy_over(&mut rig, 100, &[Button::Down, Button::Down]);
     rig.control.project.tracks[0].select(0);
     rig.control.view.steps = StepCursor { bar: 1, step: 1 };
+    assert_eq!(
+        counted_and_held(&rig, sounds),
+        [(6, 6), (6, 6), (4, 4)],
+        "before"
+    );
     shift_copy(&mut rig, 200);
 
+    let pasted = [
+        Note {
+            bar: 1,
+            ..entered(0, syn_1, 60)
+        },
+        Note {
+            bar: 1,
+            ..entered(0, syn_1, 62)
+        },
+        kept,
+    ];
+    assert_eq!(after_bar_1(&rig), pasted);
     assert_eq!(
-        after_bar_1(&rig),
-        [
-            Note {
-                bar: 1,
-                ..entered(0, syn_1, 60)
-            },
-            Note {
-                bar: 1,
-                ..entered(0, syn_1, 62)
-            },
-            kept
-        ]
+        counted_and_held(&rig, sounds),
+        [(7, 7), (6, 6), (4, 4)],
+        "pasted"
+    );
+    shift_cancel(&mut rig, 300);
+    assert_eq!(
+        counted_and_held(&rig, sounds),
+        [(6, 6), (6, 6), (4, 4)],
+        "undone"
+    );
+    shift_cancel(&mut rig, 400);
+    assert_eq!(after_bar_1(&rig), pasted, "redone");
+    assert_eq!(
+        counted_and_held(&rig, sounds),
+        [(7, 7), (6, 6), (4, 4)],
+        "redone"
     );
 }
 

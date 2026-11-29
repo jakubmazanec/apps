@@ -988,15 +988,6 @@ impl Control {
         if let Some(holder @ (Holder::Cancel | Holder::Copy)) = self.holder()
             && matches!(self.copying, None | Some(Copying::Pads(_)))
         {
-            let has_notes = |sound: Option<SoundNumber>| {
-                sound
-                    .and_then(|sound| self.project.pool.get(sound))
-                    .is_some_and(|sound| sound.on_tracks[usize::from(self.project.track)] > 0)
-            };
-            let collected = |sound: Option<SoundNumber>| {
-                matches!(&self.copying, Some(Copying::Pads(set))
-                    if sound.is_some_and(|sound| set.contains(&self.project.pool, sound)))
-            };
             let pads_of = |of: &dyn Fn(Option<SoundNumber>) -> bool| match track.mode {
                 PadMode::Pads => (0..PADS)
                     .filter(|&pad| of(track.pads[usize::from(pad)]))
@@ -1006,7 +997,11 @@ impl Control {
             };
             let pointed = match (track.mode, holder) {
                 (PadMode::Keys, Holder::Cancel) => self.key_notes,
-                _ => pads_of(&has_notes),
+                _ => pads_of(&|sound: Option<SoundNumber>| {
+                    sound
+                        .and_then(|sound| self.project.pool.get(sound))
+                        .is_some_and(|sound| sound.on_tracks[usize::from(self.project.track)] > 0)
+                }),
             };
             let pressed = self
                 .buttons
@@ -1027,7 +1022,10 @@ impl Control {
             }) {
                 lights.0 |= u64::from(pointed) << Lights::PAD;
             }
-            lights.0 |= u64::from(pads_of(&collected)) << Lights::PAD;
+            lights.0 |= u64::from(pads_of(&|sound: Option<SoundNumber>| {
+                matches!(&self.copying, Some(Copying::Pads(set))
+                    if sound.is_some_and(|sound| set.contains(&self.project.pool, sound)))
+            })) << Lights::PAD;
         }
         if self.view.screen == Screen::Roll {
             lights.light(Lights::ROLL);
