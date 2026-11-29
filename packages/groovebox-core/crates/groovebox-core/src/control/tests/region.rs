@@ -1,13 +1,17 @@
 //! COPY held with the arrows on STEP or ROLL grows a region of beats and of lanes or pitches from
-//! the cursor, and STEP and ROLL outline its cells in the cursor's place. At 120 BPM in 4/4 a beat
-//! is 24,000 samples and a bar 96,000.
+//! the cursor, and STEP and ROLL outline its cells in the cursor's place. COPY let go copies the
+//! region's notes, and SHIFT + COPY pastes them on the cursor's beat. At 120 BPM in 4/4 a beat is
+//! 24,000 samples and a bar 96,000.
 
-use super::super::clipboard::{Copying, Region};
+use super::super::clipboard::{Clipped, Copying, Region, Sounds};
+use super::copy::{delete_syn_2, holding, set_of, shift_copy, tree};
 use super::holds::pads_lit;
-use super::pattern::{entered, put};
+use super::pattern::{entered, put, versions};
 use super::roll::taps;
-use super::timing::playing_4_bars;
+use super::timing::{choose, on_bars, playing_4_bars};
+use super::undo::on;
 use super::*;
+use crate::store::note::Note;
 
 /// A new project on T1, STEP shown, with Syn 1 to 3 on pads 1 to 3, in 2 bars of 4/4, stopped, the
 /// cursor in bar 1 on step 6, beat 2, and on pad 2.
@@ -55,6 +59,29 @@ fn grown_by(rig: &mut Rig<'_>, sample: u64, button: Button) -> Option<Region> {
     rig.let_go(sample + 30, Button::Copy);
     rig.step(sample + 40);
     grown
+}
+
+/// Holds COPY at `sample`, taps each of `arrows` in turn and lets go of COPY, stepped past.
+fn copy_over(rig: &mut Rig<'_>, sample: u64, arrows: &[Button]) {
+    rig.press(sample, Button::Copy);
+    let mut at = sample + 10;
+    for &arrow in arrows {
+        at = taps(rig, at, arrow, false, 1);
+    }
+    rig.let_go(at, Button::Copy);
+    rig.step(at + 10);
+}
+
+/// Syn 1 to 3's notes at 60 on every beat of bar 1.
+fn every_beat(sounds: [SoundNumber; 3]) -> Vec<Note> {
+    (0..4)
+        .flat_map(|beat| sounds.map(|sound| entered(beat * 4, sound, 60)))
+        .collect()
+}
+
+/// The notes of T1 after bar 1.
+fn after_bar_1(rig: &Rig<'_>) -> Vec<Note> {
+    on(rig, 0).into_iter().filter(|note| note.bar > 0).collect()
 }
 
 /// The accent pixels of the grid's area: from x 38, the left line of 55 columns, over 16 lanes.
@@ -349,4 +376,348 @@ fn a_region_across_a_short_bar_line_takes_in_its_dark_cells() {
     let screen = picture(&rig.control);
     assert!(outlined(&screen, 102, 30, 97, 15, ACCENT));
     assert_eq!(accent_in_grid(&screen), 2 * (97 + 15) - 4);
+}
+
+#[test]
+fn letting_go_of_copy_copies_the_region() {
+    let queue = Queue::new();
+    let (mut rig, sounds @ [_, syn_2, syn_3]) = three_pads(&queue);
+    put(&mut rig, 0, 0, &every_beat(sounds));
+    let beats_2_and_3 = Clipped::Region {
+        bar: 0,
+        place: 1_920,
+        ticks: 3_840,
+        bar_ticks: 7_680,
+    };
+
+    // Beats 2 and 3 over pad 2's and pad 3's lanes: nothing is copied until COPY is let go.
+    rig.press(100, Button::Copy);
+    let at = taps(&mut rig, 110, Button::Right, false, 1);
+    taps(&mut rig, at, Button::Down, false, 1);
+    assert_eq!(rig.control.clip, None);
+    rig.let_go(200, Button::Copy);
+    rig.step(210);
+    assert_eq!(
+        rig.control.clip,
+        holding(
+            tree(&rig, 0),
+            beats_2_and_3,
+            Sounds::Several(set_of(&rig, &[syn_2, syn_3]))
+        )
+    );
+    assert_eq!(said(&rig), Some(("2 sounds, 2 beats copied", ACCENT)));
+    assert_eq!(rig.sent(), []);
+
+    // Pad 2's lane alone, grown the other way from beat 3.
+    rig.control.view.steps.step = 8;
+    copy_over(&mut rig, 300, &[Button::Left]);
+    assert_eq!(
+        rig.control.clip,
+        holding(tree(&rig, 0), beats_2_and_3, Sounds::One(syn_2, None))
+    );
+    assert_eq!(said(&rig), Some(("Syn 2, 2 beats copied", ACCENT)));
+
+    copy_over(&mut rig, 400, &[Button::Right, Button::Left]);
+    assert_eq!(
+        rig.control.clip.map(|clip| clip.what),
+        Some(Clipped::Region {
+            bar: 0,
+            place: 3_840,
+            ticks: 1_920,
+            bar_ticks: 7_680
+        })
+    );
+    assert_eq!(said(&rig), Some(("Syn 2, 1 beat copied", ACCENT)));
+}
+
+#[test]
+fn every_sound_lane_counts_but_copy_lanes_and_empty_pads() {
+    let queue = Queue::new();
+    let (mut rig, [syn_1, syn_2, syn_3]) = three_pads(&queue);
+    // Syn 3 has no note.
+    put(
+        &mut rig,
+        0,
+        0,
+        &[entered(4, syn_1, 60), entered(4, syn_2, 60)],
+    );
+
+    copy_over(&mut rig, 100, &[Button::Right, Button::Down]);
+    assert_eq!(
+        rig.control.clip.map(|clip| clip.sounds),
+        Some(Sounds::Several(set_of(&rig, &[syn_2, syn_3])))
+    );
+    assert_eq!(said(&rig), Some(("2 sounds, 2 beats copied", ACCENT)));
+
+    // Pad 3 given Syn 2 is a copy lane, and pad 4 is empty.
+    rig.control.project.put(2, Some(syn_2));
+    copy_over(&mut rig, 200, &[Button::Right, Button::Down, Button::Down]);
+    let syn_2s = rig.control.clip;
+    assert_eq!(
+        syn_2s.map(|clip| clip.sounds),
+        Some(Sounds::One(syn_2, None))
+    );
+    assert_eq!(said(&rig), Some(("Syn 2, 2 beats copied", ACCENT)));
+    rig.control.project.tracks[0].select(2);
+    copy_over(&mut rig, 300, &[Button::Right, Button::Down]);
+    assert_eq!(said(&rig), Some(("Nothing to copy", ACCENT)));
+    assert_eq!(rig.control.clip, syn_2s);
+
+    // Syn 1, on no pad, has the extra lane under pad 12's.
+    rig.control.project.put(0, None);
+    rig.control.project.tracks[0].select(11);
+    copy_over(&mut rig, 400, &[Button::Right, Button::Down]);
+    assert_eq!(
+        rig.control.clip.map(|clip| clip.sounds),
+        Some(Sounds::One(syn_1, None))
+    );
+    assert_eq!(said(&rig), Some(("Syn 1, 2 beats copied", ACCENT)));
+}
+
+#[test]
+fn a_roll_region_copies_the_selected_sounds_pitches() {
+    let queue = Queue::new();
+    let (mut rig, sounds @ [_, syn_2, _]) = three_pads(&queue);
+    let at_62_and_64 = [62, 64].map(|pitch| entered(4, syn_2, pitch));
+    let mut notes = every_beat(sounds);
+    notes.extend(at_62_and_64);
+    put(&mut rig, 0, 0, &notes);
+    rig.tap(20, Button::Roll);
+    rig.step(30);
+    // Halfway between Syn 2's lowest and highest pitch.
+    assert_eq!(rig.control.view.roll.pitch, 62);
+
+    // Rows 62 down to 60 over beat 2.
+    copy_over(&mut rig, 100, &[Button::Down, Button::Down]);
+    let clip = rig.control.clip;
+    assert_eq!(
+        clip,
+        holding(
+            tree(&rig, 0),
+            Clipped::Region {
+                bar: 0,
+                place: 1_920,
+                ticks: 1_920,
+                bar_ticks: 7_680
+            },
+            Sounds::One(syn_2, Some((60, 62)))
+        )
+    );
+    assert_eq!(said(&rig), Some(("Syn 2, 1 beat copied", ACCENT)));
+    assert_eq!(
+        [entered(4, syn_2, 60), at_62_and_64[0], at_62_and_64[1]]
+            .map(|note| clip.unwrap().holds(&note, &rig.control.project.pool)),
+        [true, true, false]
+    );
+
+    // Empty pad 4 selected.
+    rig.control.project.tracks[0].select(3);
+    copy_over(&mut rig, 200, &[Button::Up]);
+    assert_eq!(said(&rig), Some(("Nothing to copy", ACCENT)));
+    assert_eq!(rig.control.clip, clip);
+}
+
+#[test]
+fn a_region_lands_on_the_cursors_beat() {
+    let queue = Queue::new();
+    let (mut rig, sounds @ [syn_1, syn_2, syn_3]) = three_pads(&queue);
+    rig.control.project.patterns[0].bars = 3;
+    // A sound's notes at `pitch` on bar 2's beat 4 and bar 3's beat 1.
+    let landed = |sound, pitch| {
+        [
+            Note {
+                bar: 1,
+                ..entered(12, sound, pitch)
+            },
+            Note {
+                bar: 2,
+                ..entered(0, sound, pitch)
+            },
+        ]
+    };
+    let mut notes = every_beat(sounds);
+    for sound in sounds {
+        notes.extend(landed(sound, 67));
+    }
+    put(&mut rig, 0, 0, &notes);
+    // In key order, Syn 1's at `pitch` and Syn 2's and Syn 3's at 60 on each of those beats.
+    let after = |pitch| {
+        let [syn_1s, syn_2s, syn_3s] =
+            [(syn_1, pitch), (syn_2, 60), (syn_3, 60)].map(|(sound, pitch)| landed(sound, pitch));
+        (0..2)
+            .flat_map(|beat| [syn_1s[beat], syn_2s[beat], syn_3s[beat]])
+            .collect::<Vec<_>>()
+    };
+
+    // Pad 2's and pad 3's lanes over beats 2 and 3, and the cursor on step 15 of bar 2, in its
+    // beat 4.
+    copy_over(&mut rig, 100, &[Button::Right, Button::Down]);
+    rig.control.view.steps = StepCursor { bar: 1, step: 14 };
+    shift_copy(&mut rig, 200);
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(on(&rig, 0)[..12], every_beat(sounds));
+    assert_eq!(after_bar_1(&rig), after(67));
+
+    // Pad 2's lane alone, pasted with Syn 1 selected.
+    rig.control.view.steps = StepCursor { bar: 0, step: 5 };
+    copy_over(&mut rig, 300, &[Button::Right]);
+    rig.control.project.tracks[0].select(0);
+    rig.control.view.steps = StepCursor { bar: 1, step: 14 };
+    shift_copy(&mut rig, 400);
+    assert_eq!(after_bar_1(&rig), after(60));
+}
+
+#[test]
+fn a_roll_region_lands_on_its_pitches_and_replaces_only_them() {
+    let queue = Queue::new();
+    let (mut rig, sounds @ [syn_1, syn_2, _]) = three_pads(&queue);
+    // Syn 1 at 60 and 67 on step 2 of bar 2, in its beat 1.
+    let kept = Note {
+        bar: 1,
+        ..entered(1, syn_1, 67)
+    };
+    let mut notes = every_beat(sounds);
+    notes.extend([
+        entered(4, syn_2, 62),
+        entered(4, syn_2, 64),
+        Note {
+            bar: 1,
+            ..entered(1, syn_1, 60)
+        },
+        kept,
+    ]);
+    put(&mut rig, 0, 0, &notes);
+    rig.tap(20, Button::Roll);
+    rig.step(30);
+
+    // Pitches 62 down to 60 over beat 2, pasted with Syn 1 selected and the cursor on step 2 of
+    // bar 2.
+    copy_over(&mut rig, 100, &[Button::Down, Button::Down]);
+    rig.control.project.tracks[0].select(0);
+    rig.control.view.steps = StepCursor { bar: 1, step: 1 };
+    shift_copy(&mut rig, 200);
+
+    assert_eq!(
+        after_bar_1(&rig),
+        [
+            Note {
+                bar: 1,
+                ..entered(0, syn_1, 60)
+            },
+            Note {
+                bar: 1,
+                ..entered(0, syn_1, 62)
+            },
+            kept
+        ]
+    );
+}
+
+#[test]
+fn a_region_pasted_near_the_end_drops_what_runs_past_it() {
+    let queue = Queue::new();
+    let (mut rig, sounds @ [_, syn_2, _]) = three_pads(&queue);
+    // A note past the pattern's 2 bars, put by hand.
+    let past = Note {
+        bar: 2,
+        velocity: 50,
+        ..entered(0, syn_2, 60)
+    };
+    let mut notes = every_beat(sounds);
+    notes.push(past);
+    put(&mut rig, 0, 0, &notes);
+
+    // Pad 2's lane over bar 1's 4 beats, and the cursor on step 9 of bar 2, in its beat 3.
+    rig.control.view.steps = StepCursor { bar: 0, step: 0 };
+    copy_over(&mut rig, 100, &[Button::Right; 3]);
+    assert_eq!(said(&rig), Some(("Syn 2, 4 beats copied", ACCENT)));
+    rig.control.view.steps = StepCursor { bar: 1, step: 8 };
+    shift_copy(&mut rig, 200);
+
+    assert_eq!(
+        after_bar_1(&rig),
+        [
+            Note {
+                bar: 1,
+                ..entered(8, syn_2, 60)
+            },
+            Note {
+                bar: 1,
+                ..entered(12, syn_2, 60)
+            },
+            past
+        ]
+    );
+    assert_eq!(versions(&mut rig).len(), 1);
+}
+
+#[test]
+fn a_region_keeps_its_notes_distances_across_a_signature_change() {
+    let queue = Queue::new();
+    let (mut rig, [syn_1, ..]) = three_pads(&queue);
+    // Syn 1's note on beat `beat` from 0 over the pattern, in bars of `bar_ticks`, its pitch
+    // counting the beats up from 60.
+    let on_beat = |beat: u16, bar_ticks: u16| Note {
+        bar: beat * 1_920 / bar_ticks,
+        place: beat * 1_920 % bar_ticks,
+        pitch: 60 + beat as u8,
+        ..entered(0, syn_1, 60)
+    };
+    put(
+        &mut rig,
+        0,
+        0,
+        &(0..8).map(|beat| on_beat(beat, 7_680)).collect::<Vec<_>>(),
+    );
+    rig.control.project.tracks[0].select(0);
+    rig.control.view.steps = StepCursor { bar: 0, step: 0 };
+    copy_over(&mut rig, 100, &[Button::Right; 5]);
+    assert_eq!(said(&rig), Some(("Syn 1, 6 beats copied", ACCENT)));
+
+    on_bars(&mut rig, 200);
+    // 3/4, the row above 4/4, and OK on "Delete 2 notes?".
+    choose(&mut rig, 300, 1, &[Button::Up]);
+    rig.tap(400, Button::Ok);
+    rig.control.project.patterns[0].bars = 4;
+    shift_copy(&mut rig, 500);
+
+    assert_eq!(rig.control.project.signature.bar_ticks(), 5_760);
+    // The 5th on bar 2's beat 2.
+    assert_eq!(
+        on(&rig, 0),
+        (0..6).map(|beat| on_beat(beat, 5_760)).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn deleting_a_sound_empties_a_region_holding_it() {
+    let queue = Queue::new();
+    let (mut rig, sounds @ [_, _, syn_3]) = three_pads(&queue);
+    put(&mut rig, 0, 0, &every_beat(sounds));
+    copy_over(&mut rig, 100, &[Button::Right, Button::Down]);
+    assert!(matches!(
+        rig.control.clip.map(|clip| clip.sounds),
+        Some(Sounds::Several(_))
+    ));
+    // POOL lands on Syn 2, selected, and the row under it is Syn 3's.
+    delete_syn_2(&mut rig, 200);
+    assert!(rig.control.project.pool.get(syn_3).is_none());
+    assert_eq!(rig.control.clip, None);
+
+    let queue = Queue::new();
+    let (mut rig, sounds @ [syn_1, syn_2, _]) = three_pads(&queue);
+    put(&mut rig, 0, 0, &every_beat(sounds));
+    rig.tap(20, Button::Roll);
+    rig.step(30);
+    copy_over(&mut rig, 100, &[Button::Up]);
+    let clip = rig.control.clip;
+    assert_eq!(
+        clip.map(|clip| clip.sounds),
+        Some(Sounds::One(syn_2, Some((60, 61))))
+    );
+    // With empty pad 4 selected POOL lands on Remove unused, and the row under it is Syn 1's.
+    rig.control.project.tracks[0].select(3);
+    delete_syn_2(&mut rig, 200);
+    assert!(rig.control.project.pool.get(syn_1).is_none());
+    assert_eq!(rig.control.clip, clip);
 }

@@ -384,6 +384,11 @@ impl Signature {
         u32::from(self.beats) * 7_680 / u32::from(self.unit)
     }
 
+    /// A beat's ticks, a `unit`th of a whole note.
+    pub fn beat_ticks(&self) -> u32 {
+        7_680 / u32::from(self.unit)
+    }
+
     /// A bar's sixteenths, 480 ticks each.
     pub fn sixteenths(&self) -> u32 {
         self.bar_ticks() / 480

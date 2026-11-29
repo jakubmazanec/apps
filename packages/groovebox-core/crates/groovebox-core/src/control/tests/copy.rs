@@ -19,12 +19,12 @@ use crate::store::{NoteReader, Tree};
 use std::format;
 
 /// The clipboard that holds `tree` copied as `what` of `sounds`.
-fn holding(tree: Tree, what: Clipped, sounds: Sounds) -> Option<Clip> {
+pub(super) fn holding(tree: Tree, what: Clipped, sounds: Sounds) -> Option<Clip> {
     Some(Clip { tree, what, sounds })
 }
 
 /// The tree of track `track` of pattern 1.
-fn tree(rig: &Rig<'_>, track: usize) -> Tree {
+pub(super) fn tree(rig: &Rig<'_>, track: usize) -> Tree {
     rig.control.project.patterns[0].tracks[track]
 }
 
@@ -59,7 +59,7 @@ fn three_synths(
 }
 
 /// The set of `sounds` by their places in the pool as it is now.
-fn set_of(rig: &Rig<'_>, sounds: &[SoundNumber]) -> SoundSet {
+pub(super) fn set_of(rig: &Rig<'_>, sounds: &[SoundNumber]) -> SoundSet {
     let mut set = SoundSet::new();
     for &sound in sounds {
         set.insert(&rig.control.project.pool, sound);
@@ -481,7 +481,7 @@ fn a_new_copy_lets_go_of_the_old_tree_after_the_latest_report() {
 
 /// Deletes Syn 2 on POOL with Syn 1 selected: its row is the second, and the picker's first row is
 /// DELETE. From `sample` to 50 samples later, stepped past.
-fn delete_syn_2(rig: &mut Rig<'_>, sample: u64) {
+pub(super) fn delete_syn_2(rig: &mut Rig<'_>, sample: u64) {
     rig.menu(sample, 5);
     rig.tap(sample + 10, Button::Down);
     rig.tap(sample + 20, Button::Ok);
@@ -598,7 +598,7 @@ fn deleting_a_sound_and_a_clip_of_several_sounds() {
 }
 
 /// SHIFT + COPY with COPY down at `sample`, stepped past.
-fn shift_copy(rig: &mut Rig<'_>, sample: u64) {
+pub(super) fn shift_copy(rig: &mut Rig<'_>, sample: u64) {
     rig.press(sample, Button::Shift);
     rig.tap(sample, Button::Copy);
     rig.let_go(sample + 2, Button::Shift);

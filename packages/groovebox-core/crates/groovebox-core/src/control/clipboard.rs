@@ -4,6 +4,7 @@
 //! the arrows grow a region of beats on STEP or ROLL, and SHIFT + COPY pastes them at the cursor,
 //! one sound's notes onto the selected sound and several sounds' keeping their own (Workflow B).
 
+use super::lanes::Lane;
 use super::roll::HIGHEST;
 use super::step_view::PAGE;
 use super::view::{Question, Screen, StepCursor};
@@ -33,6 +34,14 @@ pub(super) struct Clip {
 pub(super) enum Clipped {
     /// A tapped bar, from 0. It lands in the cursor's bar.
     Bar(u16),
+    /// A region: `ticks` ticks from `place` of bar `bar`, in bars of `bar_ticks` ticks. It lands
+    /// on the cursor's beat.
+    Region {
+        bar: u16,
+        place: u16,
+        ticks: u32,
+        bar_ticks: u32,
+    },
     /// A whole pattern's notes, of pads or a track, from a pattern of this many bars. They land
     /// from bar 1.
     Pattern(u16),
@@ -82,6 +91,12 @@ impl SoundSet {
         (self.len() == 1).then(|| pool.sounds()[word * 64 + bits.trailing_zeros() as usize].number)
     }
 
+    /// Its sounds to copy: one sound's notes while it holds exactly one, several sounds' otherwise.
+    pub(super) fn sounds(self, pool: &Pool) -> Sounds {
+        self.only(pool)
+            .map_or(Sounds::Several(self), |sound| Sounds::One(sound, None))
+    }
+
     /// Called before `sound` is deleted from the pool: takes out its bit and moves the bits above
     /// it down one.
     pub(super) fn forget(&mut self, pool: &Pool, sound: SoundNumber) {
@@ -129,11 +144,33 @@ pub(super) struct Paste {
     pub(super) lost: bool,
 }
 
+/// The first key `ticks` ticks from the pattern's start, in bars of `bar_ticks` ticks.
+fn key_at(ticks: u32, bar_ticks: u32) -> Key {
+    Key::at((ticks / bar_ticks) as u16, (ticks % bar_ticks) as u16)
+}
+
+/// Whether `note` is of the pitches `low..=high`, any pitch with `None`.
+fn of_pitches(pitches: Option<(u8, u8)>, note: &Note) -> bool {
+    pitches.is_none_or(|(low, high)| (low..=high).contains(&note.pitch))
+}
+
 impl Clip {
     /// The copied keys of its tree.
     pub(super) fn keys(&self) -> Range<Key> {
         match self.what {
             Clipped::Bar(bar) => Key::at(bar, 0)..Key::at(bar + 1, 0),
+            Clipped::Region {
+                bar,
+                place,
+                ticks,
+                bar_ticks,
+            } => {
+                Key::at(bar, place)
+                    ..key_at(
+                        u32::from(bar) * bar_ticks + u32::from(place) + ticks,
+                        bar_ticks,
+                    )
+            }
             Clipped::Pattern(bars) => Key::at(0, 0)..Key::at(bars, 0),
         }
     }
@@ -141,7 +178,7 @@ impl Clip {
     /// Whether `note` is a note of its sounds.
     pub(super) fn holds(&self, note: &Note, pool: &Pool) -> bool {
         match self.sounds {
-            Sounds::One(sound, _) => note.sound == sound,
+            Sounds::One(sound, pitches) => note.sound == sound && of_pitches(pitches, note),
             Sounds::Several(set) => set.contains(pool, note.sound),
             Sounds::All => true,
         }
@@ -149,12 +186,13 @@ impl Clip {
 }
 
 impl Control {
-    /// A tap of COPY, COPY + pads or COPY + T1 to T4 (S1 to S3): copies the notes of `sounds` in
-    /// `what` of track `track` of the current pattern. The clipboard holds the track's tree,
-    /// copying no block, and lets go of the old one as a kept version does (`unreported`). It says
-    /// "Kick, bar 2 copied", "Kick copied", "3 sounds copied" or "T2 copied" in the accent, the
-    /// sound's name being the message's name; with no such note it keeps the clipboard and says
-    /// "Nothing to copy".
+    /// A tap of COPY, COPY + pads, COPY + T1 to T4 or a region (S1 to S3, S11): copies the notes
+    /// of `sounds` in `what` of track `track` of the current pattern. The clipboard holds the
+    /// track's tree, copying no block, and lets go of the old one as a kept version does
+    /// (`unreported`). It says "Kick, bar 2 copied", "Kick, 6 beats copied", "3 sounds, 6 beats
+    /// copied", "Kick, 1 beat copied", "Kick copied", "3 sounds copied" or "T2 copied" in the
+    /// accent, the sound's name being the message's name; with no such note it keeps the clipboard
+    /// and says "Nothing to copy".
     pub(super) fn copy(&mut self, track: u8, what: Clipped, sounds: Sounds, store: &mut Store<'_>) {
         let clip = Clip {
             tree: self.project.patterns[usize::from(self.project.pattern)].tracks
@@ -197,9 +235,15 @@ impl Control {
                 write!(text, "T{}", track + 1).expect("writing to a label never fails");
             }
         }
-        if let Clipped::Bar(bar) = what {
-            write!(text, ", bar {}", bar + 1).expect("writing to a label never fails");
+        match what {
+            Clipped::Bar(bar) => write!(text, ", bar {}", bar + 1),
+            Clipped::Region { ticks, .. } => {
+                let beats = ticks / self.project.signature.beat_ticks();
+                write!(text, ", {beats} beat{}", if beats == 1 { "" } else { "s" })
+            }
+            Clipped::Pattern(_) => Ok(()),
         }
+        .expect("writing to a label never fails");
         text.push_str(" copied");
         self.message = Some(HeaderMessage {
             text,
@@ -228,8 +272,7 @@ impl Control {
         } else {
             (self.cursor_lane() as u32, self.lanes().count() as u32 - 1)
         };
-        let beat = u32::from(self.copy_at.bar) * beats
-            + u32::from(self.copy_at.step) / (PAGE / u32::from(signature.unit));
+        let beat = self.beat_of(self.copy_at);
         let mut region = match self.copying {
             None if matches!(screen, Screen::Step | Screen::Roll) => Region {
                 screen,
@@ -256,6 +299,63 @@ impl Control {
             _ => *lane = lane.saturating_sub(1),
         }
         self.copying = Some(Copying::Region(region));
+    }
+
+    /// The beat `at` is in, from 0 over the pattern (S6).
+    fn beat_of(&self, at: StepCursor) -> u32 {
+        let signature = self.project.signature;
+        u32::from(at.bar) * u32::from(signature.beats)
+            + u32::from(at.step) / (PAGE / u32::from(signature.unit))
+    }
+
+    /// COPY let go after its arrows grew `region` (S11, S12), whatever shows: copies the notes of
+    /// its beats, cut to the pattern, on STEP of the sounds of its lanes but copy lanes and empty
+    /// pads, one sound as one sound's notes, and on ROLL the selected sound's of its pitches. With
+    /// no sound selected on ROLL it says "Nothing to copy".
+    pub(super) fn copy_region(&mut self, region: Region, store: &mut Store<'_>) {
+        let Region {
+            screen,
+            beats,
+            lanes,
+        } = region;
+        let signature = self.project.signature;
+        let bar_ticks = signature.bar_ticks();
+        let start = beats.0.min(beats.1) * signature.beat_ticks();
+        let end = ((beats.0.max(beats.1) + 1) * signature.beat_ticks()).min(
+            u32::from(self.project.patterns[usize::from(self.project.pattern)].bars) * bar_ticks,
+        );
+        let (low, high) = (lanes.0.min(lanes.1), lanes.0.max(lanes.1));
+        let sounds = if screen == Screen::Roll {
+            let Some(sound) = self.track().selected_sound else {
+                self.nothing_to_copy();
+                return;
+            };
+            Sounds::One(sound, Some((low as u8, high as u8)))
+        } else {
+            let mut set = SoundSet::new();
+            for sound in self
+                .lanes()
+                .skip(low as usize)
+                .take((high - low + 1) as usize)
+                .filter(|&lane| !matches!(lane, Lane::Pad(pad) if self.copy_of(pad).is_some()))
+                .filter_map(|lane| self.lane_sound(lane))
+            {
+                set.insert(&self.project.pool, sound);
+            }
+            set.sounds(&self.project.pool)
+        };
+        let Key { bar, place, .. } = key_at(start, bar_ticks);
+        self.copy(
+            self.project.track,
+            Clipped::Region {
+                bar,
+                place,
+                ticks: end.saturating_sub(start),
+                bar_ticks,
+            },
+            sounds,
+            store,
+        );
     }
 
     /// The region COPY's arrows grow, while the screen it grows on shows (S8).
@@ -301,10 +401,24 @@ impl Control {
     }
 
     /// The keys a paste of `what` landing at `at` covers on the current track (S13, S14): a bar's
-    /// the bar of `at`, a pattern's its bars from bar 1, as many as the current pattern has.
+    /// the bar of `at`, a region's its ticks from the start of the beat of `at` up to the
+    /// pattern's end, a pattern's its bars from bar 1, as many as the current pattern has.
     pub(super) fn landing(&self, what: Clipped, at: StepCursor) -> Range<Key> {
         match what {
             Clipped::Bar(_) => Key::at(at.bar, 0)..Key::at(at.bar + 1, 0),
+            Clipped::Region { ticks, .. } => {
+                let bar_ticks = self.project.signature.bar_ticks();
+                let start = self.beat_of(at) * self.project.signature.beat_ticks();
+                key_at(start, bar_ticks)
+                    ..key_at(
+                        (start + ticks).min(
+                            u32::from(
+                                self.project.patterns[usize::from(self.project.pattern)].bars,
+                            ) * bar_ticks,
+                        ),
+                        bar_ticks,
+                    )
+            }
             Clipped::Pattern(bars) => {
                 Key::at(0, 0)
                     ..Key::at(
@@ -316,10 +430,13 @@ impl Control {
     }
 
     /// The notes of the current track that a paste of `sounds` replaces where it lands (S15): one
-    /// sound's paste the selected sound's, several sounds' those sounds', a track's every note.
+    /// sound's paste the selected sound's, a ROLL region's of its pitches only, several sounds'
+    /// those sounds', a track's every note.
     pub(super) fn replaced(&self, sounds: Sounds) -> impl Fn(&Note) -> bool + '_ {
         move |note| match sounds {
-            Sounds::One(..) => Some(note.sound) == self.track().selected_sound,
+            Sounds::One(_, pitches) => {
+                Some(note.sound) == self.track().selected_sound && of_pitches(pitches, note)
+            }
             Sounds::Several(set) => set.contains(&self.project.pool, note.sound),
             Sounds::All => true,
         }
@@ -378,7 +495,8 @@ impl Control {
     /// the track no longer fits. Any other starts from the track's tree without the notes it
     /// replaces where it lands (`landing`, `replaced`), the removal taking blocks only while its
     /// `cut_cost` leaves them, and then the clip's notes of its sounds (`holds`) come in key order,
-    /// a bar's moved into the bar it lands in and one sound's as the selected sound's, each taking
+    /// a bar's moved into the bar it lands in, a region's keeping their distance in ticks from its
+    /// start, counted in the copy's bars, and one sound's as the selected sound's, each taking
     /// blocks only while `RESERVE` are free. A note landing outside the landing time or past a
     /// bar's end is dropped; pitches and lengths stay. Short of room it lets go of what it built,
     /// so nothing changed: when the kept version frees memory (`gives_way`) it gives way as in
@@ -438,11 +556,27 @@ impl Control {
                 if !clip.holds(&note, &self.project.pool) {
                     continue;
                 }
+                let Key { bar, place, .. } = match clip.what {
+                    Clipped::Bar(_) => Key::at(at.bar, note.place),
+                    // As far from the landing's start as from the region's, in the copy's bars.
+                    Clipped::Region {
+                        bar,
+                        place,
+                        bar_ticks,
+                        ..
+                    } => key_at(
+                        u32::from(keys.start.bar) * ticks
+                            + u32::from(keys.start.place)
+                            + u32::from(note.bar - bar) * bar_ticks
+                            + u32::from(note.place)
+                            - u32::from(place),
+                        ticks,
+                    ),
+                    Clipped::Pattern(_) => note.key(),
+                };
                 let note = Note {
-                    bar: match clip.what {
-                        Clipped::Bar(_) => at.bar,
-                        Clipped::Pattern(_) => note.bar,
-                    },
+                    bar,
+                    place,
                     sound: match clip.sounds {
                         Sounds::One(..) => {
                             selected.expect("one sound's paste waits with a sound selected")

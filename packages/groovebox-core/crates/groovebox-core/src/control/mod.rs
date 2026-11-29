@@ -2696,9 +2696,9 @@ impl Control {
     /// and in the sample picker, goes up (`cancel_in_samples`) and on STEP and ROLL removes the
     /// notes of the cell the cursor showed at its press (`remove_notes`). CANCEL going up ends every
     /// erase (`end_erases`, S9). COPY going up copies the pads' sounds collected under it across
-    /// the pattern, one sound as one sound's notes (`copying`, S3); after a T or an arrow it does
-    /// nothing more, and a tap copies the selected sound's notes in that bar of the current track
-    /// (`copy`, S1).
+    /// the pattern, one sound as one sound's notes (`copying`, S3), and the region the arrows grew
+    /// (`copy_region`, S11); after a T it does nothing more, and a tap copies the selected sound's
+    /// notes in that bar of the current track (`copy`, S1).
     fn release(
         &mut self,
         button: Button,
@@ -2754,10 +2754,10 @@ impl Control {
                 (Some(Copying::Pads(set)), _) => self.copy(
                     self.project.track,
                     Clipped::Pattern(self.project.patterns[usize::from(self.project.pattern)].bars),
-                    set.only(&self.project.pool)
-                        .map_or(Sounds::Several(set), |sound| Sounds::One(sound, None)),
+                    set.sounds(&self.project.pool),
                     store,
                 ),
+                (Some(Copying::Region(region)), _) => self.copy_region(region, store),
                 (None, Release::Tap) => match self.track().selected_sound {
                     Some(sound) => self.copy(
                         self.project.track,
