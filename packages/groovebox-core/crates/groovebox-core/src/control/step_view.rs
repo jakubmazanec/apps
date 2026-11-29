@@ -2,6 +2,7 @@
 //! view follows the cursor (Workflow B).
 
 use super::Control;
+use super::clipboard::Region;
 use super::lanes::Lane;
 use super::view::{Screen, StepCursor};
 use crate::label::Label;
@@ -44,6 +45,19 @@ fn pages(signature: Signature) -> u32 {
 /// page's start.
 pub fn cell_of(place: StepCursor, signature: Signature) -> u32 {
     u32::from(place.bar) * pages(signature) * PAGE + u32::from(place.step)
+}
+
+/// The cells of the first and the last sixteenth of `beat`, counted over the pattern from 0.
+pub fn beat_cells(beat: u32, signature: Signature) -> (u32, u32) {
+    let sixteenths = PAGE / u32::from(signature.unit);
+    let first = cell_of(
+        StepCursor {
+            bar: (beat / u32::from(signature.beats)) as u16,
+            step: (beat % u32::from(signature.beats) * sixteenths) as u8,
+        },
+        signature,
+    );
+    (first, first + sixteenths - 1)
 }
 
 /// The place of a cell, none for a dark one: a cell past its bar's last sixteenth.
@@ -151,12 +165,35 @@ impl Control {
 
     /// Moves STEP's view so the cursor's cell at `sample` and its lane show (S8): cells by a beat
     /// and lanes by one. ROLL shares the first cell and keeps it with its own columns (`columns`).
+    /// While a region shows its end takes the cursor's place: the end beat's last sixteenth when
+    /// it lies at or right of the start, its first otherwise, and on STEP its end lane.
     pub(super) fn keep_step_view(&mut self, sample: u64) {
         let signature = self.project.signature;
         let view = self.view.step_view;
+        let (cell, lane) = match self.shown_region() {
+            Some(Region {
+                screen,
+                beats: (start, end),
+                lanes,
+            }) => {
+                let (first, last) = beat_cells(end, signature);
+                (
+                    if end < start { first } else { last },
+                    if screen == Screen::Step {
+                        lanes.1
+                    } else {
+                        self.cursor_lane() as u32
+                    },
+                )
+            }
+            None => (
+                cell_of(self.cursor_at(sample), signature),
+                self.cursor_lane() as u32,
+            ),
+        };
         self.view.step_view = StepView {
             first_cell: kept(
-                cell_of(self.cursor_at(sample), signature),
+                cell,
                 view.first_cell,
                 self.columns(),
                 PAGE / u32::from(signature.unit),
@@ -166,7 +203,7 @@ impl Control {
                 ),
             ),
             first_lane: kept(
-                self.cursor_lane() as u32,
+                lane,
                 view.first_lane as u32,
                 LANES_SHOWN as u32,
                 1,

@@ -34,8 +34,9 @@ impl Control {
     /// track of the current pattern, halfway between the lowest and the highest pitch rounded
     /// down, or at the sound's unchanged pitch while it has none, when the track or the selected
     /// sound differs from what the row was last put on; with no sound selected the row stays and
-    /// the next sound selected centres it (S5, S6). Then keeps the cursor's row on the screen: the
-    /// top row moves one row at a time, a jump in one go (S4).
+    /// the next sound selected centres it (S5, S6). Then keeps the cursor's row on the screen, or
+    /// while a region shows the row of its end pitch: the top row moves one row at a time, a jump
+    /// in one go (S4).
     pub(super) fn keep_roll_view(&mut self, store: &Store<'_>) {
         if self.view.screen != Screen::Roll {
             return;
@@ -65,10 +66,13 @@ impl Control {
                 self.view.roll.top = (pitch + ROWS_ABOVE).clamp(LANES_SHOWN as u8 - 1, HIGHEST);
             }
         }
+        let pitch = self
+            .shown_region()
+            .map_or(self.view.roll.pitch, |region| region.lanes.1 as u8);
         let roll = &mut self.view.roll;
         roll.top = HIGHEST
             - kept(
-                u32::from(HIGHEST - roll.pitch),
+                u32::from(HIGHEST - pitch),
                 u32::from(HIGHEST - roll.top),
                 LANES_SHOWN as u32,
                 1,

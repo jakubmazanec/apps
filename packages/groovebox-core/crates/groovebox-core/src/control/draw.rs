@@ -1,4 +1,5 @@
 use super::bars::Change;
+use super::clipboard::Region;
 use super::held::write_length;
 use super::pages::{ItemDef, ItemKind, LIBRARY_METER, NOTE, Picture};
 use super::record::Rec;
@@ -31,7 +32,7 @@ use crate::ui::layout::{
 use crate::ui::list::{Row, draw_rows};
 use crate::ui::plot::draw_line;
 use crate::ui::question::{draw_box, draw_question};
-use crate::ui::step::{GridNotes, LaneView, StepPicture, draw_step};
+use crate::ui::step::{GridNotes, LaneView, Outline, StepPicture, draw_step};
 use crate::ui::text;
 use crate::ui::tiles::{PadTile, draw_chain, draw_pad_tiles, draw_tiles};
 use core::fmt::Write;
@@ -509,6 +510,34 @@ impl Control {
             });
             // The cursor's cell, whose page is the page the step buttons show.
             let cell = cell_of(self.cursor_at(self.now), signature);
+            // The lanes or pitches and the cells to outline: a region's on its screen, otherwise the
+            // cursor's.
+            let (outlined_lanes, outlined_cells) = match self.shown_region() {
+                Some(Region { beats, lanes, .. }) => (
+                    lanes,
+                    (
+                        step_view::beat_cells(beats.0.min(beats.1), signature).0,
+                        step_view::beat_cells(beats.0.max(beats.1), signature).1,
+                    ),
+                ),
+                None => {
+                    let lane = if screen == Screen::Roll {
+                        u32::from(roll.pitch)
+                    } else {
+                        cursor_lane as u32
+                    };
+                    ((lane, lane), (cell, cell))
+                }
+            };
+            // ROLL's rows run down from its top row's pitch.
+            let row = |lane: u32| {
+                if screen == Screen::Roll {
+                    i32::from(roll.top) - lane as i32
+                } else {
+                    lane as i32 - view.first_lane as i32
+                }
+            };
+            let rows = (row(outlined_lanes.0), row(outlined_lanes.1));
             draw_step(
                 canvas,
                 &StepPicture {
@@ -527,17 +556,14 @@ impl Control {
                         }
                         ShownNotes::Roll(pixels) => GridNotes::Pixels(pixels),
                     },
-                    cursor: if screen == Screen::Roll {
-                        Some(usize::from(roll.top - roll.pitch))
-                    } else {
-                        cursor_lane
-                            .checked_sub(view.first_lane)
-                            .filter(|&lane| lane < shown)
-                    }
-                    .zip(
-                        cell.checked_sub(view.first_cell)
-                            .filter(|&column| column < columns),
-                    ),
+                    // `draw_step` outlines only the shown cells.
+                    cursor: Some(Outline {
+                        lanes: (rows.0.min(rows.1), rows.0.max(rows.1)),
+                        columns: (
+                            outlined_cells.0 as i32 - view.first_cell as i32,
+                            outlined_cells.1 as i32 - view.first_cell as i32,
+                        ),
+                    }),
                     music: self.music_x(self.now),
                 },
             );

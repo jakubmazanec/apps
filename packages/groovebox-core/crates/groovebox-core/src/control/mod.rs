@@ -271,8 +271,8 @@ pub struct Control {
     cancel_at: StepCursor,
     /// The cursor as shown when COPY last went down, in whose bar its tap copies (S1).
     copy_at: StepCursor,
-    /// What COPY decides while it is held, from the first pad or T used under it until its release
-    /// (S4).
+    /// What COPY decides while it is held, from the first arrow, pad or T used under it until its
+    /// release (S4).
     copying: Option<Copying>,
     /// What the clipboard holds: the tree the latest copy took and what of it was copied (S13).
     clip: Option<Clip>,
@@ -921,8 +921,8 @@ impl Control {
     /// of their own light: in PADS mode those whose sound has notes on the current track, in KEYS
     /// mode under CANCEL the keys of the selected sound's notes (`key_notes`) and under COPY every
     /// key while it has notes there (S4, S5). Under COPY a pad whose sound the pads have collected
-    /// is lit without blinking, and so is every key once the selected sound is in; after a T no
-    /// pad blinks (`copying`, S5). T1 to T4 light the current track, a muted one's
+    /// is lit without blinking, and so is every key once the selected sound is in; after a T or an
+    /// arrow no pad blinks (`copying`, S5). T1 to T4 light the current track, a muted one's
     /// blinking instead (`BLINK_SLOW`, S6), PADS/KEYS lights in KEYS mode and ROLL while ROLL
     /// shows. While MENU or PAGE is held, the steps of the screens or pages that exist light: the
     /// steps whose tiles are not empty. Otherwise the steps of the page the step buttons show
@@ -1177,9 +1177,9 @@ impl Control {
     /// no last key, and it uses the held buttons, so their release is no tap. Under CANCEL while
     /// stopped it asks to clear the notes of the sound it points at on the current track, a key's
     /// only at its pitch (`ask_clear`, S6), and while playing it erases them as the music passes
-    /// (`erase`, S8). Under COPY, unless a T decided first, it adds the sound it points at to the
-    /// sounds COPY's release copies when the sound has notes on the current track (`copying`,
-    /// S3, S4). In KEYS mode it is
+    /// (`erase`, S8). Under COPY, unless a T or an arrow decided first, it adds the sound it points
+    /// at to the sounds COPY's release copies when the sound has notes on the current track
+    /// (`copying`, S3, S4). In KEYS mode it is
     /// the key of the pitch `key`: that becomes the last key played, and it plays the selected
     /// sound at that pitch. With no sound it plays nothing, and neither does a source that has a
     /// note on already. Its note plays the sound's `note_engine`. With a step held and no picker,
@@ -1355,7 +1355,8 @@ impl Control {
     ///   or PAGE is open or a step is held, and the current track stays (`set_on`, S4). While
     ///   CANCEL decides what a pad does (`holder`) they ask to clear that track's notes, playing or
     ///   not, and the current track stays (`ask_clear`, S6). While COPY decides they copy that
-    ///   track, unless a pad decided first, and the current track stays (`copy`, `copying`, S4).
+    ///   track, unless a pad or an arrow decided first, and the current track stays (`copy`,
+    ///   `copying`, S4).
     /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC, SHIFT + an encoder push and SHIFT + a step do
     ///   nothing, though a step under MENU or PAGE still shows its screen or page.
     /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
@@ -1848,7 +1849,9 @@ impl Control {
     /// up or down, SHIFT 12, stopping at G9 and C-1. In the NOTE panel up and down move its cursor
     /// one item, stopping at Pitch and Position, and - and + change the item under it by a click
     /// (`turn_held`), a fine one while SHIFT is held; SHIFT + up or down, left and right do nothing
-    /// there, as on a page of one column (S12).
+    /// there, as on a page of one column (S12). Outside the picker and the NOTE panel, while COPY
+    /// decides what a pad does (`holder`), the arrows move no cursor and grow a region to copy
+    /// (`grow_region`).
     fn nudge(
         &mut self,
         button: Button,
@@ -1892,6 +1895,14 @@ impl Control {
                     ),
                 ),
             }
+            return;
+        }
+        if matches!(
+            button,
+            Button::Up | Button::Down | Button::Left | Button::Right
+        ) && self.holder() == Some(Holder::Copy)
+        {
+            self.grow_region(button);
             return;
         }
         let screen = self.view.screen;
@@ -2685,8 +2696,9 @@ impl Control {
     /// and in the sample picker, goes up (`cancel_in_samples`) and on STEP and ROLL removes the
     /// notes of the cell the cursor showed at its press (`remove_notes`). CANCEL going up ends every
     /// erase (`end_erases`, S9). COPY going up copies the pads' sounds collected under it across
-    /// the pattern, one sound as one sound's notes (`copying`, S3); after a T it does nothing more,
-    /// and a tap copies the selected sound's notes in that bar of the current track (`copy`, S1).
+    /// the pattern, one sound as one sound's notes (`copying`, S3); after a T or an arrow it does
+    /// nothing more, and a tap copies the selected sound's notes in that bar of the current track
+    /// (`copy`, S1).
     fn release(
         &mut self,
         button: Button,

@@ -9,7 +9,6 @@ use crate::palette::{
 };
 use crate::project::Signature;
 use crate::screen::{Canvas, Color};
-use crate::ui::item::draw_cursor;
 use crate::ui::layout::{ROW_FIRST, ROW_HEIGHT, ROW_PITCH, TEXT_INSET, rect};
 use crate::ui::text;
 
@@ -64,6 +63,14 @@ pub enum GridNotes<'a> {
     Pixels(&'a [[Color; ROLL_PIXELS]]),
 }
 
+/// The cells to draw an outline around (S10): their first and last lane and column, counted from
+/// the shown ones, which may lie outside the view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outline {
+    pub lanes: (i32, i32),
+    pub columns: (i32, i32),
+}
+
 /// STEP's main area as `draw_step` draws it, or ROLL's with its rows as the lanes.
 pub struct StepPicture<'a> {
     /// The shown lanes, at most `LANES_SHOWN`.
@@ -76,8 +83,8 @@ pub struct StepPicture<'a> {
     /// The page the step buttons show, counted over the pattern.
     pub shown_page: u32,
     pub notes: GridNotes<'a>,
-    /// The shown lane and column of the cursor.
-    pub cursor: Option<(usize, u32)>,
+    /// The cursor's cell, or a region's cells in its place.
+    pub cursor: Option<Outline>,
     /// The music line's x.
     pub music: Option<i32>,
 }
@@ -85,8 +92,9 @@ pub struct StepPicture<'a> {
 /// Draws STEP's main area (S3 to S7): the cells from the first one, as many as the columns and the
 /// pattern have, with a tint on the dark cells and the page the step buttons show, then the lines
 /// that start at each cell's left edge and after the last one; the lanes with their labels,
-/// separators and notes, a `Pixels` lane's pixels on its rows + 1 to + 11; the cursor and last the
-/// music.
+/// separators and notes, a `Pixels` lane's pixels on its rows + 1 to + 11; the cursor's outline
+/// and last the music. The outline lies in the accent 1 px outside the shown part of its cells,
+/// without the sides whose cells go on past the view's edge.
 pub fn draw_step(canvas: &mut impl Canvas, picture: &StepPicture) {
     let StepPicture {
         lanes,
@@ -204,9 +212,34 @@ pub fn draw_step(canvas: &mut impl Canvas, picture: &StepPicture) {
             }
         }
     }
-    if let Some((lane, column)) = cursor {
-        let y = ROW_FIRST + ROW_PITCH * lane as i32;
-        draw_cursor(canvas, x(column) + 1, y, CELL - 1, ROW_HEIGHT);
+    if let Some(Outline {
+        lanes: (top, bottom),
+        columns: (left, right),
+    }) = cursor
+    {
+        let (rows, shown_columns) = (lanes.len() as i32, columns as i32);
+        let (first, last) = (top.max(0), bottom.min(rows - 1));
+        let (from, to) = (left.max(0), right.min(shown_columns - 1));
+        if first <= last && from <= to {
+            let (x0, x1) = (x(from as u32), x(to as u32 + 1));
+            let (y0, y1) = (
+                ROW_FIRST + ROW_PITCH * first - 1,
+                ROW_FIRST + ROW_PITCH * last + ROW_HEIGHT,
+            );
+            let (width, height) = ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
+            if top >= 0 {
+                canvas.hline(x0, y0, width, ACCENT);
+            }
+            if bottom < rows {
+                canvas.hline(x0, y1, width, ACCENT);
+            }
+            if left >= 0 {
+                canvas.vline(x0, y0, height, ACCENT);
+            }
+            if right < shown_columns {
+                canvas.vline(x1, y0, height, ACCENT);
+            }
+        }
     }
     if let Some(music) = music {
         canvas.vline(music, ROW_FIRST, height, TEXT);
@@ -224,6 +257,7 @@ mod tests {
     use crate::project::pool::SoundNumber;
     use crate::project::{FOUR_FOUR, Signature};
     use crate::screen::{Canvas, Screen};
+    use crate::ui::item::draw_cursor;
     use crate::ui::layout::rect;
     use crate::ui::test_pixels::{filled, ink, outlined, picture, span};
     use crate::ui::text;
@@ -658,11 +692,14 @@ mod tests {
             selected: false,
             line_above: false,
         }; 3];
-        let with = |cursor, music| {
+        let with = |cursor: Option<(i32, i32)>, music| {
             drawn(&StepPicture {
                 lanes: &lanes,
                 notes: GridNotes::Marks(&NO_MARKS[..3], &[None; 3]),
-                cursor,
+                cursor: cursor.map(|(lane, column)| Outline {
+                    lanes: (lane, lane),
+                    columns: (column, column),
+                }),
                 music,
                 ..one_lane()
             })
@@ -687,5 +724,53 @@ mod tests {
 
         let neither = with(None, None);
         assert_eq!(ink(&neither, ACCENT) + ink(&neither, TEXT), 0);
+    }
+
+    #[test]
+    fn an_outline_goes_around_the_shown_cells_and_leaves_open_sides_out() {
+        let lanes = [LaneView {
+            label: "1",
+            color: DIM,
+            selected: false,
+            line_above: false,
+        }; 16];
+        let with = |shown: usize, cursor| {
+            drawn(&StepPicture {
+                lanes: &lanes[..shown],
+                notes: GridNotes::Marks(&NO_MARKS[..shown], &[None; 16][..shown]),
+                cursor,
+                ..one_lane()
+            })
+        };
+        let around = |lanes, columns| Some(Outline { lanes, columns });
+
+        // Lanes 1 and 2, columns 2 to 5: from column 2's left line to column 6's and from 1 px above
+        // lane 1 to 1 px below lane 2.
+        let cells = with(3, around((1, 2), (2, 5)));
+        assert!(outlined(&cells, 38, 30, 33, 29, ACCENT));
+        assert_eq!(ink(&cells, ACCENT), 2 * (33 + 29) - 4);
+
+        // Cells from left of the view: no left side, so the grid's left line at x 22 shows.
+        let from_left = with(3, around((1, 1), (-3, 2)));
+        assert!(filled(&from_left, 22..=46, 30..=30, ACCENT));
+        assert!(filled(&from_left, 22..=46, 44..=44, ACCENT));
+        assert!(filled(&from_left, 46..=46, 30..=44, ACCENT));
+        assert_eq!(span(&from_left, 0..=479, 31..=43, ACCENT), Some((46, 46)));
+        assert_eq!(ink(&from_left, ACCENT), 2 * 25 + 13);
+
+        // Lanes going on past the 16 shown: no bottom side.
+        let below = with(16, around((0, 20), (2, 2)));
+        assert!(filled(&below, 38..=46, 16..=16, ACCENT));
+        assert!(filled(&below, 38..=38, 16..=240, ACCENT));
+        assert!(filled(&below, 46..=46, 16..=240, ACCENT));
+        assert_eq!(ink(&below, ACCENT), 9 + 2 * 224);
+
+        // Cells wholly left of the view: nothing.
+        assert_eq!(ink(&with(3, around((1, 1), (-5, -1))), ACCENT), 0);
+
+        // One cell: the cursor as it always was.
+        let mut cursor = with(3, None);
+        draw_cursor(&mut cursor, 39, 31, CELL - 1, ROW_HEIGHT);
+        assert_eq!(with(3, around((1, 1), (2, 2))).pixels(), cursor.pixels());
     }
 }

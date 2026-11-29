@@ -1,12 +1,15 @@
 //! COPY copies notes, never sounds, into the clipboard, which holds the tree it copied from and
 //! what of it counts: its time and its sounds. A tap copies the selected sound's notes in the
 //! cursor's bar, pads their sounds' when COPY is let go and T1 to T4 a track's across the pattern,
-//! and SHIFT + COPY pastes them at the cursor, one sound's notes onto the selected sound and
-//! several sounds' keeping their own (Workflow B).
+//! the arrows grow a region of beats on STEP or ROLL, and SHIFT + COPY pastes them at the cursor,
+//! one sound's notes onto the selected sound and several sounds' keeping their own (Workflow B).
 
-use super::view::{Question, StepCursor};
+use super::roll::HIGHEST;
+use super::step_view::PAGE;
+use super::view::{Question, Screen, StepCursor};
 use super::{Control, HeaderMessage};
 use crate::budget;
+use crate::input::Button;
 use crate::label::Label;
 use crate::message::{VERSION_QUEUE, Version};
 use crate::palette::{ACCENT, RECORD};
@@ -94,12 +97,26 @@ impl SoundSet {
     }
 }
 
-/// What COPY decides while it is held: the first of the pads and T1 to T4 used under it (S4).
+/// What COPY decides while it is held: the first of the arrows, the pads and T1 to T4 used under
+/// it (S4).
 pub(super) enum Copying {
     /// The pads' sounds collected so far (S3).
     Pads(SoundSet),
     /// A T copied its track at its press.
     Track,
+    /// The arrows grow a region (S6, S7).
+    Region(Region),
+}
+
+/// The beats and the lanes or pitches COPY's arrows grow, each from its start to its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Region {
+    /// STEP or ROLL, where it grows (S8).
+    pub(super) screen: Screen,
+    /// The beat it started on and its end's, from 0 over the pattern.
+    pub(super) beats: (u32, u32),
+    /// The lane (STEP, as `lanes` counts) or pitch (ROLL) it started on and its end's.
+    pub(super) lanes: (u32, u32),
 }
 
 /// A paste that waits to run (S16): the sample of the press or the OK it comes from, where it
@@ -194,6 +211,59 @@ impl Control {
     /// Says "Nothing to copy" in the accent (S1).
     pub(super) fn nothing_to_copy(&mut self) {
         self.say("Nothing to copy", ACCENT);
+    }
+
+    /// An arrow under COPY, at its press or a repeat (S6, S7). On STEP or ROLL the first one starts
+    /// a region at the beat of `copy_at` and the cursor's lane, or on ROLL its pitch, unless a pad
+    /// or a T decided first. Each then moves the region's end on the screen it started on: left and
+    /// right a beat, up and down STEP's lane above or below and ROLL's semitone higher or lower,
+    /// stopping at the pattern's first and last beat, the first and last lane, C-1 and G9. On
+    /// another screen it does nothing and decides nothing.
+    pub(super) fn grow_region(&mut self, button: Button) {
+        let screen = self.view.screen;
+        let signature = self.project.signature;
+        let beats = u32::from(signature.beats);
+        let (lane, last_lane) = if screen == Screen::Roll {
+            (u32::from(self.view.roll.pitch), u32::from(HIGHEST))
+        } else {
+            (self.cursor_lane() as u32, self.lanes().count() as u32 - 1)
+        };
+        let beat = u32::from(self.copy_at.bar) * beats
+            + u32::from(self.copy_at.step) / (PAGE / u32::from(signature.unit));
+        let mut region = match self.copying {
+            None if matches!(screen, Screen::Step | Screen::Roll) => Region {
+                screen,
+                beats: (beat, beat),
+                lanes: (lane, lane),
+            },
+            Some(Copying::Region(region)) if region.screen == screen => region,
+            _ => return,
+        };
+        let (end, lane) = (&mut region.beats.1, &mut region.lanes.1);
+        match (button, screen) {
+            (Button::Left, _) => *end = end.saturating_sub(1),
+            (Button::Right, _) => {
+                *end = (*end + 1).min(
+                    u32::from(self.project.patterns[usize::from(self.project.pattern)].bars)
+                        * beats
+                        - 1,
+                );
+            }
+            // STEP's lanes count down the screen and ROLL's pitches up it.
+            (Button::Up, Screen::Roll) | (Button::Down, Screen::Step) => {
+                *lane = (*lane + 1).min(last_lane);
+            }
+            _ => *lane = lane.saturating_sub(1),
+        }
+        self.copying = Some(Copying::Region(region));
+    }
+
+    /// The region COPY's arrows grow, while the screen it grows on shows (S8).
+    pub(super) fn shown_region(&self) -> Option<Region> {
+        match self.copying {
+            Some(Copying::Region(region)) if region.screen == self.view.screen => Some(region),
+            _ => None,
+        }
     }
 
     /// A sound is deleted (S17): the clipboard is emptied when its sounds are or include `sound`,

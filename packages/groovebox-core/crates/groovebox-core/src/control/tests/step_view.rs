@@ -13,7 +13,7 @@ use crate::project::{FOUR_FOUR, Signature};
 use crate::storage::Path;
 use crate::store::note::Note;
 use crate::store::{NOTE_BLOCKS, Tree};
-use crate::ui::step::{GridNotes, LaneView, Mark, StepPicture, draw_step};
+use crate::ui::step::{GridNotes, LaneView, Mark, Outline, StepPicture, draw_step};
 use crate::ui::test_pixels::ink;
 
 /// The current track's lanes.
@@ -351,7 +351,10 @@ fn step_picture(
                     signature: FOUR_FOUR,
                     shown_page: 0,
                     notes: GridNotes::Marks(marks, &[None; LANES_SHOWN][..marks.len()]),
-                    cursor: Some(cursor),
+                    cursor: Some(Outline {
+                        lanes: (cursor.0 as i32, cursor.0 as i32),
+                        columns: (cursor.1 as i32, cursor.1 as i32),
+                    }),
                     music: None,
                 },
             );

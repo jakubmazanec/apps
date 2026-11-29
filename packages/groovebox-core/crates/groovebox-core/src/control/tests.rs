@@ -30,6 +30,7 @@ mod panel;
 mod pattern;
 mod pool;
 mod record;
+mod region;
 mod roll;
 mod sample_sounds;
 mod sound;
