@@ -4,6 +4,7 @@
 
 use super::super::bars::{Cut, Trim};
 use super::pattern::{count, entered, fill_until, put, versions};
+use super::record::moments;
 use super::undo::{in_bar, on, put_each, shift_cancel, two_synths};
 use super::*;
 use crate::store::Tree;
@@ -755,12 +756,6 @@ fn a_jump_removes_what_was_erased_and_erasing_goes_on_from_the_bar_it_lands_on()
     rig.hit(10_010, 0, 100);
     rig.step(10_020);
     rig.sent();
-    let moments = |rig: &mut Rig<'_>| {
-        versions(rig)
-            .iter()
-            .map(|version| (version.track, version.moment))
-            .collect::<Vec<_>>()
-    };
 
     // Less than `EDIT_LEAD` before beat 3, which stays. Bar 1 plays again from 47,500, its beats
     // at 47,500, 71,500, 95,500 and 119,500.

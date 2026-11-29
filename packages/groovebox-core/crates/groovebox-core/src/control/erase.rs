@@ -175,8 +175,8 @@ impl Control {
     /// takes the notes that went silent, those starting from the erase's tick up to the first tick
     /// due at its end, or every note of its sound once it lasted a pass or more; none when it
     /// ends in the count-in. STOP and a jump end the erases at `sample` (`ended_by_transport`), as
-    /// both sequencers drop every erase at STOP and keep them running through a jump, whose new
-    /// run they then go on in (`erase_on`). Otherwise they end at `until`, the moment the
+    /// both sequencers drop every erase at STOP and keep them running through a jump, where
+    /// `erase_on` starts them again. Otherwise they end at `until`, the moment the
     /// removal's version plays: `EDIT_LEAD` after `sample` and never before the latest version's
     /// moment (`moment`); one `EndErase` tells both sequencers, naming the erase of `of` or none.
     pub(super) fn end_erases(
@@ -237,6 +237,7 @@ impl Control {
     pub(super) fn erase_on(&mut self, erases: [Option<Erasing>; ERASES], sample: u64) {
         self.erases = erases.map(|slot| {
             slot.map(|erasing| {
+                // Per running erase: a first PLAY's count-in must never reach `next_bar_line(0)`.
                 let (tick, from) = self.due(sample);
                 Erasing {
                     tick,

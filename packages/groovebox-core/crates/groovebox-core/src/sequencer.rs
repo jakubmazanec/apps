@@ -168,6 +168,9 @@ impl Sequencer {
     /// of the run is the start of bar 0; with it the beats start at the run's tick and the pattern
     /// one bar later, at bar `run.tick / bar_ticks` (S4).
     pub fn play(&mut self, run: Run, count_in: bool, notes: &NoteReader<'_>) {
+        // shortcut: an erase let go less than `EDIT_LEAD` before a jump keeps its sound silent in
+        // the new run until its `until`, so a note its removal does not take can be silent once;
+        // drop ended entries at `play` if that is heard
         self.run = Some(run);
         self.waiting_run = None;
         self.due = run.tick;
@@ -1855,13 +1858,17 @@ mod tests {
     }
 
     #[test]
-    fn stop_drops_every_erase_and_play_keeps_a_running_one() {
+    fn stop_drops_every_erase_and_play_keeps_them() {
         let ram = NoteRam::boxed();
         let mut rig = Rig::new(&ram, [step(0)]);
         rig.sequencer.erase(0, SoundNumber(1), None);
 
         rig.sequencer.play(RUN, false, &rig.notes);
 
+        assert_eq!(rig.heard(0), []);
+        // An ended one is kept until its `until`.
+        rig.sequencer.end_erase(None, 1);
+        rig.sequencer.play(RUN, false, &rig.notes);
         assert_eq!(rig.heard(0), []);
         rig.sequencer.stop(|_| {});
         rig.sequencer.play(RUN, false, &rig.notes);

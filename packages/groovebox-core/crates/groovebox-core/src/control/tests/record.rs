@@ -497,7 +497,7 @@ fn hit_and_release(rig: &mut Rig<'_>, hit: u64, release: u64) {
 }
 
 /// The track and the moment of every version sent.
-fn moments(rig: &mut Rig<'_>) -> Vec<(u8, u64)> {
+pub(super) fn moments(rig: &mut Rig<'_>) -> Vec<(u8, u64)> {
     versions(rig)
         .iter()
         .map(|version| (version.track, version.moment))
