@@ -329,8 +329,8 @@ patterns should work, so everything here is a starting point and expected to cha
 - **Recording:** REC drops in and out while playing and arms when stopped; overdub; quantize snaps
   to the nearest grid position for good **(decided)**.
 - **One level of undo** with SHIFT + CANCEL. CANCEL held with a pad or a track button erases and
-  clears; a new COPY button copies bars, sounds' notes and tracks, and SHIFT + COPY pastes
-  **(decided)**.
+  clears; a new COPY button copies notes, never sounds: a sound's bar, a region of beats, pads'
+  notes or a track, and SHIFT + COPY pastes **(decided)**.
 - **Patterns switch** with SHIFT + step at the end of the playing pattern. The PATTERN screen
   (MENU + 9) holds the timing, the bars and the pattern list **(decided)**.
 - **The strip is never a cursor target,** and every strip has a screen route **(decided)**.
@@ -463,7 +463,8 @@ Spec: [Look and panel](./2026-11-07-groovebox-look-design.md). In short:
   position.
 - **NOTE panel:** the second level opened from a cell, listing the same four values for the arrows
   and − and +.
-- **Clipboard:** the last copy: a bar, a sound's notes, a track or a pattern.
+- **Region:** the beats and the lanes or pitches that COPY held with the arrows copies.
+- **Clipboard:** the last copy: a sound's bar, a region, pads' notes, a track or a pattern.
 - **Following:** the view moving along with the music while playing.
 - **Selected sound:** the sound the encoders edit, the step buttons enter and KEYS mode plays.
 - **Output volume:** how loud the device plays, set by its own knob; a device setting.

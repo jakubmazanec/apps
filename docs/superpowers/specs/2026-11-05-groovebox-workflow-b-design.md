@@ -40,8 +40,9 @@ others.
 - **Everything acts on the selected sound,** on STEP and ROLL as on the step buttons.
 - **The strip only shows what the encoders do,** and nothing else; it is empty where they hold
   nothing. The cursor never goes there, and every strip has a screen route somewhere else.
-- **CANCEL removes and COPY copies.** A tap acts on the cursor's cell or bar; held with a pad or a
-  track button, they act on that sound or track.
+- **CANCEL removes and COPY copies.** A tap acts on the cursor's cell, or for COPY on the selected
+  sound's notes in the cursor's bar; held with pads or a track button, they act on those sounds or
+  that track, and COPY held with the arrows copies a region of beats.
 - **Big deletions ask, small ones don't,** and one level of undo catches the rest.
 - **A button that also does something when held acts when you let go.** Every other button acts when
   pressed.
@@ -65,7 +66,7 @@ The sections below mark which points the owner chose.
 | Recording      | REC drops in and out while playing and arms when stopped; overdub; quantize to the nearest grid position |
 | Undo           | One level of undo and redo with SHIFT + CANCEL                                                           |
 | Erasing        | CANCEL held with a pad or a track button                                                                 |
-| Copying        | A new COPY button; SHIFT + COPY pastes; whole patterns only on the PATTERN screen                        |
+| Copying        | A new COPY button copies notes, never sounds; SHIFT + COPY pastes; whole patterns only on PATTERN        |
 | PATTERN screen | MENU + 9: timing, bars and the pattern list                                                              |
 | Buttons        | A button with a hold function acts when you let go; the others when pressed                              |
 
@@ -866,47 +867,75 @@ means "remove" on STEP and ROLL.
 
 ### Copying
 
-**(owner's choice)**: a new COPY button.
+**(owner's choice)**: a new COPY button. A copy takes notes and never a sound, as on the EP-133: one
+sound's notes are played by the sound they are pasted onto, so a lead's part can become the bass's
+and be changed there until the two groove together.
 
-- **Tap COPY:** copies the current track's bar the cursor is in: every note that starts in it, at
-  its full length. Like CANCEL's tap it acts when you let go, on the bar the cursor showed when COPY
-  went down.
-- **Hold COPY and a pad:** copies that pad's sound's notes on the current track, across the whole
-  pattern, at the hit. In KEYS mode it copies the selected sound's notes. The pad or key only points
-  and is not played, selected or recorded.
-- **Hold COPY and T1–T4:** copies that track's notes across the whole pattern, at the press of the
-  track button. The track button is taken: the current track stays, as with SHIFT.
+- **Tap COPY:** copies the selected sound's notes on the current track in the cursor's bar: every
+  note that starts in it, at its full length **(owner's choice)**. In KEYS mode that is the selected
+  sound with all its pitches. Like CANCEL's tap it acts when you let go, on the bar the cursor
+  showed when COPY went down.
+- **Hold COPY and press the arrows, on STEP or ROLL (owner's choice):** copies a region, every note
+  that starts in it, when COPY is let go.
+  - The region starts as the beat the cursor is in, on the cursor's lane: the selected sound on
+    STEP, the cursor's pitch of the selected sound on ROLL. A beat is what STEP's beat lines mark, a
+    quarter in x/4 and an eighth in x/8.
+  - Right adds the next beat and left takes the last one away; past the beat it started on, left
+    grows it backwards and right takes those beats away again. The region can cross bar lines and
+    stays inside the pattern.
+  - Up and down do the same with lanes: neighbouring sounds on STEP, neighbouring pitches on ROLL. A
+    copy lane or an empty pad's lane adds no notes.
+  - The cursor stays where it is, and the view scrolls to keep the region's growing end in view, as
+    it follows the cursor **(my call)**. The region is outlined on the screen while it grows (Look).
+    The arrows repeat while held, as always.
+- **Hold COPY and hit pads (owner's choice):** copies those sounds' notes on the current track
+  across the whole pattern, when COPY is let go. A pad whose sound has no notes on the track adds
+  nothing, and a pad hit twice counts once. In KEYS mode a key points at the selected sound, so it
+  copies the selected sound's notes. The pads or keys only point and are not played, selected or
+  recorded.
+- **Hold COPY and T1–T4:** copies that track's notes across the whole pattern, every sound, at the
+  press of the track button. The track button is taken: the current track stays, as with SHIFT.
+- **Under COPY, the first of the arrows, the pads and T1–T4 decides (my call),** and the others are
+  ignored until COPY is let go, as with CANCEL, COPY and a held step.
 - **Whole patterns** are copied only on the PATTERN screen.
-- **A sign after a copy (owner's choice):** the header says "Bar 2 copied" (the bar counted from 1),
-  "Kick copied" or "T2 copied" in the accent until the next press. Copying nothing, from an empty
-  bar, an empty pad, or a sound or track with no notes on it, keeps what the clipboard holds and
-  says "Nothing to copy".
-- **SHIFT + COPY pastes** into what is selected, at its press on every screen, so no paste needs
+- **A sign after a copy (owner's choice):** the header says what was copied, in the accent until the
+  next press: "Kick, bar 2 copied" after a tap (the bar counted from 1), "Kick, 6 beats copied" or
+  "3 sounds, 6 beats copied" after a region, "Kick copied" or "3 sounds copied" after pads, and "T2
+  copied" after a track **(my call for the wording)**. Copying nothing, from an empty bar or region,
+  pads or a track with no notes, keeps what the clipboard holds and says "Nothing to copy".
+- **SHIFT + COPY pastes** at its press on every screen, on the current track, so no paste needs
   three controls at once:
-  - a bar into the cursor's bar, on the current track, so a bar can also go to another track;
-  - a sound's notes onto the selected sound on the current track, which is how a closed hi-hat part
-    becomes an open one; with no sound selected the header says "No sound selected" and nothing
-    changes;
-  - a track's notes into the current track;
-  - a pattern into the current pattern, after a question.
+  - one sound's notes become the selected sound's, which is how a closed hi-hat part becomes an open
+    one; with no sound selected the header says "No sound selected" and nothing changes;
+  - several sounds' notes and a track's keep their own sounds;
+  - a pattern goes into the current pattern, after a question.
 
-  With a picker, a question or the NOTE panel open, or under MENU or PAGE, COPY does nothing
-  (Workflow A), so nothing is pasted; with a step held it does nothing either, as SHIFT + CANCEL.
-  With an empty clipboard the header says "Nothing to paste".
+  **Pitches stay exactly as they were (owner's choice),** so a melody copied from a lead plays the
+  same notes on the bass. With a picker, a question or the NOTE panel open, or under MENU or PAGE,
+  COPY does nothing (Workflow A), so nothing is pasted; with a step held it does nothing either, as
+  SHIFT + CANCEL. With an empty clipboard the header says "Nothing to paste".
 
-- **Paste replaces** what was there, and one undo takes it back:
-  - a bar replaces the track's notes that start in the cursor's bar, the copied notes coming with
-    their bar changed;
-  - a sound's notes replace the selected sound's notes on the track, the copied notes coming with
-    their sound changed. Each keeps its distance from the sound's unchanged pitch, a sample sound's
-    root note or C4 for a synth, so a part plays the new sound as it was recorded **(owner's
-    choice)**. A note pushed past C−1 or G9 is dropped;
-  - a track's notes replace the current track's.
+- **Where a paste lands:**
+  - a tapped bar in the cursor's bar;
+  - a region with its first beat on the cursor's beat; a region from ROLL keeps its pitches, so it
+    lands on the rows it came from;
+  - a whole pattern's copy, of pads or a track, from the first bar on. A copy from a longer pattern
+    loses the bars past the current pattern's end; one from a shorter pattern fills only its own
+    bars, and the bars after them keep their notes **(owner's choice)**.
 
-  Pasting over a sound's, a track's or a pattern's notes asks first, such as "Paste over Kick on
-  T1?" or "Paste over T2?", counting the notes it replaces. A bar never asks. Whatever does not fit,
-  such as bars from a longer pattern or places past a shorter bar's end, is dropped; the notes that
-  stay keep their lengths. A paste with too little memory changes nothing and says "Not enough
+  Whatever runs past the pattern's end is dropped; the notes that stay keep their lengths.
+
+- **A paste replaces what lies under it (owner's choice),** and one undo takes it back: the notes of
+  the pasted sounds that start in the time it covers go, and nothing else.
+  - One sound's paste replaces the selected sound's notes; one of several sounds replaces those
+    sounds' notes.
+  - A track's paste replaces all the current track's notes in the bars it covers **(my call)**.
+  - A region from ROLL replaces only the pitches it covers, so the other pitches in that time stay
+    **(my call)**.
+
+  **A paste never asks first (owner's choice),** except a whole pattern's, as above, and one whose
+  undo would be too big to keep: that one asks "Can't undo. Paste on T1?", counting the notes it
+  replaces (Project model). A paste with too little memory changes nothing and says "Not enough
   memory" in red; when the undo had to be let go to make room, it says "Not enough memory. Undo
   lost", and SHIFT + CANCEL then says "Nothing to undo" (Project model).
 
@@ -919,6 +948,15 @@ Rejected:
 - **COPY and PASTE on SHIFT + REC and SHIFT + STOP,** Elektron's pairing: what was copied depended
   on more combinations, and the labels would not say what the buttons do.
 - **A double tap of COPY for a whole pattern,** as on the EP-133: the owner wants no double taps.
+- **A tap copying the whole track's bar,** the first version built: each note kept its sound, so a
+  lead's bar could not become the bass's. A region over several lanes copies several sounds instead.
+- **Pasted notes keeping their distance from the sound's unchanged pitch,** the first version built:
+  a melody moved onto a sample with another root note changed its notes. Moving the notes by octaves
+  to suit the new sound was rejected too: pitches stay as they were.
+- **Growing a region by steps or by bars:** steps are too fine and bars too coarse; a beat it is.
+- **A short pattern's copy repeating to fill a longer pattern,** or emptying the bars after it: the
+  bars it does not reach keep their notes.
+- **A question before pasting over notes:** one undo takes a paste back.
 
 ## Switching patterns
 
@@ -993,6 +1031,9 @@ A new **COPY** button **(owner's choice)** makes 22 function buttons, since ther
   - **A step pressed while CANCEL or COPY decides does nothing (owner's choice),** and does not act
     when it is let go either: no tap, no hold and no NOTE strip. Under MENU or PAGE it still shows
     its screen or page.
+  - **Under COPY an arrow grows the region to copy** on STEP and ROLL and does nothing elsewhere; it
+    never moves the cursor. Of the arrows, the pads and T1–T4, the first used under COPY decides,
+    and the others are ignored until COPY is let go **(my call)**.
   - **With a picker, a question or the NOTE panel open,** CANCEL and COPY belong to what is open, so
     a pad does not point: it sounds, is recorded and does not select, as it does there (Workflow A).
 - Acting on release also makes holding work cleanly: holding an empty step and hitting pads or keys
@@ -1017,7 +1058,7 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | T1–T4                     | Select the track; STEP and ROLL show it                                                                                                                                                                                      |
 | SHIFT + T1–T4             | Mute or unmute the track                                                                                                                                                                                                     |
-| COPY held + T1–T4         | Copy that track's notes; the current track stays                                                                                                                                                                             |
+| COPY held + T1–T4         | Copy that track's notes across the pattern, every sound; the current track stays                                                                                                                                             |
 | CANCEL held + T1–T4       | Clear that track's notes, after a question; the current track stays                                                                                                                                                          |
 | PADS/KEYS                 | Switch the current track's pad mode, when you let go                                                                                                                                                                         |
 | PADS/KEYS held + up, down | Octave up or down, in KEYS mode                                                                                                                                                                                              |
@@ -1043,9 +1084,10 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | SHIFT + PLAY              | Start from the cursor's bar, or jump there while playing                                                                                                                                                                     |
 | STOP                      | Stop playing and recording; while stopped, silence everything                                                                                                                                                                |
 | TEMPO                     | A tap turns the metronome on or off; held, the strip shows TEMPO, GRID, SWING and QUANTIZE                                                                                                                                   |
-| COPY                      | A tap copies the cursor's bar on the current track, when you let go                                                                                                                                                          |
-| COPY held + pad           | Copy that sound's notes; the pad only points, in KEYS mode at the selected sound                                                                                                                                             |
-| SHIFT + COPY              | Paste into what is selected; nothing with a step held                                                                                                                                                                        |
+| COPY                      | A tap copies the selected sound's notes in the cursor's bar, when you let go                                                                                                                                                 |
+| COPY held + arrows        | On STEP and ROLL, grow the region to copy by a beat left or right and by a lane or a pitch up or down; letting go of COPY copies it                                                                                          |
+| COPY held + pads          | Copy those sounds' notes across the pattern when COPY is let go; the pads only point, in KEYS mode at the selected sound                                                                                                     |
+| SHIFT + COPY              | Paste at the cursor, one sound's notes onto the selected sound; nothing with a step held                                                                                                                                     |
 
 Still free: SHIFT + OK, SHIFT + pad, SHIFT + encoder press, SHIFT + REC, SHIFT + STOP and SHIFT +
 TEMPO, and screens 11 to 16.
@@ -1060,9 +1102,9 @@ TEMPO, and screens 11 to 16.
   when a refused paste let go of its undo first (Project model);
 - the notices Undo and Redo after SHIFT + CANCEL, and Nothing to undo when there is nothing to take
   back (Look);
-- the notices Bar 2 copied, Kick copied and T2 copied after a copy, Nothing to copy when there is
-  nothing to copy, Nothing to paste when the clipboard is empty and No sound selected when a sound's
-  notes have no sound to go onto (Look).
+- the notices Kick, bar 2 copied, Kick, 6 beats copied, 3 sounds copied and T2 copied after a copy,
+  Nothing to copy when there is nothing to copy, Nothing to paste when the clipboard is empty and No
+  sound selected when a sound's notes have no sound to go onto (Look).
 
 ## Testing
 
@@ -1089,7 +1131,8 @@ On top of Foundation's and Workflow A's testing:
   - metronome clicks and accents in x/4 and x/8;
   - undo and redo of every kind of action, and the question for an action too big to keep;
   - erasing while playing, and clearing with its questions;
-  - copy and paste of bars, sounds' notes, tracks and patterns, replacing and dropping;
+  - copy and paste of bars, regions, pads' notes, tracks and patterns: growing a region, where a
+    paste lands, the sound it takes, what it replaces and what it drops;
   - pattern switches at the end of the pattern, the queued state and the length a fresh pattern
     takes;
   - the pattern list's actions, and pattern numbers after DELETE.
@@ -1105,6 +1148,7 @@ On top of Foundation's and Workflow A's testing:
 - **The screen gallery** shows, in fixed states:
   - STEP and ROLL in 4/4, 3/4, 7/8 and 5/4 with its short page;
   - extra lanes and copy lanes, chords, notes off the grid, long notes;
+  - a region being copied on STEP and on ROLL;
   - a following and a stopped view;
   - the NOTE strip and panel and the timing strip;
   - the PATTERN screen's pages and pickers and the questions;

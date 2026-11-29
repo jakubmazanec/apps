@@ -213,16 +213,17 @@ the owner "for now", expected to change with testing.
   are 6 px apart and the last one ends at x 475.
 - **A message** replaces the transport group, in red for errors (Storage full. Not saved; kick.wav
   not imported: library full; Library can't be read; Undo lost) and in the accent for notices (2
-  samples missing; Loading library; No unused sounds; Undo; Redo; Nothing to undo; Bar 2 copied;
-  Kick copied; T2 copied; Nothing to copy; Nothing to paste; No sound selected), until a later press
-  of a button clears it **(owner's choice)**:
+  samples missing; Loading library; No unused sounds; Undo; Redo; Nothing to undo; Kick, bar 2
+  copied; Kick, 6 beats copied; 3 sounds copied; T2 copied; Nothing to copy; Nothing to paste; No
+  sound selected), until a later press of a button clears it **(owner's choice)**:
   - The presses that clear it are the 22 function buttons, a step and an encoder push. The press
     that caused the message does not count, and the clearing press still acts. Pads, MIDI notes,
     turns and the volume do not clear it.
   - A progress message stays while its work runs, then its result shows. A new message replaces the
     shown one. Nothing times out.
-  - A copy notice names the bar (counted from 1), the sound or the track copied. A sound's name too
-    long for the room is shortened with "…" so that "copied" still shows, as a file's name is.
+  - A copy notice names the sound or how many sounds, then the bar (counted from 1) or how many
+    beats, or the track copied (Workflow B). A sound's name too long for the room is shortened with
+    "…" so that the rest still shows, as a file's name is.
 
 Rejected: every item spread evenly across the width (the groups get lost); a two-line header.
 
@@ -297,7 +298,9 @@ drawn left of centre. `step-playing.png`'s left-shifted note is older than this 
 text overrules.
 
 **The music** is a 1 px white line. **The cursor** is the orange outline around the cell, 1 px
-outside it.
+outside it. **A region being copied** (COPY held with the arrows, Workflow B) takes the cursor's
+place: the same outline drawn around all its cells, 1 px outside them, on STEP and on ROLL **(my
+call)**.
 
 ![STEP in 7/8](./2026-11-07-groovebox-look/step-7-8.png)
 ![STEP in 5/4](./2026-11-07-groovebox-look/step-5-4.png)
@@ -350,9 +353,9 @@ grid's left line, and nothing is drawn past the grid's end, as on STEP.
   With no unused sound there is no question: the header says "No unused sounds" in the accent. A cut
   too big to keep for undo opens its line with "Can't undo.", as in "Can't undo. Delete 24 notes?".
   The clear questions are "Clear Kick on T1?", "Clear Acid E4 on T1?" (the pitch as ROLL's rows name
-  it) or "Clear T2?" (text), "24 notes" ("1 note", dim) and "OK clears, Cancel keeps" (dim). The
-  paste questions are "Paste over Kick on T1?" or "Paste over T2?" (text), "24 notes" (those it
-  replaces; "1 note", dim) and "OK pastes, Cancel keeps" (dim). A clear or a paste too big to keep
+  it) or "Clear T2?" (text), "24 notes" ("1 note", dim) and "OK clears, Cancel keeps" (dim). A paste
+  asks only when it is too big to keep for undo: "Can't undo. Paste on T1?" (text), "24 notes"
+  (those it replaces; "1 note", dim) and "OK pastes, Cancel keeps" (dim). A clear too big to keep
   for undo opens its line with "Can't undo." too.
 - **The NOTE panel** is a box over the main area of STEP or ROLL, as a question's is: 124 × 77 px at
   x 178, in the middle of the main area (y 96), filled black with a 1 px outline in the line grey.
@@ -526,6 +529,8 @@ is among them, with the beat as REC does while armed **(owner's choice)**:
   pad's sound included.
 - In KEYS mode under CANCEL, the keys of the shown octave whose pitch the selected sound has a note
   at on the track; under COPY, every key while the selected sound has notes on the track.
+- Under COPY, a pad already hit stays lit without blinking until COPY is let go, and once the arrows
+  decide, no pad blinks **(my call)**.
 - Other pads keep their lights, and T1–T4 do not blink.
 
 The control part works the pad lights out **(owner's choice)**.

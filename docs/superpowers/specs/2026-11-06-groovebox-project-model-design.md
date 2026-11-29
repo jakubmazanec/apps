@@ -367,13 +367,16 @@ the last erase of it ends. An action lasts while an erase runs or a removal wait
 A copy builds nothing: the clipboard holds a tree (see "Undo, the clipboard and running out of
 memory"). A paste builds its new tree on the side and goes in whole or not at all:
 
-- A track paste starts from the clipboard's tree and shares every block of it, removing only the
-  notes that no longer fit: bars past the pattern's length and places past a bar's end.
-- A bar paste removes the track's notes that start in the target bar and inserts the clipboard's
-  notes with their bar changed, taking the blocks its inserts need.
-- A sound's paste removes the target sound's notes on the track and inserts every note it moves,
-  with the new sound and its pitch moved, since each note's sound number changes; a note moved past
-  0 to 127 is dropped.
+- A track paste from a pattern at least as long starts from the clipboard's tree and shares every
+  block of it, removing only the notes that no longer fit: bars past the pattern's length and places
+  past a bar's end. From a shorter pattern it keeps the current track's bars after the copied ones:
+  it removes the track's notes in the copied bars and inserts the clipboard's.
+- Every other paste (a bar, a region, pads' notes) removes the notes it replaces, those of the
+  pasted sounds (on ROLL, of the pitches it covers) that start in the time it lands on, and inserts
+  the clipboard's notes that start in the copied time, taking the blocks its inserts need. Each
+  comes with its place moved by as much as the landing time lies from the copied time and, for one
+  sound's paste, with the selected sound's number; its pitch never changes. A note whose new place
+  lies past the pattern's end is dropped.
 
 It runs before any later event once no version waits for its report, so every free block can be
 taken. An insert takes a block only while at least `RESERVE` are free, and a removal only while the
@@ -471,18 +474,17 @@ notes?" (for a clear, "Can't undo. Clear Kick on T1?") and its OK changes withou
 of the kept version. Otherwise it is "Delete 24 notes?" and its OK keeps the undo. A clear of a
 whole track copies no block, since it publishes an empty version and its undo only keeps hold of the
 old tree, so it asks "Can't undo. Clear T2?" over the budget alone, however few blocks are free.
-Both are decided when the question opens, and Cancel changes nothing. A paste over a sound's or a
-track's notes counts the notes it replaces in the same way against the budget alone and asks "Can't
-undo. Paste over Kick on T1?" when they are over it; a bar paste never asks and keeps its undo
-whatever its size. A recording pass, a held step and the NOTE panel cannot ask: such an action stays
-undoable as long as it fits, and if memory runs out during it, its undo is dropped first and the
-header shows UNDO LOST.
+Both are decided when the question opens, and Cancel changes nothing. A paste counts the notes it
+replaces in the same way against the budget alone: when they are over it, it asks "Can't undo. Paste
+on T1?", and otherwise it asks nothing and keeps its undo. A recording pass, a held step and the
+NOTE panel cannot ask: such an action stays undoable as long as it fits, and if memory runs out
+during it, its undo is dropped first and the header shows UNDO LOST.
 
 **The clipboard keeps hold, it does not copy.** COPY makes the clipboard hold the whole tree it
-copies from and what was copied of it: a bar, a sound's notes or the track (a whole pattern holds
-its four trees). No block is copied, so copying costs nothing until the original is edited, and a
-paste gives the notes as they were at the copy. One clipboard, replaced by the next copy, never
-saved.
+copies from and what was copied of it: a bar of one sound, a region (its beats and its sounds or
+pitches), some sounds' notes across the pattern or the track (a whole pattern holds its four trees).
+No block is copied, so copying costs nothing until the original is edited, and a paste gives the
+notes as they were at the copy. One clipboard, replaced by the next copy, never saved.
 
 **Counting memory.** Blocks wait after a release until the sound side reports the version that let
 go of them. Decisions use what is free once the sound side has let go of superseded versions, even

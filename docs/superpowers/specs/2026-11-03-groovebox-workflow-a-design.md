@@ -566,8 +566,9 @@ brings each project's own loudness back on load.
 ### Copying
 
 - **Bars, patterns and a pad's notes** are copied often while composing and need a fast gesture.
-  They are Workflow B's: its COPY button copies a bar or a pad's notes, SHIFT + COPY pastes and
-  whole patterns are copied on the PATTERN screen **(owner's choice)**.
+  They are Workflow B's: its COPY button copies a sound's notes in a bar or a region of beats, pads'
+  notes or a track, SHIFT + COPY pastes and whole patterns are copied on the PATTERN screen
+  **(owner's choice)**.
 - **Projects** are copied rarely and on purpose: menu only, with COPY on PROJECT and no clipboard
   **(owner's choice)**.
 - **Sounds** need no clipboard: the sound picker shares a sound, and COPY on the PAD page makes it
