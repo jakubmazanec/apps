@@ -1102,7 +1102,10 @@ fn nothing_to_paste_and_no_sound_selected() {
     rig.hit(300, 2, 100);
     rig.release(310, 2);
     shift_copy(&mut rig, 400);
-    assert_eq!(said(&rig), Some(("No sound selected", ACCENT)));
+    assert_eq!(said(&rig), Some(("No sound selected on T1", ACCENT)));
+    rig.tap(500, Button::T4);
+    shift_copy(&mut rig, 600);
+    assert_eq!(said(&rig), Some(("No sound selected on T4", ACCENT)));
 
     assert_eq!(tree(&rig, 0), before);
     assert_eq!(rig.control.view.question, None);

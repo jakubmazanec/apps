@@ -918,7 +918,7 @@ and be changed there until the two groove together.
 - **SHIFT + COPY pastes** at its press on every screen, on the current track, so no paste needs
   three controls at once:
   - one sound's notes become the selected sound's, which is how a closed hi-hat part becomes an open
-    one; with no sound selected the header says "No sound selected" and nothing changes;
+    one; with no sound selected the header says "No sound selected on T4" and nothing changes;
   - several sounds' notes and a track's keep their own sounds;
   - a pattern goes into the current pattern, after a question.
 

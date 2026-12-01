@@ -443,8 +443,8 @@ impl Control {
 
     /// SHIFT + COPY at `sample` (S13, S16) pastes the clipboard on the current track at the cursor
     /// as shown then (`cursor_at`). With an empty clipboard it says "Nothing to paste", and with
-    /// one sound's notes and no sound selected "No sound selected", both in the accent. When the
-    /// `cut_cost` of the notes it replaces is over `UNDO_BLOCKS` it asks "Can't undo. Paste on
+    /// one sound's notes and no sound selected "No sound selected on T1", both in the accent. When
+    /// the `cut_cost` of the notes it replaces is over `UNDO_BLOCKS` it asks "Can't undo. Paste on
     /// T1?" first; otherwise the paste waits, keeping its undo, and `step` runs it before any later
     /// event (`next_paste`).
     pub(super) fn shift_copy(&mut self, sample: u64, store: &Store<'_>) {
@@ -453,7 +453,10 @@ impl Control {
             return;
         };
         if matches!(sounds, Sounds::One(..)) && self.selected().is_none() {
-            self.say("No sound selected", ACCENT);
+            let mut text = Label::<32>::new();
+            write!(text, "No sound selected on T{}", self.project.track + 1)
+                .expect("writing to a label never fails");
+            self.say(text.as_str(), ACCENT);
             return;
         }
         let at = self.cursor_at(sample);

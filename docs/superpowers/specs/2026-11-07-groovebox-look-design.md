@@ -215,7 +215,7 @@ the owner "for now", expected to change with testing.
   not imported: library full; Library can't be read; Undo lost) and in the accent for notices (2
   samples missing; Loading library; No unused sounds; Undo; Redo; Nothing to undo; Kick, bar 2
   copied; Kick, 6 beats copied; Kick, 1 beat copied; 3 sounds copied; T2 copied; Nothing to copy;
-  Nothing to paste; No sound selected), until a later press of a button clears it **(owner's
+  Nothing to paste; No sound selected on T4), until a later press of a button clears it **(owner's
   choice)**:
   - The presses that clear it are the 22 function buttons, a step and an encoder push. The press
     that caused the message does not count, and the clearing press still acts. Pads, MIDI notes,
