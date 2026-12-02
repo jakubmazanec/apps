@@ -203,14 +203,15 @@ the owner "for now", expected to change with testing.
   screen only, not the SOUND page their strip shows. While the transport shows, a sound name that
   would bring this group closer than 6 px to the transport loses its end to "…".
 - **The transport**, pushed to the right edge, from the left: the pattern (P3; P3→4 while pattern 4
-  is queued), the bar the step buttons show over the pattern's length (2/4; "2/4 ▶1" while playing,
-  the bar playing after ▶), the tempo with one decimal (120.0); then only while they apply: a record
-  dot after the tempo, dim while armed (the count-in included) and red while recording, a disc 7 px
-  wide whose rows are 3, 5, 7, 7, 7, 5 and 3 px wide, centred, on the same rows as the metronome
-  icon; a small metronome icon while the metronome is on, dim, 7 px wide and drawn on the capitals'
-  rows 4 to 10; "Mute 2 4" while tracks are muted, dim and at the right end after the metronome
-  icon, counted in the room that shortens a sound's name like the rest of the transport. The items
-  are 6 px apart and the last one ends at x 475.
+  is queued; while the waiting pattern is the current one, only P4), the bar the step buttons show
+  over the pattern's length (2/4; "2/4 ▶1" while playing, the bar playing after ▶), the tempo with
+  one decimal (120.0); then only while they apply: a record dot after the tempo, dim while armed
+  (the count-in included) and red while recording, a disc 7 px wide whose rows are 3, 5, 7, 7, 7, 5
+  and 3 px wide, centred, on the same rows as the metronome icon; a small metronome icon while the
+  metronome is on, dim, 7 px wide and drawn on the capitals' rows 4 to 10; "Mute 2 4" while tracks
+  are muted, dim and at the right end after the metronome icon, counted in the room that shortens a
+  sound's name like the rest of the transport. The items are 6 px apart and the last one ends at
+  x 475.
 - **A message** replaces the transport group, in red for errors (Storage full. Not saved; kick.wav
   not imported: library full; Library can't be read; Undo lost) and in the accent for notices (2
   samples missing; Loading library; No unused sounds; Undo; Redo; Nothing to undo; Kick, bar 2
@@ -359,7 +360,13 @@ grid's left line, and nothing is drawn past the grid's end, as on STEP.
   it) or "Clear T2?" (text), "24 notes" ("1 note", dim) and "OK clears, Cancel keeps" (dim). A paste
   asks only when it is too big to keep for undo: "Can't undo. Paste on T1?" (text), "24 notes"
   (those it replaces; "1 note", dim) and "OK pastes, Cancel keeps" (dim). A clear too big to keep
-  for undo opens its line with "Can't undo." too.
+  for undo opens its line with "Can't undo." too. The pattern questions are "Paste on pattern 3?",
+  "Clear pattern 3?" and "Delete pattern 17?" (text), the notes it replaces or removes ("120 notes",
+  "1 note", dim; a delete leaves it out for a pattern with no notes) and "OK pastes, Cancel keeps",
+  "OK clears, Cancel keeps" or "OK deletes, Cancel keeps" (dim). A paste or a clear asks only for a
+  pattern with notes, a delete always; unlike a track's paste, a pattern's paste asks whenever it
+  replaces notes. One too big to keep for undo opens its line with "Can't undo.", as in "Can't undo.
+  Delete pattern 17?".
 - **The NOTE panel** is a box over the main area of STEP or ROLL, as a question's is: 124 × 77 px at
   x 178, in the middle of the main area (y 96), filled black with a 1 px outline in the line grey.
   It holds the cell's four values as parameter items, 118 px wide and 18 px apart from (181, 99),
@@ -442,8 +449,13 @@ shows the filter's curve with a faint line at the cutoff. Richer graphics come l
 - **PATTERN**: Timing and Bars as pages (headers "Pattern Timing" and "Pattern Bars"); Timing,
   PAGE + 1, holds Tempo on encoder 1, Grid on 2 and Quantize on 4, a switch that OK flips, with
   encoder 3 holding nothing until Swing is built, so the timing strip's third cell stays empty;
-  Bars, PAGE + 2, holds Length on 1 and Signature on 2; the Patterns page lists New, then every
-  pattern with its bars and note count, playing and queued marked, empty ones dim; its strip empty.
+  Bars, PAGE + 2, holds Length on 1 and Signature on 2; the Patterns page, PAGE + 3, header "Pattern
+  Patterns", has no items and an empty strip. It lists New, then "Pattern 1" and so on, each with a
+  dim label at the right, its parts two spaces apart (`4 bars  120 notes  playing`,
+  `1 bar  1 note  queued`, `empty`): the bars and note count, or "empty" for a pattern with no
+  notes, whose whole row is dim; then "playing" for the playing pattern while playing, "queued" for
+  the waiting one or "current" for the current one while stopped **(owner's choice)**. It has as
+  many rows and the same scrolling as POOL (`pattern-patterns.png`).
 - **SAMPLES**: the library by folder, in the sample picker's order, with a folder as its name and
   "/" and a file as its stored name with ".wav", its length and size dim at the right; a file
   start-up could not load in red with "not loaded". Inside a folder a dim line names the folder and

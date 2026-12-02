@@ -103,7 +103,8 @@ opening, with a count shown.
 deleted pattern, and carry an internal number that never changes and is never reused, so a message
 in flight or a file name is never confused by a renumbering. Each holds its length in bars, whether
 it has ever been changed (set once a length other than its own was chosen or a note added; CLEAR and
-undo keep it), its note count and the notes of the four tracks.
+undo keep it), its note count and the notes of the four tracks. A project lists at most `patterns`
+(999) of them, a budget-profile number **(owner's choice)**, held in working memory.
 
 **A note:** its bar, its place in the bar in ticks, its length in ticks, its pitch (0 to 127, MIDI's
 range, with KEYS mode's C0 to B8 inside it; C4 is 60), its velocity (0 to 127, what pads and MIDI
@@ -256,14 +257,13 @@ memory); a second review attacked the chosen one. This is the result.
 ### One pool of equal blocks
 
 All note data lives in one pool of fixed half-kilobyte blocks **(my call)**: blocks of notes, the
-index blocks that order them, pressure-curve blocks, pattern records and the clipboard's holdings.
-The pool's size is a budget-profile number, provisionally **8 MB, about 500,000 notes** **(my
-call)**: 300 bars of all four tracks playing twelve sounds on every sixteenth, with room over. It is
-read a few blocks at a time, so on a device it can live in slow external RAM, like the samples. The
-budget profile states it as `note_ram`, 8,000,000 bytes beside the sample RAM: 15,384 blocks of 512
-bytes, each with 8 bytes of bookkeeping. Pattern length costs nothing: an empty 1,000-bar pattern
-uses no block, patterns 1 to 16 together use half a block while empty, and a bar number runs to
-65,535 (about 36 hours at 120 BPM in 4/4).
+index blocks that order them, pressure-curve blocks and the clipboard's holdings. The pool's size is
+a budget-profile number, provisionally **8 MB, about 500,000 notes** **(my call)**: 300 bars of all
+four tracks playing twelve sounds on every sixteenth, with room over. It is read a few blocks at a
+time, so on a device it can live in slow external RAM, like the samples. The budget profile states
+it as `note_ram`, 8,000,000 bytes beside the sample RAM: 15,384 blocks of 512 bytes, each with 8
+bytes of bookkeeping. Pattern length costs nothing: an empty pattern, even of 1,000 bars, uses no
+block, and a bar number runs to 65,535 (about 36 hours at 120 BPM in 4/4).
 
 ### How notes are arranged
 
@@ -455,17 +455,18 @@ the on-screen pads have none.
 ## Undo, the clipboard and running out of memory
 
 **Undo is a kept-back version.** Before an action's first change, the project's notes are kept: the
-signature and, of every pattern, its length and the four trees of its tracks, each held by the kept
-version. There is one kept version at a time: the undo, or after an undo the redo. SHIFT + CANCEL
-publishes the kept version and keeps the one it replaced, so a second press puts back what the first
-took away, and the next action's first change lets go of it. One level means one kept action.
-Keeping costs only the blocks the old and new versions do not share: a few blocks for a note edit,
-about one block per bar recorded into for a recording pass, the replaced bar's blocks for a bar
-paste, and everything removed for a clear or for a length or signature change, which are the cases
-that can be big. Undoing a length or signature change puts back the old length or signature and the
-old trees, and with them the notes it removed (see "Big edits"). A kept tree let go of waits for the
-report of the latest version sent, since the sound side may read a tree it has switched away from
-until then, and is free at once when every version is reported.
+signature, the list of patterns and, of every pattern, its length and the four trees of its tracks,
+each held by the kept version. Holding the list means an undo brings back a deleted pattern, at its
+number and with its length and notes. There is one kept version at a time: the undo, or after an
+undo the redo. SHIFT + CANCEL publishes the kept version and keeps the one it replaced, so a second
+press puts back what the first took away, and the next action's first change lets go of it. One
+level means one kept action. Keeping costs only the blocks the old and new versions do not share: a
+few blocks for a note edit, about one block per bar recorded into for a recording pass, the replaced
+bar's blocks for a bar paste, and everything removed for a clear or for a length or signature
+change, which are the cases that can be big. Undoing a length or signature change puts back the old
+length or signature and the old trees, and with them the notes it removed (see "Big edits"). A kept
+tree let go of waits for the report of the latest version sent, since the sound side may read a tree
+it has switched away from until then, and is free at once when every version is reported.
 
 **An undo budget decides "too big".** Undo may hold at most a budget-profile number of blocks,
 provisionally a quarter of the pool **(my call)**. Before a clear, a paste over notes or a length or
@@ -482,9 +483,11 @@ whole track copies no block, since it publishes an empty version and its undo on
 old tree, so it asks "Can't undo. Clear T2?" over the budget alone, however few blocks are free.
 Both are decided when the question opens, and Cancel changes nothing. A paste counts the notes it
 replaces in the same way against the budget alone: when they are over it, it asks "Can't undo. Paste
-on T1?", and otherwise it asks nothing and keeps its undo. A recording pass, a held step and the
-NOTE panel cannot ask: such an action stays undoable as long as it fits, and if memory runs out
-during it, its undo is dropped first and the header shows UNDO LOST.
+on T1?", and otherwise it asks nothing and keeps its undo. A pattern's delete counts its four trees
+against the budget as a clear does: it always asks, and opens its line with "Can't undo." when they
+are over it. A recording pass, a held step and the NOTE panel cannot ask: such an action stays
+undoable as long as it fits, and if memory runs out during it, its undo is dropped first and the
+header shows UNDO LOST.
 
 **The clipboard keeps hold, it does not copy.** COPY makes the clipboard hold the whole tree it
 copies from and what was copied of it: a bar of one sound, a region (its beats and its sounds or

@@ -170,10 +170,11 @@ and gave the picker a refusal; the EP-133 has one library, one limit and one pla
   preview player), the effect memory, `effect_ram` (provisionally 9,216,000 bytes, beside the sample
   RAM and the note pool: 24 pieces of 192,000 16-bit samples, a 2-second stereo delay each) and the
   worst-case operation count recorded by a test scene (Sound); the pool of sounds, 1,024 per project
-  and held in working memory (Workflow A) **(owner's choice)**; the note pool, `note_ram`
-  (provisionally 8,000,000 bytes, beside the sample RAM), the undo budget, `undo_blocks` (3,846
-  blocks, a quarter of the pool), the edit lead, `edit_lead` (1,024 samples) and the size of the
-  version queue (Project model); the frame buffer (8-bit indexed, 128 KB, 255 KB for two) (Look).
+  and held in working memory (Workflow A) **(owner's choice)**; the most patterns a project lists,
+  `patterns` (999) **(owner's choice)**; the note pool, `note_ram` (provisionally 8,000,000 bytes,
+  beside the sample RAM), the undo budget, `undo_blocks` (3,846 blocks, a quarter of the pool), the
+  edit lead, `edit_lead` (1,024 samples) and the size of the version queue (Project model); the
+  frame buffer (8-bit indexed, 128 KB, 255 KB for two) (Look).
 
 ## Time, audio and numbers
 

@@ -130,9 +130,9 @@ lane plays and what a pattern switch does to an automated value are designed wit
   the track effects, the track levels and mutes, and the master level. The four tracks behave like
   the channels of a mixer that stays the same whatever pattern plays, so switching patterns keeps
   the tempo, the mix and any echoes or reverb that are ringing.
-- **Patterns are unlimited,** bounded only by memory. Patterns 1 to 16 always exist, empty to begin
-  with, which costs almost nothing; they are the ones SHIFT + step reaches. NEW on the PATTERN
-  screen adds 17, 18 and so on.
+- **A project lists up to 999 patterns (owner's choice, 2026-12-02).** Patterns 1 to 16 are always
+  there, empty to begin with: a delete that would leave fewer than 16 adds an empty pattern at the
+  end. They are the ones SHIFT + step reaches. NEW on the PATTERN screen adds 17, 18 and so on.
 - **The time signature** belongs to the project, but the code always reads it as "this pattern's
   signature". Moving it to the pattern later is then a lossless migration: each pattern takes the
   project's signature, under a new parameter ID with a conversion rule (Foundation).
@@ -794,15 +794,18 @@ Rejected: adding the new note next to the old one, and cutting notes where the l
   - an erase, until its notes have gone;
   - a paste;
   - a clear;
+  - a pattern's paste, clear or delete;
   - a length or signature change.
 - **Undoing while recording** **(owner's choice)** takes back everything the pass recorded so far,
   and REC stays on. What is played from then on is a new action: a second press at once puts the
   take back (redo), and once a new note goes in, a press takes back only the notes since the undo. A
   pad held over the undo goes in at its release as that new action. An undo or redo clears FULL, so
   the pass records again until a note finds no room.
-- **Notes only.** Sounds, effects, the mix and projects are not covered: a value can be turned back
-  by hand, and deleting a sound already asks first. Deleting a sound also empties undo and redo,
-  since they could hold its notes (Project model).
+- **Notes only.** A deleted pattern comes back at its number with an undo, the ones after it moving
+  back down, and plays on if it was still playing out its pass **(owner's choice)**. Sounds,
+  effects, the mix and projects are not covered: a value can be turned back by hand, and deleting a
+  sound already asks first. Deleting a sound also empties undo and redo, since they could hold its
+  notes (Project model).
 - **An action too big to keep** for undo asks first instead, such as "Can't undo. Clear Kick on
   T1?". Too big means bigger than the undo budget (Project model). A recording pass cannot ask: if
   memory runs out during the pass, its undo is dropped first and the header shows UNDO LOST; if
@@ -937,7 +940,9 @@ and be changed there until the two groove together.
     lands on the rows it came from;
   - a whole pattern's copy, of pads or a track, from the first bar on. A copy from a longer pattern
     loses the bars past the current pattern's end; one from a shorter pattern fills only its own
-    bars, and the bars after them keep their notes **(owner's choice)**.
+    bars, and the bars after them keep their notes **(owner's choice)**;
+  - a whole pattern, from PATTERN's picker or SHIFT + COPY, replaces the pattern with the copied
+    length and notes; notes past a bar's end under the current signature are dropped.
 
   A note that would land outside the time the paste covers is dropped: past the cursor's bar, past
   the end of a shorter bar, past the copied bars or past the pattern's end. The notes that stay keep
@@ -1022,15 +1027,29 @@ MENU + 9. Its pages, picked with PAGE + step as on every screen:
 
 - **The list** starts with NEW, as PROJECT's does, then every pattern. Empty patterns are marked,
   and so is the one playing.
-- **OK on NEW** adds an empty pattern at the end and switches to it, with the usual timing **(my
-  call)**.
+- **OK on NEW** adds an empty 1-bar pattern, never changed, at the end and switches to it, with the
+  usual timing; it does nothing in the last moment before the playing pattern ends, when the waiting
+  switch can no longer change **(my call)**. With 999 patterns it changes nothing and says "999
+  patterns at most" in red.
 - **OK on a pattern** opens a picker:
   - **SWITCH** switches to it, with the usual timing.
   - **COPY** puts the whole pattern into the clipboard.
-  - **PASTE** replaces it with the clipboard's pattern, after a question if it has notes.
-  - **CLEAR** empties it, after a question.
-  - **DELETE** removes it, after a question. Only patterns from 17 on can be deleted, and the ones
-    after a deleted pattern move up a number. Patterns 1 to 16 can only be cleared. The number shown
+  - **PASTE** replaces it with the clipboard's pattern, after a question if it has notes: "Paste on
+    pattern 3?", counting the notes it replaces, over "OK pastes, Cancel keeps", or "Can't undo.
+    Paste on pattern 3?" when they are over the undo budget. With no pattern copied the header says
+    "Nothing to paste".
+  - **CLEAR** empties it, after a question if it has notes: "Clear pattern 3?", counting its notes,
+    over "OK clears, Cancel keeps", or "Can't undo. Clear pattern 3?" when they are over the undo
+    budget. A pattern with no notes asks nothing and nothing happens.
+  - **DELETE** removes it, after a question, and the ones after it move up a number; while fewer
+    than 16 are left an empty pattern is added at the end, so SHIFT + step always finds 16. Every
+    pattern can be deleted, as the list can do everything and the step buttons are only shortcuts
+    **(owner's choice)**. The question is always asked: "Delete pattern 17?", counting its notes
+    (left out when it has none), over "OK deletes, Cancel keeps", or "Can't undo. Delete pattern
+    17?" when its notes are over the undo budget. Deleting the playing pattern lets it play to its
+    end, then the pattern that took its number plays, as after a switch; notes recorded into it
+    meanwhile go with it. Deleting the waiting pattern cancels its switch; while stopped, the
+    pattern now at the current one's number becomes current **(owner's choice)**. The number shown
     is a pattern's position; each pattern also carries an internal number that never changes and is
     never reused (Project model).
 - **LENGTH** belongs to the current pattern; TEMPO, SIGNATURE, GRID, SWING and QUANTIZE to the
