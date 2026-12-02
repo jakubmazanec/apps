@@ -9,7 +9,7 @@ use super::pattern::{count, entered, notes_in, put, ready, versions};
 use super::record::shows_header;
 use super::switch::{four, shift_step, waiting, waiting_at_200_000};
 use super::timing::{THREE_FOUR, meter, playing_4_bars};
-use super::undo::{put_each, shift_cancel, two_synths};
+use super::undo::{on, put_each, recording, shift_cancel, two_synths};
 use super::*;
 use crate::budget;
 use crate::message::NoteId;
@@ -846,14 +846,9 @@ fn a_paste_after_a_signature_change_drops_what_no_longer_fits() {
     assert_eq!(pasted.notes, 1);
 }
 
-#[test]
-fn a_paste_too_big_for_undo_asks_cant_undo() {
-    let queue = Queue::new();
-    let mut rig = Rig::new(&queue);
-    let synth = rig.control.project.pool.new_synth().unwrap();
-    put(&mut rig, 0, 0, &[entered(0, synth, 60)]);
-    // Pattern 4's T1 on every tick of bar 1 at pitch 0, then at pitch 1 and so on, until the undo
-    // of a paste onto it would be too big.
+/// Puts notes of `synth` on Pattern 4's T1: on every tick of bar 1 at pitch 0, then at pitch 1 and
+/// so on, until the undo of a change to it would be too big. Returns how many.
+fn fill_too_big_for_undo(rig: &mut Rig<'_>, synth: SoundNumber) -> u32 {
     let mut notes = (0..).map(|i: u32| Note {
         place: (i % 7_680) as u16,
         pitch: (i / 7_680) as u8,
@@ -871,9 +866,19 @@ fn a_paste_too_big_for_undo_asks_cant_undo() {
             |_| true,
         ) <= budget::UNDO_BLOCKS
     } {
-        put_each(&mut rig, 3, notes.by_ref().take(1_000));
+        put_each(rig, 3, notes.by_ref().take(1_000));
         put_in += 1_000;
     }
+    put_in
+}
+
+#[test]
+fn a_paste_too_big_for_undo_asks_cant_undo() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    put(&mut rig, 0, 0, &[entered(0, synth, 60)]);
+    let put_in = fill_too_big_for_undo(&mut rig, synth);
     on_patterns(&mut rig, 0);
     pick(&mut rig, 100, 1, COPY_ROW);
 
@@ -904,4 +909,182 @@ fn a_paste_too_big_for_undo_asks_cant_undo() {
     );
     shift_cancel(&mut rig, 400);
     assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
+}
+
+/// Clear's row of a pattern's picker.
+const CLEAR_ROW: u64 = 3;
+
+#[test]
+fn clear_asks_and_empties_the_pattern() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    rig.control.project.patterns[1].bars = 2;
+    put(
+        &mut rig,
+        1,
+        0,
+        &[entered(0, syn_1, 60), entered(4, syn_1, 60)],
+    );
+    put(&mut rig, 1, 1, &[entered(0, syn_2, 60)]);
+    rig.control.project.patterns[1].changed = false;
+    let before = rig.control.project.patterns[1].tracks;
+    versions(&mut rig);
+    on_patterns(&mut rig, 0);
+
+    pick(&mut rig, 100, 2, CLEAR_ROW);
+
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::Pattern {
+            action: PatternAction::Clear,
+            slot: 1,
+            count: 3,
+            undoable: true
+        })
+    );
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Clear pattern 2?", TEXT),
+            ("3 notes", DIM),
+            ("OK clears, Cancel keeps", DIM)
+        ]
+    ));
+    rig.tap(200, Button::Cancel);
+    rig.step(210);
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(rig.control.project.patterns[1].tracks, before);
+
+    pick(&mut rig, 300, 2, CLEAR_ROW);
+    rig.tap(400, Button::Ok);
+    rig.step(410);
+
+    let cleared = rig.control.project.patterns[1];
+    assert_eq!(
+        (cleared.tracks, cleared.bars, cleared.changed, cleared.notes),
+        ([Tree(None); 4], 2, false, 0)
+    );
+    assert_eq!([syn_1, syn_2].map(|sound| count(&rig, sound)), [0, 0]);
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+
+    shift_cancel(&mut rig, 500);
+
+    let back = rig.control.project.patterns[1];
+    assert_eq!((back.tracks, back.bars, back.notes), (before, 2, 3));
+    assert_eq!([syn_1, syn_2].map(|sound| count(&rig, sound)), [2, 1]);
+}
+
+#[test]
+fn clear_of_an_empty_pattern_asks_nothing() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    on_patterns(&mut rig, 0);
+
+    pick(&mut rig, 100, 5, CLEAR_ROW);
+
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(said(&rig), None);
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+    shift_cancel(&mut rig, 200);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
+}
+
+#[test]
+fn clear_of_the_playing_pattern_sends_empty_versions() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    put(&mut rig, 0, 0, &[entered(0, synth, 60)]);
+    put(&mut rig, 0, 3, &[entered(4, synth, 60)]);
+    on_patterns(&mut rig, 0);
+    rig.tap(1_000, Button::Play);
+    rig.step(1_010);
+    rig.sent();
+    versions(&mut rig);
+
+    pick(&mut rig, 50_000, 1, CLEAR_ROW);
+    assert_eq!(versions(&mut rig), []);
+    rig.tap(60_000, Button::Ok);
+    rig.step(60_010);
+
+    assert_eq!(rig.control.project.patterns[0].tracks, [Tree(None); 4]);
+    assert_eq!(count(&rig, synth), 0);
+    assert_eq!(rig.sent(), []);
+    assert_eq!(
+        versions(&mut rig),
+        four(1, 60_000 + 1_024, [Tree(None); 4], false)
+    );
+}
+
+#[test]
+fn clear_does_nothing_while_a_step_is_held() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    put(&mut rig, 1, 0, &[entered(0, synth, 60)]);
+    on_patterns(&mut rig, 0);
+    rig.press(50, Button::Step(4));
+
+    pick(&mut rig, 100, 2, CLEAR_ROW);
+
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(rig.control.project.patterns[1].notes, 1);
+}
+
+#[test]
+fn a_clear_too_big_for_undo_asks_cant_undo() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    let put_in = fill_too_big_for_undo(&mut rig, synth);
+    on_patterns(&mut rig, 0);
+
+    pick(&mut rig, 100, 4, CLEAR_ROW);
+
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::Pattern {
+            action: PatternAction::Clear,
+            slot: 3,
+            count: put_in,
+            undoable: false
+        })
+    );
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Can't undo. Clear pattern 4?", TEXT),
+            (&format!("{put_in} notes"), DIM),
+            ("OK clears, Cancel keeps", DIM)
+        ]
+    ));
+    rig.tap(300, Button::Ok);
+    rig.step(310);
+    assert_eq!(rig.control.project.patterns[3].tracks, [Tree(None); 4]);
+    shift_cancel(&mut rig, 400);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
+}
+
+#[test]
+fn a_clear_while_recording_joins_the_pass() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = recording(&queue);
+    put(&mut rig, 1, 0, &[entered(0, syn_1, 60)]);
+    let cleared = rig.control.project.patterns[1].tracks;
+    rig.hit(24_000, 0, 100);
+    rig.release(25_000, 0);
+    on_patterns(&mut rig, 30_000);
+
+    pick(&mut rig, 40_000, 2, CLEAR_ROW);
+    rig.tap(50_000, Button::Ok);
+    rig.step(50_010);
+    assert_eq!(rig.control.project.patterns[1].tracks, [Tree(None); 4]);
+    assert_eq!(on(&rig, 0).len(), 1);
+
+    shift_cancel(&mut rig, 60_000);
+
+    assert_eq!(on(&rig, 0), []);
+    assert_eq!(rig.control.project.patterns[1].tracks, cleared);
 }

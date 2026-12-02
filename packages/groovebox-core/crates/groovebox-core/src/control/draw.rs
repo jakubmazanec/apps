@@ -390,7 +390,7 @@ impl Control {
                         alert: false,
                         dim: false,
                     },
-                    Entry::ClearPattern => Row {
+                    Entry::ClearPattern(_) => Row {
                         left: "Clear",
                         right: None,
                         alert: false,
@@ -975,14 +975,18 @@ impl Control {
                     "OK pastes, Cancel keeps"
                 }
                 Question::Pattern {
-                    action: PatternAction::Paste,
+                    action,
                     slot,
-                    count: replaced,
+                    count: affected,
                     undoable,
                 } => {
+                    let (verb, answers) = match action {
+                        PatternAction::Paste => ("Paste on", "OK pastes, Cancel keeps"),
+                        PatternAction::Clear => ("Clear", "OK clears, Cancel keeps"),
+                    };
                     write!(
                         question,
-                        "{}Paste on pattern {}?",
+                        "{}{verb} pattern {}?",
                         if undoable { "" } else { "Can't undo. " },
                         self.project
                             .list
@@ -993,11 +997,11 @@ impl Control {
                     .expect("writing to a label never fails");
                     write!(
                         count,
-                        "{replaced} note{}",
-                        if replaced == 1 { "" } else { "s" }
+                        "{affected} note{}",
+                        if affected == 1 { "" } else { "s" }
                     )
                     .expect("writing to a label never fails");
-                    "OK pastes, Cancel keeps"
+                    answers
                 }
             };
             let lines = [

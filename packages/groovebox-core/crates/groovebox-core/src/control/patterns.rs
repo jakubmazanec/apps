@@ -159,16 +159,14 @@ impl Control {
     }
 
     /// PASTE on the pattern in `slot` at `sample` (S12): with no pattern copied it says "Nothing to
-    /// paste" in the accent. A pattern with notes asks first, "Can't undo." first when the
-    /// `cut_cost` of its four trees is over `UNDO_BLOCKS`; otherwise the paste waits, keeping its
-    /// undo, and `step` runs it before any later event (`next_paste`).
+    /// paste" in the accent. A pattern with notes asks first (`ask_pattern`); otherwise the paste
+    /// waits, keeping its undo, and `step` runs it before any later event (`next_paste`).
     pub(super) fn paste_pattern(&mut self, slot: u16, sample: u64, store: &Store<'_>) {
         if !matches!(self.clip, Some(Clipboard::Pattern { .. })) {
             self.say("Nothing to paste", ACCENT);
             return;
         }
-        let Pattern { tracks, notes, .. } = self.project.patterns[usize::from(slot)];
-        if notes == 0 {
+        if self.project.patterns[usize::from(slot)].notes == 0 {
             self.paste = Some(Paste {
                 sample,
                 at: StepCursor { bar: 0, step: 0 },
@@ -177,16 +175,47 @@ impl Control {
                 into: Some(slot),
             });
         } else {
-            self.view.question = Some(Question::Pattern {
-                action: PatternAction::Paste,
-                slot,
-                count: notes,
-                undoable: tracks
-                    .iter()
-                    .map(|&tree| store.cut_cost(tree, Key::at(0, 0), Key::MAX, |_| true))
-                    .sum::<usize>()
-                    <= budget::UNDO_BLOCKS,
-            });
+            self.ask_pattern(PatternAction::Paste, slot, store);
+        }
+    }
+
+    /// Asks `action` on the pattern in `slot`, "Can't undo." first when the `cut_cost` of its four
+    /// trees together is over `UNDO_BLOCKS`, as `ask_clear` counts a whole track's.
+    pub(super) fn ask_pattern(&mut self, action: PatternAction, slot: u16, store: &Store<'_>) {
+        let Pattern { tracks, notes, .. } = self.project.patterns[usize::from(slot)];
+        self.view.question = Some(Question::Pattern {
+            action,
+            slot,
+            count: notes,
+            undoable: tracks
+                .iter()
+                .map(|&tree| store.cut_cost(tree, Key::at(0, 0), Key::MAX, |_| true))
+                .sum::<usize>()
+                <= budget::UNDO_BLOCKS,
+        });
+    }
+
+    /// OK on the Clear question (S13, S15): each track of the pattern in `slot` takes an empty tree
+    /// (`edit`) with its notes counted off, in one change that begins or joins the action
+    /// (`changes`) and whose undo is let go of unless it `keep`s it. The length and "changed" stay.
+    pub(super) fn clear_pattern(
+        &mut self,
+        slot: u16,
+        keep: bool,
+        sample: u64,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        self.changes(store);
+        if !keep {
+            self.forget(store);
+        }
+        for track in 0..4 {
+            let tree = self.project.patterns[usize::from(slot)].tracks[usize::from(track)];
+            for note in store.reader().notes(tree, Key::at(0, 0)) {
+                self.counted(slot, track, note.sound, -1);
+            }
+            self.edit(slot, track, Tree(None), sample, versions, store);
         }
     }
 

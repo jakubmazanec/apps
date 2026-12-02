@@ -190,8 +190,8 @@ pub enum Question {
     /// "Can't undo. Paste on T1?": a paste landing at `at` whose undo of the `count` notes it
     /// replaces is too big to keep (S16).
     Paste { count: u32, at: StepCursor },
-    /// "Paste on pattern 3?": `action` on the pattern in `slot`, of `count` notes (S12). "Can't
-    /// undo. Paste on pattern 3?" unless its undo is `undoable`.
+    /// "Paste on pattern 3?": `action` on the pattern in `slot`, of `count` notes (S12, S13).
+    /// "Can't undo. Paste on pattern 3?" unless its undo is `undoable`.
     Pattern {
         action: PatternAction,
         slot: u16,
@@ -204,6 +204,7 @@ pub enum Question {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PatternAction {
     Paste,
+    Clear,
 }
 
 /// STEP and ROLL's shared cursor, from 0: a bar and a step of it (S5).
