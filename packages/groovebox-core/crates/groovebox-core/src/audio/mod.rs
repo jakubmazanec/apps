@@ -235,6 +235,7 @@ impl Audio {
                         self.slots.set_tempo(run.tempo);
                     }
                     MessageKind::Meter { meter } => self.sequencer.meter(meter, notes),
+                    MessageKind::Queue { meter } => self.sequencer.queue(meter),
                     MessageKind::SetParam {
                         target: Target::Track(track),
                         id,
@@ -295,7 +296,11 @@ impl Audio {
             {
                 versions.pop();
                 room -= 1;
-                self.sequencer.switch(version.track, version.tree, notes);
+                if version.queued {
+                    self.sequencer.queue_tree(version.track, version.tree);
+                } else {
+                    self.sequencer.switch(version.track, version.tree, notes);
+                }
                 let _ = reports.push(Report::Applied {
                     number: version.number,
                     sample: self.position,
@@ -401,7 +406,7 @@ mod tests {
     };
     use crate::project::pool::{SOUND_DEFAULTS, SOUND_VALUES, Sound, SoundNumber};
     use crate::project::track::Effect;
-    use crate::project::{Project, Signature};
+    use crate::project::{FOUR_FOUR, Project, Signature};
     use crate::queue::{Consumer, Producer, Queue};
     use crate::sample_ram::{
         BLOCK, BLOCKS, Blocks, Listed, Listing, SampleRam, Tables, blocks_for,
@@ -464,9 +469,10 @@ mod tests {
             assert_eq!(self.to_audio.push(Message { number, at, kind }), Ok(()));
         }
 
-        /// Sends version `number`: track `track` plays a tree of `notes` from `moment`.
+        /// Sends version `number`: track `track` of the playing pattern, or of the waiting one if
+        /// `queued`, takes a tree of `notes` from `moment`.
         #[allow(unsafe_code)]
-        fn version(&self, number: u32, moment: u64, track: u8, notes: &[Note]) {
+        fn version(&self, number: u32, moment: u64, track: u8, notes: &[Note], queued: bool) {
             // SAFETY: the store and the producer live only for this call, which no render runs
             // during, and the store writes only new blocks, which no tree the audio part has
             // reaches.
@@ -480,6 +486,7 @@ mod tests {
                 moment,
                 track,
                 tree,
+                queued,
             };
             assert_eq!(versions.push(version), Ok(()));
         }
@@ -733,7 +740,7 @@ mod tests {
             );
         }
         rig.send(999, 0, play(0));
-        rig.version(1_000, 0, 0, &[step(0)]);
+        rig.version(1_000, 0, 0, &[step(0)], false);
 
         // The audio part renders on without waiting and takes neither.
         rig.render(64);
@@ -2326,7 +2333,7 @@ mod tests {
         let mut rig = Rig::new(&messages, &reports);
         rig.send(0, 0, new_sound(1));
         rig.send(1, 0, play(0));
-        rig.version(2, 0, 0, &[step(0), step(4)]);
+        rig.version(2, 0, 0, &[step(0), step(4)], false);
 
         let out = rig.render(24_032);
 
@@ -2347,7 +2354,7 @@ mod tests {
         let mut rig = Rig::new(&messages, &reports);
         rig.send(0, 0, new_sound(1));
         rig.send(1, 0, play(0));
-        rig.version(2, 4_000, 0, &[step(0), step(1)]);
+        rig.version(2, 4_000, 0, &[step(0), step(1)], false);
 
         let out = rig.render(6_048);
 
@@ -2377,7 +2384,7 @@ mod tests {
         let (messages, reports) = (Queue::new(), Queue::new());
         let mut rig = Rig::new(&messages, &reports);
         rig.send(0, 0, new_sound(1));
-        rig.version(1, 0, 0, &[step(0), step(1)]);
+        rig.version(1, 0, 0, &[step(0), step(1)], false);
         let stopped = rig.render(128);
 
         rig.send(2, 50, play(50));
@@ -2405,7 +2412,7 @@ mod tests {
         let mut rig = Rig::new(&messages, &reports);
         rig.send(0, 0, new_sound(1));
         rig.send(1, 0, note_of(0, 1, 64, NoteEngine::Synth));
-        rig.version(2, 0, 0, &[step(0)]);
+        rig.version(2, 0, 0, &[step(0)], false);
         rig.send(3, 0, play(0));
         rig.send(4, 1_000, MessageKind::Stop);
 
@@ -2423,7 +2430,7 @@ mod tests {
         let mut rig = Rig::new(&messages, &reports);
         rig.send(0, 0, new_sound(1));
         rig.send(1, 0, play(0));
-        rig.version(2, 0, 0, &[step(4)]);
+        rig.version(2, 0, 0, &[step(4)], false);
         let erased = (0, SoundNumber(1), None);
         rig.send(
             3,
@@ -2468,7 +2475,7 @@ mod tests {
             },
         );
         rig.send(2, 0, play(0));
-        rig.version(3, 0, 0, &[step(0)]);
+        rig.version(3, 0, 0, &[step(0)], false);
 
         // Step 0, due at sample 0, starts nothing.
         assert!(is_silent(&rig.render(128)));
@@ -2517,7 +2524,7 @@ mod tests {
         rig.send(1, 0, new_sound(2));
         rig.send(2, 0, note_of(0, 2, 64, NoteEngine::Synth));
         rig.send(3, 0, play(0));
-        rig.version(4, 0, 0, &[step(0), step(1)]);
+        rig.version(4, 0, 0, &[step(0), step(1)], false);
         rig.send(5, 3_000, delete_sound(1));
 
         let out = rig.render(12_032);
@@ -2540,7 +2547,7 @@ mod tests {
         rig.send(0, 0, engine);
         rig.send(1, 0, play(0));
         rig.send(2, 3_000, MessageKind::ForgetSample { file: FileId(0) });
-        rig.version(3, 0, 0, &[step(0), step(1)]);
+        rig.version(3, 0, 0, &[step(0), step(1)], false);
 
         let before = rig.render(3_008);
         rig.overwrite(0);
@@ -2573,7 +2580,7 @@ mod tests {
                     sound: SoundNumber(2),
                     ..step(0)
                 };
-                rig.version(3, 0, 0, &[note]);
+                rig.version(3, 0, 0, &[note], false);
             } else {
                 rig.send(2, 0, note_of(0, 2, 60, plays(0)));
             }
@@ -2737,7 +2744,7 @@ mod tests {
         let mut rig = Rig::new(&messages, &reports);
         rig.send(0, 0, new_sound(1));
         rig.send(1, 0, play(0));
-        rig.version(2, 0, 0, &[step(0), step(4)]);
+        rig.version(2, 0, 0, &[step(0), step(4)], false);
         rig.send(
             3,
             3_000,
@@ -2762,7 +2769,7 @@ mod tests {
         let mut rig = Rig::new(&messages, &reports);
         rig.send(0, 0, new_sound(1));
         rig.send(1, 0, play(0));
-        rig.version(2, 0, 0, &[step(0)]);
+        rig.version(2, 0, 0, &[step(0)], false);
         rig.send(
             3,
             50_000,
@@ -2779,6 +2786,46 @@ mod tests {
         assert_eq!(
             bits(&rig.render(168_032)),
             played_at(&[0, 96_000, 96_000 + 72_000], 168_032)
+        );
+    }
+
+    #[test]
+    fn a_queued_pattern_plays_from_its_switch() {
+        let (messages, reports) = (Queue::new(), Queue::new());
+        let mut rig = Rig::new(&messages, &reports);
+        rig.send(0, 0, new_sound(1));
+        rig.send(
+            1,
+            0,
+            MessageKind::Meter {
+                meter: Meter {
+                    tick: 0,
+                    bar: 0,
+                    bars: 2,
+                    signature: FOUR_FOUR,
+                },
+            },
+        );
+        rig.send(2, 0, play(0));
+        rig.version(3, 0, 0, &[step(0)], false);
+        rig.send(
+            4,
+            0,
+            MessageKind::Queue {
+                meter: Some(Meter {
+                    tick: 15_360,
+                    bar: 0,
+                    bars: 1,
+                    signature: FOUR_FOUR,
+                }),
+            },
+        );
+        rig.version(5, 0, 0, &[step(4)], true);
+
+        // Tick 17,280, not the playing pattern's step 1 again at 192,000.
+        assert_eq!(
+            bits(&rig.render(216_032)),
+            played_at(&[0, 216_000], 216_032)
         );
     }
 

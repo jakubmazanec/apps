@@ -335,6 +335,7 @@ fn an_event_waits_while_the_version_queue_is_full() {
                 moment: 0,
                 track: 0,
                 tree: Tree(None),
+                queued: false,
             })
             .unwrap();
     }
@@ -443,7 +444,8 @@ fn a_tap_on_an_unlit_step_adds_the_selected_sounds_note_when_let_go() {
             number: 0,
             moment: 9_601 + 1_024,
             track: 0,
-            tree
+            tree,
+            queued: false
         }]
     );
     assert_eq!(notes_in(&rig, tree), [entered(4, synth, 60)]);
@@ -526,7 +528,8 @@ fn a_short_tap_on_a_lit_step_removes_every_note_of_the_sound_in_it() {
             number: 0,
             moment: 101 + 1_024,
             track: 0,
-            tree
+            tree,
+            queued: false
         }]
     );
     assert_eq!(notes_in(&rig, tree), [entered(2, other, 60)]);
@@ -863,7 +866,8 @@ fn the_step_waits_for_reports_while_the_reserve_waits() {
             number: 2,
             moment: 401 + 1_024,
             track: 0,
-            tree
+            tree,
+            queued: false
         }]
     );
     assert_eq!(
@@ -918,7 +922,8 @@ fn a_tap_without_room_says_not_enough_memory() {
             number: 1,
             moment: 501 + 1_024,
             track: 0,
-            tree: Tree(None)
+            tree: Tree(None),
+            queued: false
         }]
     );
     assert_eq!(count(&rig, synth), 0);

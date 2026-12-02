@@ -1259,7 +1259,8 @@ fn the_notes_a_change_no_longer_fits_are_gone_before_the_next_event() {
             number: 4,
             moment: 200 + 1_024,
             track: 0,
-            tree
+            tree,
+            queued: false
         }]
     );
     assert_eq!(notes_in(&rig, tree), [entered(0, synth, 60)]);
@@ -1461,13 +1462,15 @@ fn each_current_track_is_published_once_when_memory_is_plenty() {
                 number: 2,
                 moment: 300 + 1_024,
                 track: 0,
-                tree: tree(&rig, 0, 0)
+                tree: tree(&rig, 0, 0),
+                queued: false
             },
             Version {
                 number: 3,
                 moment: 300 + 1_024,
                 track: 2,
-                tree: Tree(None)
+                tree: Tree(None),
+                queued: false
             }
         ]
     );
@@ -1521,7 +1524,8 @@ fn a_removal_short_of_ready_blocks_publishes_and_waits() {
             number: 6,
             moment: 400 + 1_024,
             track: 0,
-            tree
+            tree,
+            queued: false
         }]
     );
     assert_eq!(notes_in(&rig, tree), [bar_2(12), bar_2(14)]);
@@ -1538,7 +1542,8 @@ fn a_removal_short_of_ready_blocks_publishes_and_waits() {
             number: 7,
             moment: 400 + 1_024,
             track: 0,
-            tree: Tree(None)
+            tree: Tree(None),
+            queued: false
         }]
     );
     assert_eq!(rig.sent(), [message(8, 500, MessageKind::Silence)]);
@@ -1627,7 +1632,8 @@ fn a_removal_short_of_ready_blocks_with_none_waiting_goes_on() {
             number: 3,
             moment: 200 + 1_024,
             track: 0,
-            tree: Tree(None)
+            tree: Tree(None),
+            queued: false
         }]
     );
 

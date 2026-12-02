@@ -903,6 +903,7 @@ fn the_first_beat_puts_its_takes_in_as_an_event_of_its_own() {
                 moment: 0,
                 track: 0,
                 tree: Tree(None),
+                queued: false,
             })
             .unwrap();
     }

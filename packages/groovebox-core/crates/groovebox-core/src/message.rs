@@ -18,8 +18,8 @@ pub const VERSION_QUEUE: usize = 64;
 /// sends `StopPreview`, up to seven values and `SoundEngine`, and ENGINE to Synth up to eight values
 /// and `SoundEngine`. It handles an event only while the message queue has room for this many.
 pub const MAX_MESSAGES_PER_EVENT: usize = 9;
-/// The most versions one event sends: one for each track of the current pattern.
-pub const MAX_VERSIONS_PER_EVENT: usize = 4;
+/// The most versions one event sends: one for each track of the playing and the waiting pattern.
+pub const MAX_VERSIONS_PER_EVENT: usize = 8;
 
 /// A control message for the audio part. The audio part applies it at the first chunk start at or
 /// after `at`.
@@ -30,14 +30,16 @@ pub struct Message {
     pub kind: MessageKind,
 }
 
-/// Track `track` of the current pattern plays `tree` from the first chunk start at or after
-/// `moment`. Numbered from the messages' count.
+/// Track `track` of the playing pattern, or of the waiting one, takes `tree` from the first chunk
+/// start at or after `moment`. Numbered from the messages' count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Version {
     pub number: u32,
     pub moment: u64,
     pub track: u8,
     pub tree: Tree,
+    /// Whether `tree` is the waiting pattern's.
+    pub queued: bool,
 }
 
 /// The number of a note: they count up from 0 and are never reused, so a `NoteOff` ends exactly
@@ -146,6 +148,11 @@ pub enum MessageKind {
     /// once (S13).
     Meter {
         meter: Meter,
+    },
+    /// While playing, the pattern of `meter`'s bars waits to take over at its tick with the queued
+    /// trees, or with none no pattern waits (S1).
+    Queue {
+        meter: Option<Meter>,
     },
     /// The slot clears and takes `effect` at its defaults.
     SlotEffect {

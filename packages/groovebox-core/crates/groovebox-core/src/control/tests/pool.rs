@@ -985,13 +985,15 @@ fn deleting_a_sound_removes_its_notes_from_every_track() {
                 number: 0,
                 moment: 40 + 1_024,
                 track: 0,
-                tree: t1
+                tree: t1,
+                queued: false
             },
             Version {
                 number: 1,
                 moment: 40 + 1_024,
                 track: 2,
-                tree: t3
+                tree: t3,
+                queued: false
             }
         ]
     );

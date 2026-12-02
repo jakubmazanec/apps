@@ -90,7 +90,8 @@ fn shift_cancel_takes_back_a_tapped_note_and_again_puts_it_back() {
             number: 1,
             moment: 1_000 + budget::EDIT_LEAD as u64,
             track: 0,
-            tree: Tree(None)
+            tree: Tree(None),
+            queued: false
         }]
     );
     assert_eq!(said(&rig), Some(("Undo", ACCENT)));
@@ -651,7 +652,8 @@ fn undo_of_a_length_cut_while_playing_takes_hold_at_the_next_bar_line() {
             number: 4,
             moment: 300_000 + budget::EDIT_LEAD as u64,
             track: 0,
-            tree: cut
+            tree: cut,
+            queued: false
         }]
     );
     assert_eq!(

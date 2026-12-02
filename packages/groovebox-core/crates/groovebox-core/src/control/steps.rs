@@ -292,6 +292,7 @@ impl Control {
                 moment: self.moment,
                 track,
                 tree,
+                queued: false,
             })
             .expect("the step leaves room for every version of an event");
         store.hold(tree);

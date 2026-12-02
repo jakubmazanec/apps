@@ -118,9 +118,15 @@ pub struct Sequencer {
     waiting_meter: Option<Meter>,
     /// Waits in the waiting meter's place when that one takes over: none unless one waits.
     queued_meter: Option<Meter>,
+    /// The meter of a waiting pattern, from its tick bar 1 of `bars`: none while none waits.
+    switch: Option<Meter>,
+    /// The waiting pattern's trees, which take over with `switch`.
+    queued: [Tree; 4],
     /// The meter in force before the last switch or meter took over, which places the ticks from
     /// its own tick up to the one in force (S11): none after PLAY and STOP.
     previous: Option<Meter>,
+    /// The trees a takeover replaced, until `take_ended` (S15).
+    ended: Option<[Tree; 4]>,
     tracks: [Track; 4],
     /// The tick of the next beat.
     beat: u64,
@@ -149,7 +155,10 @@ impl Sequencer {
             },
             waiting_meter: None,
             queued_meter: None,
+            switch: None,
+            queued: [Tree(None); 4],
             previous: None,
+            ended: None,
             tracks: [Track {
                 tree: Tree(None),
                 cursor: Cursor::END,
@@ -170,13 +179,15 @@ impl Sequencer {
     /// waiting run is dropped; every erase goes on in the new run, as it matches notes and not
     /// ticks, and a first PLAY finds none, as `stop` dropped them (S9). Without `count_in` tick 0
     /// of the run is the start of bar 0; with it the beats start at the run's tick and the pattern
-    /// one bar later, at bar `run.tick / bar_ticks` (S4).
+    /// one bar later, at bar `run.tick / bar_ticks` (S4). A waiting switch is dropped and the
+    /// queued trees are kept (S5).
     pub fn play(&mut self, run: Run, count_in: bool, notes: &NoteReader<'_>) {
         // shortcut: an erase let go less than `EDIT_LEAD` before a jump keeps its sound silent in
         // the new run until its `until`, so a note its removal does not take can be silent once;
         // drop ended entries at `play` if that is heard
         self.run = Some(run);
         self.waiting_run = None;
+        self.switch = None;
         self.due = run.tick;
         // A let, as the call borrows the whole sequencer.
         let latest = self
@@ -199,8 +210,9 @@ impl Sequencer {
         }
     }
 
-    /// Ends every sounding note, then stops. The latest waiting meter takes over at once, a
-    /// waiting run is dropped and so is every erase (S9).
+    /// Ends every sounding note, then stops. A waiting switch takes over at once with its trees,
+    /// else the latest waiting meter does (answer 1); a waiting run is dropped and so is every
+    /// erase (S9).
     pub fn stop(&mut self, mut out: impl FnMut(Event)) {
         for sounding in self.table.iter_mut().filter_map(Option::take) {
             out(Event::End(sounding));
@@ -209,13 +221,17 @@ impl Sequencer {
         self.waiting_run = None;
         self.erases = [None; 2 * ERASES];
         self.previous = None;
+        if self.switch.is_some() {
+            self.take_queued();
+        }
         self.meter = Meter {
             tick: 0,
             bar: 0,
-            // Both are taken: `or`'s argument runs in any case.
+            // All are taken: `or`'s argument runs in any case.
             ..self
-                .queued_meter
+                .switch
                 .take()
+                .or(self.queued_meter.take())
                 .or(self.waiting_meter.take())
                 .unwrap_or(self.meter)
         };
@@ -288,6 +304,31 @@ impl Sequencer {
         }
     }
 
+    /// Playing, `meter` waits to take over at its tick with the queued trees; none drops it and
+    /// keeps the trees. Stopped it is never sent (S1).
+    pub fn queue(&mut self, meter: Option<Meter>) {
+        self.switch = meter;
+    }
+
+    /// The waiting pattern's track `track` takes `tree`.
+    pub fn queue_tree(&mut self, track: u8, tree: Tree) {
+        self.queued[usize::from(track)] = tree;
+    }
+
+    pub fn queued_tree(&self, track: u8) -> Tree {
+        self.queued[usize::from(track)]
+    }
+
+    /// The tick of the waiting switch.
+    pub fn switch_tick(&self) -> Option<u64> {
+        self.switch.map(|meter| meter.tick)
+    }
+
+    /// The trees the last takeover replaced, once.
+    pub fn take_ended(&mut self) -> Option<[Tree; 4]> {
+        self.ended.take()
+    }
+
     /// Playing, `run` takes over at its tick, replacing a waiting one; one whose tick has passed
     /// takes over at once, and the notes and beats already given are not given again. Stopped,
     /// nothing.
@@ -344,9 +385,41 @@ impl Sequencer {
         )
     }
 
+    /// The tick where the music next starts its pattern's bar 1 at `sample` or later, counting the
+    /// waiting meters; during the count-in the pattern's start. Only while playing (S3, S4).
+    pub fn next_start(&self, sample: u64) -> u64 {
+        let from = self.due_tick(sample);
+        if from < self.meter.tick {
+            return self.meter.tick;
+        }
+        // Under `meter` from `from` or its tick: that tick if it starts bar 1, else the next pass.
+        let start = |meter: Meter| {
+            let tick = from.max(meter.tick);
+            match meter.locate(tick) {
+                (_, 0, 0) => tick,
+                (pass, ..) => {
+                    meter.tick
+                        + ((pass + 1) * u64::from(meter.bars) - u64::from(meter.bar))
+                            * u64::from(meter.signature.bar_ticks())
+                }
+            }
+        };
+        [self.waiting_meter, self.queued_meter]
+            .into_iter()
+            .flatten()
+            .fold(start(self.meter), |next, meter| {
+                if meter.tick <= next {
+                    start(meter)
+                } else {
+                    next
+                }
+            })
+    }
+
     /// Every event due by `until`, in sample order: at one sample ends before starts (S14), and
     /// tracks in order, with the beat between them (S7). A waiting meter takes over at its tick
-    /// before the events there, and a waiting run maps the ticks from its own on; a note's end goes
+    /// before the events there, a waiting switch before that with the queued trees, dropping the
+    /// waiting meters (S4), and a waiting run maps the ticks from its own on; a note's end goes
     /// by the run of its start, so a note sounding when a run takes over keeps its end. Then
     /// nothing at `until` or before is due again, and an `until` earlier than the one before leaves
     /// due what was. Each start takes the next number with the top bit set (S24); a full table
@@ -368,11 +441,19 @@ impl Sequencer {
                     Some((self.sample(run, tick), t, tick, note))
                 })
                 .min_by_key(|&(sample, t, ..)| (sample, t));
-            if let Some(meter) = self.waiting_meter.filter(|meter| {
+            let due = |meter: &Meter| {
                 self.sample(run, meter.tick) <= until
                     && meter.tick <= self.beat
                     && start.is_none_or(|(_, _, tick, _)| meter.tick <= tick)
-            }) {
+            };
+            if let Some(switch) = self.switch.filter(due) {
+                self.take_queued();
+                self.switch = None;
+                self.queued_meter = None;
+                self.take(switch, switch.tick, notes);
+                continue;
+            }
+            if let Some(meter) = self.waiting_meter.filter(due) {
                 self.take(meter, meter.tick, notes);
                 continue;
             }
@@ -508,8 +589,9 @@ impl Sequencer {
         }
     }
 
-    /// The bar and the place of `tick` in the pattern, counting the waiting meters and the one that
-    /// ended last, on across passes: none before the pattern's start or that one's tick (S10, S11).
+    /// The bar and the place of `tick` in the pattern, counting the waiting switch and meters and
+    /// the one that ended last, on across passes: none before the pattern's start or that one's
+    /// tick (S10, S11).
     pub fn place(&self, tick: u64) -> Option<(u16, u32)> {
         (tick >= self.previous.unwrap_or(self.meter).tick).then(|| {
             let (_, bar, place) = self.meter_at(tick).locate(tick);
@@ -524,10 +606,11 @@ impl Sequencer {
         self.tick_at(sample) + self.meter.beat() / 2 < self.beat
     }
 
-    /// The meter that holds `tick`, counting the waiting ones and the one that ended last; the
-    /// meter in force for a tick before them all.
+    /// The meter that holds `tick`, counting the waiting switch ahead of the waiting meters, which
+    /// it drops, and the one that ended last; the meter in force for a tick before them all.
     fn meter_at(&self, tick: u64) -> Meter {
         [
+            self.switch,
             self.queued_meter,
             self.waiting_meter,
             Some(self.meter),
@@ -563,6 +646,18 @@ impl Sequencer {
     fn take_passed_run(&mut self) {
         if let Some(run) = self.waiting_run.take_if(|run| run.tick < self.due) {
             self.run = Some(run);
+        }
+    }
+
+    /// The queued trees take over, and the ones they replace wait for `take_ended`.
+    fn take_queued(&mut self) {
+        self.ended = Some(self.tracks.map(|track| track.tree));
+        for (track, tree) in self
+            .tracks
+            .iter_mut()
+            .zip(core::mem::replace(&mut self.queued, [Tree(None); 4]))
+        {
+            track.tree = tree;
         }
     }
 
@@ -1802,6 +1897,177 @@ mod tests {
         rig.sequencer
             .play(Run { tick: 7_680, ..RUN }, false, &rig.notes);
         assert_eq!(rig.sequencer.place(7_679), None);
+    }
+
+    /// Track 0's waiting tree of `notes`, held.
+    fn queued(rig: &mut Rig<'_>, notes: impl IntoIterator<Item = Note>) {
+        let tree = notes
+            .into_iter()
+            .fold(Tree(None), |tree, note| rig.store.insert(tree, note).0);
+        rig.store.hold(tree);
+        rig.sequencer.queue_tree(0, tree);
+    }
+
+    #[test]
+    fn a_waiting_pattern_takes_over_where_the_playing_one_next_starts() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(
+            &ram,
+            Meter {
+                bars: 2,
+                ..FOUR_BARS
+            },
+            [step(0)],
+        );
+        queued(&mut rig, [step(4)]);
+        rig.sequencer.queue(Some(Meter {
+            tick: 15_360,
+            bars: 1,
+            ..FOUR_BARS
+        }));
+
+        // Up to tick 25,600: pattern 1's step 1, then the new pattern's step 5 at 17,280 and
+        // 24,960.
+        assert_eq!(
+            rig.starts(320_000),
+            [(0, 1, 60, 0), (0, 1, 60, 1_920), (0, 1, 60, 1_920)]
+        );
+        assert_eq!(rig.sequencer.switch_tick(), None);
+        assert!(rig.sequencer.take_ended().is_some());
+        assert_eq!(rig.sequencer.take_ended(), None);
+        assert_eq!(rig.sequencer.place(15_359), Some((1, 7_679)));
+    }
+
+    #[test]
+    fn a_switch_takes_over_before_a_meter_at_its_tick() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(
+            &ram,
+            Meter {
+                bars: 2,
+                ..FOUR_BARS
+            },
+            [step(0)],
+        );
+        queued(&mut rig, [step(4)]);
+        rig.sequencer.queue(Some(Meter {
+            tick: 15_360,
+            bars: 1,
+            ..FOUR_BARS
+        }));
+
+        rig.sequencer.meter(
+            Meter {
+                tick: 15_360,
+                bar: 2,
+                bars: 4,
+                ..FOUR_BARS
+            },
+            &rig.notes,
+        );
+
+        assert_eq!(
+            rig.starts(320_000),
+            [(0, 1, 60, 0), (0, 1, 60, 1_920), (0, 1, 60, 1_920)]
+        );
+        assert_eq!(rig.sequencer.place(23_040), Some((0, 0)));
+    }
+
+    #[test]
+    fn the_next_start_counts_the_waiting_meters() {
+        let ram = NoteRam::boxed();
+        let rig = Rig::with(&ram, FOUR_BARS, [step(0)]);
+        // Samples 100,000 (bar 2) and 400,000 (tick 32,000, past the first end).
+        assert_eq!(rig.sequencer.next_start(100_000), 30_720);
+        assert_eq!(rig.sequencer.next_start(400_000), 61_440);
+
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(&ram, FOUR_BARS, [step(0)]);
+        rig.sequencer.meter(
+            Meter {
+                tick: 15_360,
+                bars: 2,
+                ..FOUR_BARS
+            },
+            &rig.notes,
+        );
+        assert_eq!(rig.sequencer.next_start(100_000), 15_360);
+
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(&ram, FOUR_BARS, [step(0)]);
+        rig.sequencer.meter(
+            Meter {
+                tick: 23_040,
+                bar: 3,
+                bars: 8,
+                ..FOUR_BARS
+            },
+            &rig.notes,
+        );
+        assert_eq!(rig.sequencer.next_start(100_000), 61_440);
+
+        let ram = NoteRam::boxed();
+        let rig = Rig::with(&ram, FOUR_BARS, [step(0)]).counting_in(0);
+        assert_eq!(rig.sequencer.next_start(100), 7_680);
+    }
+
+    #[test]
+    fn stop_lets_a_waiting_pattern_take_over_at_once() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(
+            &ram,
+            Meter {
+                bars: 2,
+                ..FOUR_BARS
+            },
+            [step(0)],
+        );
+        let playing = rig.sequencer.tree(0);
+        queued(&mut rig, [step(4)]);
+        let waiting = rig.sequencer.queued_tree(0);
+        rig.sequencer.queue(Some(Meter {
+            tick: 15_360,
+            bars: 1,
+            ..FOUR_BARS
+        }));
+
+        rig.sequencer.stop(|_| {});
+
+        assert_eq!(rig.sequencer.tree(0), waiting);
+        assert_eq!(rig.sequencer.queued_tree(0), Tree(None));
+        assert_eq!(
+            rig.sequencer.take_ended(),
+            Some([playing, Tree(None), Tree(None), Tree(None)])
+        );
+        rig.sequencer.play(RUN, false, &rig.notes);
+        // Ticks 1,920 and 9,600.
+        assert_eq!(rig.starts(120_000), [(0, 1, 60, 1_920), (0, 1, 60, 1_920)]);
+    }
+
+    #[test]
+    fn play_drops_the_waiting_switch_and_keeps_its_trees() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(
+            &ram,
+            Meter {
+                bars: 2,
+                ..FOUR_BARS
+            },
+            [step(0)],
+        );
+        queued(&mut rig, [step(4)]);
+        let waiting = rig.sequencer.queued_tree(0);
+        rig.sequencer.queue(Some(Meter {
+            tick: 15_360,
+            bars: 1,
+            ..FOUR_BARS
+        }));
+
+        rig.sequencer.play(RUN, false, &rig.notes);
+
+        assert_eq!(rig.sequencer.switch_tick(), None);
+        assert_eq!(rig.sequencer.queued_tree(0), waiting);
+        assert_eq!(rig.starts(192_000), [(0, 1, 60, 0), (0, 1, 60, 0)]);
     }
 
     #[test]
