@@ -1,13 +1,17 @@
 //! SHIFT + step switches patterns, and the step buttons show them while SHIFT is held. At 120 BPM
 //! in 4/4 a bar is 96,000 samples.
 
-use super::pattern::{count, entered, put, versions};
+use super::pattern::{count, entered, notes_in, put, ready, versions};
 use super::record::shows_header;
 use super::step_view::on_tracks;
-use super::timing::{choose, meter, on_bars};
+use super::timing::{choose, meter, on_bars, playing_4_bars};
+use super::undo::shift_cancel;
 use super::*;
 use crate::control::lanes::Lane;
 use crate::project::FOUR_FOUR;
+use crate::sequencer::{Meter, Run};
+use crate::store::Tree;
+use crate::store::note::Note;
 
 /// SHIFT held over a tap of step `step` (from 0) at `sample`, stepped past.
 pub(super) fn shift_step(rig: &mut Rig<'_>, sample: u64, step: u8) {
@@ -15,6 +19,32 @@ pub(super) fn shift_step(rig: &mut Rig<'_>, sample: u64, step: u8) {
     rig.tap(sample, Button::Step(step));
     rig.let_go(sample + 2, Button::Shift);
     rig.step(sample + 3);
+}
+
+/// The `Queue` of a pattern of `bars` bars of 4/4 that waits to take over at tick `tick`.
+fn waiting(tick: u64, bars: u16) -> MessageKind {
+    MessageKind::Queue {
+        meter: Some(Meter {
+            tick,
+            bar: 0,
+            bars,
+            signature: FOUR_FOUR,
+        }),
+    }
+}
+
+/// The versions numbered from `first` in which the four tracks take `trees` at `moment`, queued
+/// or not.
+fn four(first: u32, moment: u64, trees: [Tree; 4], queued: bool) -> Vec<Version> {
+    (0..4)
+        .map(|track| Version {
+            number: first + u32::from(track),
+            moment,
+            track,
+            tree: trees[usize::from(track)],
+            queued,
+        })
+        .collect()
 }
 
 #[test]
@@ -29,18 +59,7 @@ fn stopped_shift_and_a_step_switch_at_once() {
     assert_eq!((rig.control.project.pattern, rig.control.playing), (1, 1));
     assert_eq!(rig.sent(), [message(0, 100, meter(0, 0, 1, FOUR_FOUR))]);
     let trees = rig.control.project.patterns[1].tracks;
-    assert_eq!(
-        versions(&mut rig),
-        (0..4)
-            .map(|track| Version {
-                number: 1 + u32::from(track),
-                moment: 100 + 1_024,
-                track,
-                tree: trees[usize::from(track)],
-                queued: false,
-            })
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(versions(&mut rig), four(1, 100 + 1_024, trees, false));
     assert!(shows_header(&rig.control, ["P2", "1/1", "120.0"], None));
 }
 
@@ -96,6 +115,23 @@ fn shift_and_the_current_patterns_step_or_a_held_step_do_nothing() {
     assert_eq!(versions(&mut rig), []);
     assert_eq!((rig.control.project.pattern, rig.control.playing), (0, 0));
     assert!(rig.control.held_values.is_some());
+}
+
+#[test]
+fn shift_and_a_step_do_nothing_while_cancel_or_copy_decides() {
+    for holder in [Button::Cancel, Button::Copy] {
+        let queue = Queue::new();
+        let mut rig = Rig::new(&queue);
+
+        rig.press(100, holder);
+        shift_step(&mut rig, 200, 1);
+        rig.let_go(300, holder);
+        rig.step(310);
+
+        assert_eq!(rig.sent(), []);
+        assert_eq!(versions(&mut rig), []);
+        assert_eq!((rig.control.project.pattern, rig.control.playing), (0, 0));
+    }
 }
 
 #[test]
@@ -163,4 +199,486 @@ fn holding_shift_lights_the_patterns_with_notes_and_the_playing_one() {
     rig.let_go(310, Button::Shift);
     rig.step(320);
     assert_eq!(rig.lit(), [pad(0), track(0)]);
+}
+
+#[test]
+fn playing_a_switch_waits_for_the_end_of_the_pattern() {
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    put(&mut rig, 1, 0, &[entered(4, synth, 60)]);
+    rig.control.project.patterns[1].bars = 4;
+    let trees = rig.control.project.patterns[1].tracks;
+    // STEP, whose header the test reads.
+    rig.menu(150_000, 0);
+
+    shift_step(&mut rig, 200_000, 1);
+
+    assert_eq!(rig.sent(), [message(6, 200_000, waiting(30_720, 4))]);
+    assert_eq!(versions(&mut rig), four(2, 200_000 + 1_024, trees, true));
+    assert_eq!(
+        (rig.control.project.pattern, rig.control.queued),
+        (0, Some(1))
+    );
+    assert!(shows_header(
+        &rig.control,
+        ["P1→2", "3/4 ▶3", "120.0"],
+        None
+    ));
+    // The beat from 192,100 is lit up to 204,100.
+    rig.press(201_000, Button::Shift);
+    rig.step(201_010);
+    assert!(rig.lit().contains(&step(1)));
+    rig.step(210_000);
+    assert!(!rig.lit().contains(&step(1)));
+    rig.let_go(210_010, Button::Shift);
+
+    rig.step(384_100);
+
+    assert_eq!(
+        (
+            rig.control.project.pattern,
+            rig.control.playing,
+            rig.control.queued
+        ),
+        (1, 1, None)
+    );
+    assert_eq!(versions(&mut rig), four(7, 384_100 + 1_024, trees, false));
+    assert!(shows_header(&rig.control, ["P2", "1/4 ▶1", "120.0"], None));
+}
+
+#[test]
+fn a_switch_inside_the_lead_waits_for_the_next_end() {
+    // The moment 1,024 later plus a chunk of 32 is past the end at 384,100, or still before it.
+    for (sample, tick) in [(384_100 - 1_000, 61_440), (384_100 - 1_100, 30_720)] {
+        let queue = Queue::new();
+        let mut rig = playing_4_bars(&queue);
+
+        shift_step(&mut rig, sample, 1);
+
+        assert_eq!(rig.sent(), [message(6, sample, waiting(tick, 4))]);
+    }
+}
+
+#[test]
+fn the_playing_patterns_step_drops_the_wait_and_another_replaces_it() {
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    put(&mut rig, 2, 0, &[entered(4, synth, 60)]);
+    rig.control.project.patterns[2].bars = 4;
+    rig.menu(150_000, 0);
+    shift_step(&mut rig, 200_000, 1);
+    rig.sent();
+    versions(&mut rig);
+
+    shift_step(&mut rig, 210_000, 2);
+    assert_eq!(rig.sent(), [message(11, 210_000, waiting(30_720, 4))]);
+    let trees = rig.control.project.patterns[2].tracks;
+    assert_eq!(versions(&mut rig), four(7, 210_000 + 1_024, trees, true));
+    assert_eq!(rig.control.queued, Some(2));
+
+    shift_step(&mut rig, 220_000, 0);
+    assert_eq!(
+        rig.sent(),
+        [message(16, 220_000, MessageKind::Queue { meter: None })]
+    );
+    assert_eq!(
+        versions(&mut rig),
+        four(12, 220_000 + 1_024, [Tree(None); 4], true)
+    );
+    assert_eq!(rig.control.queued, None);
+    assert!(shows_header(&rig.control, ["P1", "3/4 ▶3", "120.0"], None));
+
+    shift_step(&mut rig, 230_000, 1);
+    assert_eq!(rig.sent().len(), 1);
+    assert_eq!(versions(&mut rig).len(), 4);
+    shift_step(&mut rig, 240_000, 1);
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+}
+
+#[test]
+fn stop_makes_the_waiting_pattern_current() {
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    put(&mut rig, 1, 0, &[entered(0, synth, 60)]);
+    rig.control.project.patterns[1].bars = 4;
+    let trees = rig.control.project.patterns[1].tracks;
+    rig.menu(150_000, 0);
+    shift_step(&mut rig, 160_000, 1);
+    rig.sent();
+    versions(&mut rig);
+
+    rig.tap(200_000, Button::Stop);
+    rig.step(200_010);
+
+    assert_eq!(rig.sent(), [message(7, 200_000, MessageKind::Stop)]);
+    assert_eq!(versions(&mut rig), four(8, 200_000 + 1_024, trees, false));
+    assert_eq!(
+        (
+            rig.control.project.pattern,
+            rig.control.playing,
+            rig.control.queued
+        ),
+        (1, 1, None)
+    );
+
+    rig.tap(300_000, Button::Play);
+    rig.step(300_010);
+    assert_eq!(
+        rig.sent(),
+        [message(
+            12,
+            300_000,
+            MessageKind::Play {
+                run: Run {
+                    anchor: 300_000,
+                    tick: 0,
+                    tempo: 12_000
+                },
+                count_in: false
+            }
+        )]
+    );
+    assert_eq!(rig.control.player.tree(0), trees[0]);
+    assert!(
+        rig.control
+            .player
+            .sounding()
+            .any(|note| note.sound == synth)
+    );
+    assert!(shows_header(&rig.control, ["P2", "1/4 ▶1", "120.0"], None));
+}
+
+#[test]
+fn a_jump_or_a_length_change_moves_the_switch() {
+    // SHIFT + PLAY in bar 2, which plays from 96,100: the new run reaches tick 30,720 288,000
+    // samples after the press.
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    shift_step(&mut rig, 120_000, 1);
+    rig.sent();
+    rig.press(150_000, Button::Shift);
+    rig.tap(150_000, Button::Play);
+    rig.let_go(150_002, Button::Shift);
+    rig.step(150_010);
+    assert_eq!(
+        rig.sent(),
+        [
+            message(
+                7,
+                150_000,
+                MessageKind::Play {
+                    run: Run {
+                        anchor: 150_000,
+                        tick: 7_680,
+                        tempo: 12_000
+                    },
+                    count_in: false
+                }
+            ),
+            message(8, 150_000, waiting(30_720, 4))
+        ]
+    );
+    assert_eq!(rig.control.player.sample_at(30_720), 150_000 + 288_000);
+
+    // LENGTH chosen in bar 2 takes hold at bar 3, from tick 15,360: 8 bars play on to 61,440,
+    // and 1 bar starts bar 1 again there.
+    for (moves, bar, bars, end) in [
+        (&[Button::Down][..], 2, 8, 61_440),
+        (&[Button::Up, Button::Up], 0, 1, 15_360),
+    ] {
+        let queue = Queue::new();
+        let mut rig = playing_4_bars(&queue);
+        shift_step(&mut rig, 120_000, 1);
+        rig.sent();
+
+        choose(&mut rig, 150_000, 0, moves);
+        rig.step(150_010);
+
+        assert_eq!(
+            rig.sent(),
+            [
+                message(7, 150_000, meter(15_360, bar, bars, FOUR_FOUR)),
+                message(8, 150_000, waiting(end, 4))
+            ]
+        );
+    }
+}
+
+#[test]
+fn a_switch_in_the_count_in_waits_for_the_first_beat() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.synth_on(0);
+    // REC armed and COUNT-IN at 1 bar: the pattern starts at 96,000.
+    rig.press(0, Button::Rec);
+    rig.press(0, Button::Play);
+    rig.let_go(1, Button::Rec);
+    rig.let_go(1, Button::Play);
+
+    shift_step(&mut rig, 10_000, 1);
+
+    assert_eq!(
+        rig.sent(),
+        [
+            message(
+                0,
+                0,
+                MessageKind::Play {
+                    run: Run {
+                        anchor: 0,
+                        tick: 0,
+                        tempo: 12_000
+                    },
+                    count_in: true
+                }
+            ),
+            message(5, 10_000, waiting(7_680, 1))
+        ]
+    );
+    rig.hit(100_000, 0, 100);
+    rig.release(101_000, 0);
+    rig.step(101_010);
+    assert_eq!((rig.control.project.pattern, rig.control.playing), (1, 1));
+    assert_eq!(
+        notes_in(&rig, rig.control.project.patterns[1].tracks[0]).len(),
+        1
+    );
+    assert_eq!(rig.control.project.patterns[0].tracks[0], Tree(None));
+}
+
+#[test]
+fn following_moves_to_the_new_pattern_and_otherwise_keeps_the_bar() {
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    rig.menu(10_000, 0);
+    shift_step(&mut rig, 200_000, 1);
+    rig.step(384_200);
+    assert!(shows_header(&rig.control, ["P2", "1/4 ▶1", "120.0"], None));
+
+    // The cursor on bar 3 with SHIFT + right twice in bar 1.
+    for (bars, shown) in [(4, "3/4 ▶1"), (2, "2/2 ▶1")] {
+        let queue = Queue::new();
+        let mut rig = playing_4_bars(&queue);
+        let pattern_2 = &mut rig.control.project.patterns[1];
+        (pattern_2.bars, pattern_2.changed) = (bars, true);
+        rig.menu(10_000, 0);
+        rig.press(20_000, Button::Shift);
+        rig.tap(20_010, Button::Right);
+        rig.tap(20_020, Button::Right);
+        rig.let_go(20_030, Button::Shift);
+        rig.step(20_040);
+        assert!(!rig.control.view.following);
+
+        shift_step(&mut rig, 200_000, 1);
+        rig.step(384_200);
+
+        assert!(shows_header(&rig.control, ["P2", shown, "120.0"], None));
+    }
+}
+
+#[test]
+fn a_held_step_or_the_open_panel_keeps_the_pattern_until_let_go() {
+    // Pattern 1's note in bar 4, sixteenth 5.
+    let note = |synth| Note {
+        bar: 3,
+        ..entered(4, synth, 60)
+    };
+
+    // Step 5 down in bar 4 over the takeover.
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    let synth = rig.synth_on(0);
+    put(&mut rig, 0, 0, &[note(synth)]);
+    shift_step(&mut rig, 200_000, 1);
+    rig.press(380_000, Button::Step(4));
+    rig.step(384_200);
+    versions(&mut rig);
+    assert_eq!((rig.control.project.pattern, rig.control.playing), (0, 1));
+    rig.turn(390_000, 1, -27);
+    rig.step(390_010);
+    assert_eq!(
+        notes_in(&rig, rig.control.project.patterns[0].tracks[0]),
+        [Note {
+            velocity: 100,
+            ..note(synth)
+        }]
+    );
+    assert_eq!(versions(&mut rig), []);
+    rig.let_go(395_000, Button::Step(4));
+    rig.step(395_010);
+    assert_eq!(rig.control.project.pattern, 1);
+
+    // The NOTE panel opened with OK on the note's cell in bar 4.
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    let synth = rig.synth_on(0);
+    put(&mut rig, 0, 0, &[note(synth)]);
+    rig.menu(10_000, 0);
+    rig.control.view.steps.step = 4;
+    shift_step(&mut rig, 200_000, 1);
+    rig.tap(380_000, Button::Ok);
+    rig.step(380_010);
+    assert!(rig.control.view.note_panel.is_some());
+    rig.step(384_200);
+    versions(&mut rig);
+    assert_eq!((rig.control.project.pattern, rig.control.playing), (0, 1));
+    picture(&rig.control);
+    rig.turn(390_000, 1, -27);
+    rig.step(390_010);
+    assert_eq!(
+        notes_in(&rig, rig.control.project.patterns[0].tracks[0]),
+        [Note {
+            velocity: 100,
+            ..note(synth)
+        }]
+    );
+    assert_eq!(versions(&mut rig), []);
+    picture(&rig.control);
+    rig.tap(395_000, Button::Cancel);
+    rig.step(395_010);
+    assert_eq!(rig.control.view.note_panel, None);
+    assert_eq!(rig.control.project.pattern, 1);
+}
+
+#[test]
+#[allow(unsafe_code)]
+fn a_switched_away_tree_waits_for_its_replacements_report() {
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    rig.synth_on(0);
+    rig.tap(150_000, Button::Step(0));
+    shift_step(&mut rig, 200_000, 1);
+    rig.step(384_200);
+    // The tap's, the four queued and the four the takeover sent again.
+    let sent = versions(&mut rig);
+    let republished = &sent[5..];
+    assert_eq!(republished.len(), 4);
+
+    {
+        // SAFETY: the version producer and the store live only for this block, and the rig has
+        // no audio part.
+        let (mut versions, mut store) = unsafe { (rig.versions.producer(), rig.notes.store()) };
+        rig.control
+            .replace(0, 0, Tree(None), 384_300, &mut versions, &mut store);
+    }
+    let before = ready(&rig);
+    for version in &republished[..3] {
+        rig.applied(version.number, 385_200);
+    }
+    assert_eq!(ready(&rig), before);
+    rig.applied(republished[3].number, 385_200);
+
+    assert_eq!(ready(&rig), before + 1);
+}
+
+#[test]
+fn an_erase_goes_on_across_a_switch() {
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    let hat = rig.synth_on(0);
+    let hats: Vec<Note> = (0..4)
+        .flat_map(|bar| {
+            (0..16).map(move |sixteenth| Note {
+                bar,
+                ..entered(sixteenth, hat, 60)
+            })
+        })
+        .collect();
+    put(&mut rig, 0, 0, &hats);
+    put(&mut rig, 1, 0, &hats);
+    rig.control.project.patterns[1].bars = 4;
+    let before = [0, 1].map(|pattern| rig.control.project.patterns[pattern].tracks[0]);
+    shift_step(&mut rig, 200_000, 1);
+
+    // Hit in bar 4, from 288,100: its first tick due is 23,993, at place 953 of the bar. Let go in
+    // pattern 2's bar 1, from 384,100: the erase ends at 401,024, at place 1,354.
+    rig.press(300_000, Button::Cancel);
+    rig.hit(300_010, 0, 100);
+    rig.release(400_000, 0);
+    rig.let_go(400_010, Button::Cancel);
+    rig.step(400_020);
+
+    let without = |gone: &[(u16, u16)]| {
+        hats.iter()
+            .copied()
+            .filter(|note| !gone.contains(&(note.bar, note.place / 480)))
+            .collect::<Vec<_>>()
+    };
+    let tracks =
+        |rig: &Rig<'_>| [0, 1].map(|pattern| rig.control.project.patterns[pattern].tracks[0]);
+    let [pattern_1, pattern_2] = tracks(&rig);
+    assert_eq!(
+        notes_in(&rig, pattern_1),
+        without(&(2..16).map(|step| (3, step)).collect::<Vec<_>>())
+    );
+    assert_eq!(
+        notes_in(&rig, pattern_2),
+        without(&[(0, 0), (0, 1), (0, 2)])
+    );
+
+    shift_cancel(&mut rig, 500_000);
+    assert_eq!(tracks(&rig), before);
+}
+
+#[test]
+fn edits_to_the_waiting_pattern_go_out_as_queued_versions() {
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    let syn_1 = rig.synth_on(0);
+    let syn_2 = rig.control.project.pool.new_synth().unwrap();
+    put(
+        &mut rig,
+        1,
+        0,
+        &[entered(0, syn_1, 60), entered(4, syn_2, 60)],
+    );
+    put(&mut rig, 1, 2, &[entered(8, syn_1, 60)]);
+    put(&mut rig, 2, 0, &[entered(0, syn_1, 60)]);
+    rig.control.project.patterns[1].bars = 4;
+    shift_step(&mut rig, 150_000, 1);
+    rig.sent();
+    versions(&mut rig);
+
+    // POOL opens on Syn 1, the selected sound, and OK deletes it at 200,030.
+    rig.menu(200_000, 5);
+    rig.tap(200_010, Button::Ok);
+    rig.tap(200_020, Button::Ok);
+    rig.tap(200_030, Button::Ok);
+    rig.step(200_040);
+
+    let trees = rig.control.project.patterns[1].tracks;
+    assert_eq!(notes_in(&rig, trees[0]), [entered(4, syn_2, 60)]);
+    let queued = |number, track: u8| Version {
+        number,
+        moment: 200_030 + 1_024,
+        track,
+        tree: trees[usize::from(track)],
+        queued: true,
+    };
+    assert_eq!(versions(&mut rig), [queued(7, 0), queued(8, 2)]);
+    assert_eq!(rig.control.project.patterns[2].tracks[0], Tree(None));
+}
+
+#[test]
+fn an_undo_of_the_waiting_patterns_length_sends_its_switch_again() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    // Pattern 1 keeps its 1 bar, and pattern 2 becomes 2 bars long while current.
+    rig.control.project.patterns[0].changed = true;
+    on_bars(&mut rig, 0);
+    shift_step(&mut rig, 20, 1);
+    choose(&mut rig, 60, 0, &[Button::Down]);
+    shift_step(&mut rig, 100, 0);
+    rig.tap(200, Button::Play);
+    shift_step(&mut rig, 1_000, 1);
+    rig.sent();
+
+    shift_cancel(&mut rig, 2_000);
+
+    assert_eq!(rig.control.project.patterns[1].bars, 1);
+    assert_eq!(rig.sent(), [message(17, 2_000, waiting(7_680, 1))]);
 }

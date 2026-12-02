@@ -125,8 +125,8 @@ pub struct Sequencer {
     /// The meter in force before the last switch or meter took over, which places the ticks from
     /// its own tick up to the one in force (S11): none after PLAY and STOP.
     previous: Option<Meter>,
-    /// The trees a takeover replaced, until `take_ended` (S15).
-    ended: Option<[Tree; 4]>,
+    /// The trees a takeover replaced and the switch that replaced them, until `take_ended` (S15).
+    ended: Option<([Tree; 4], Meter)>,
     tracks: [Track; 4],
     /// The tick of the next beat.
     beat: u64,
@@ -221,8 +221,8 @@ impl Sequencer {
         self.waiting_run = None;
         self.erases = [None; 2 * ERASES];
         self.previous = None;
-        if self.switch.is_some() {
-            self.take_queued();
+        if let Some(switch) = self.switch {
+            self.take_queued(switch);
         }
         self.meter = Meter {
             tick: 0,
@@ -324,8 +324,8 @@ impl Sequencer {
         self.switch.map(|meter| meter.tick)
     }
 
-    /// The trees the last takeover replaced, once.
-    pub fn take_ended(&mut self) -> Option<[Tree; 4]> {
+    /// The trees the last takeover replaced and the switch that replaced them, once.
+    pub fn take_ended(&mut self) -> Option<([Tree; 4], Meter)> {
         self.ended.take()
     }
 
@@ -447,7 +447,7 @@ impl Sequencer {
                     && start.is_none_or(|(_, _, tick, _)| meter.tick <= tick)
             };
             if let Some(switch) = self.switch.filter(due) {
-                self.take_queued();
+                self.take_queued(switch);
                 self.switch = None;
                 self.queued_meter = None;
                 self.take(switch, switch.tick, notes);
@@ -649,9 +649,9 @@ impl Sequencer {
         }
     }
 
-    /// The queued trees take over, and the ones they replace wait for `take_ended`.
-    fn take_queued(&mut self) {
-        self.ended = Some(self.tracks.map(|track| track.tree));
+    /// The queued trees take over with `switch`, and the ones they replace wait for `take_ended`.
+    fn take_queued(&mut self, switch: Meter) {
+        self.ended = Some((self.tracks.map(|track| track.tree), switch));
         for (track, tree) in self
             .tracks
             .iter_mut()
@@ -1933,7 +1933,10 @@ mod tests {
             [(0, 1, 60, 0), (0, 1, 60, 1_920), (0, 1, 60, 1_920)]
         );
         assert_eq!(rig.sequencer.switch_tick(), None);
-        assert!(rig.sequencer.take_ended().is_some());
+        assert_eq!(
+            rig.sequencer.take_ended().map(|(_, switch)| switch.tick),
+            Some(15_360)
+        );
         assert_eq!(rig.sequencer.take_ended(), None);
         assert_eq!(rig.sequencer.place(15_359), Some((1, 7_679)));
     }
@@ -2025,11 +2028,12 @@ mod tests {
         let playing = rig.sequencer.tree(0);
         queued(&mut rig, [step(4)]);
         let waiting = rig.sequencer.queued_tree(0);
-        rig.sequencer.queue(Some(Meter {
+        let switch = Meter {
             tick: 15_360,
             bars: 1,
             ..FOUR_BARS
-        }));
+        };
+        rig.sequencer.queue(Some(switch));
 
         rig.sequencer.stop(|_| {});
 
@@ -2037,7 +2041,7 @@ mod tests {
         assert_eq!(rig.sequencer.queued_tree(0), Tree(None));
         assert_eq!(
             rig.sequencer.take_ended(),
-            Some([playing, Tree(None), Tree(None), Tree(None)])
+            Some(([playing, Tree(None), Tree(None), Tree(None)], switch))
         );
         rig.sequencer.play(RUN, false, &rig.notes);
         // Ticks 1,920 and 9,600.

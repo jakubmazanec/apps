@@ -197,7 +197,8 @@ impl Control {
     /// Playing, it takes hold at the first bar line `EDIT_LEAD` after `sample`, or at that of a
     /// meter already waiting (S14), so the bar under the music keeps its length; the pattern goes
     /// on there with the bar after the one ending there (in the count-in the start bar, S4), or
-    /// with bar 1 when that is past the new length.
+    /// with bar 1 when that is past the new length. A waiting pattern's switch then goes out again
+    /// for where the playing pattern now next starts bar 1 (`requeue`, S4).
     pub(super) fn send_meter(
         &mut self,
         sample: u64,
@@ -232,6 +233,9 @@ impl Control {
         };
         self.send(sample, MessageKind::Meter { meter }, messages);
         self.player.meter(meter, &store.reader());
+        if self.queued.is_some() {
+            self.requeue(sample, messages);
+        }
     }
 
     /// The removal's next move (S15), or `Break` with nothing done when a removal is due while

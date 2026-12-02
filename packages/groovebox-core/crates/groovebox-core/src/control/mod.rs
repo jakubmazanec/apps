@@ -224,9 +224,9 @@ pub struct Control {
     trim: Option<Trim>,
     /// The erases that run (S8).
     erases: [Option<Erasing>; ERASES],
-    /// Each ended erase's removal and the sample it is stamped with, oldest first: `step` starts
-    /// each once no removal runs, before any later event (S11).
-    removals: Ring<(Cut, u64), ERASES>,
+    /// Each ended erase's removal, the sample it is stamped with and the pattern it erased, oldest
+    /// first: `step` starts each once no removal runs, before any later event (S11).
+    removals: Ring<(Cut, u64, u8), ERASES>,
     library: Library,
     project: Project,
     settings: DeviceSettings,
@@ -427,12 +427,12 @@ impl Control {
     /// Handles the events before `until` in sample order, the storage's replies, the reports of
     /// awaited messages, the queued inputs and the repeats of held buttons, and returns whether
     /// the screen must be redrawn. That is the case on the first step, whenever it handled an
-    /// event, whenever the header's bar numbers changed since the step before (the bar the step
-    /// buttons show, `shown_bar`, and the bar playing) or REC did (the record dot), whenever the
-    /// music's line on STEP or ROLL moved a pixel (`music_x`), whenever, while an erase runs on
-    /// STEP or ROLL, the music moved by a pixel's ticks, its line in view or not, as each note it
-    /// passes leaves the screen (`erased`) and whenever, while a text scrolls, a pixel's time has
-    /// passed since the step before.
+    /// event, whenever the header's patterns or bar numbers changed since the step before (the
+    /// current and the waiting pattern, the bar playing and the bar the step buttons show,
+    /// `shown_bar`) or REC did (the record dot), whenever the music's line on STEP or ROLL moved a
+    /// pixel (`music_x`), whenever, while an erase runs on STEP or ROLL, the music moved by a
+    /// pixel's ticks, its line in view or not, as each note it passes leaves the screen (`erased`)
+    /// and whenever, while a text scrolls, a pixel's time has passed since the step before.
     ///
     /// On equal samples a reply goes first, then a report, then an input and then a repeat, so a
     /// release at the sample of a repeat ends the hold before it. A reply ends the wait for its
@@ -459,9 +459,10 @@ impl Control {
     /// control part's own sequencer (`player`) advances to each event's sample before the event,
     /// and to `until` once no event is left before it; a step that stops early leaves it at the
     /// last event it handled. Its events go nowhere, and it keeps the notes that sound. After each
-    /// advance an armed REC whose count-in is over turns on (`count_in_over`, S5), and the takes
-    /// let go of in the count-in go in as an event of their own: the event after them waits for
-    /// room again.
+    /// advance a waiting pattern that took over becomes the playing one (`switched`, S1), then an
+    /// armed REC whose count-in is over turns on (`count_in_over`, S5) and the takes let go of in
+    /// the count-in go in. Each goes in as an event of its own: the event after it waits for room
+    /// again.
     ///
     /// The first step starts the start-up's job, and a reply goes to it with `io`, the I/O buffer,
     /// as its request left it. When the job ends the project opens, with the job's result as the
@@ -517,6 +518,7 @@ impl Control {
         let mut redraw = first;
         let header = |control: &Self, sample| {
             (
+                (control.project.pattern, control.queued),
                 control.shown_bar(sample),
                 control.player.at(sample).map(|(bar, _)| bar),
                 control.music_x(sample),
@@ -539,9 +541,9 @@ impl Control {
                 self.send(self.unsent_at, MessageKind::DeleteSound { sound }, messages);
             }
             if self.trim.is_none()
-                && let Some((cut, sample)) = self.removals.pop()
+                && let Some((cut, sample, pattern)) = self.removals.pop()
             {
-                self.trim = Some(Trim::new(cut, sample, self.project.pattern));
+                self.trim = Some(Trim::new(cut, sample, pattern));
             }
             if self.trim.is_some() {
                 if versions.free() < MAX_VERSIONS_PER_EVENT
@@ -596,11 +598,16 @@ impl Control {
                 .min_by_key(|&(sample, _)| sample)
             else {
                 self.player.advance(until, &store.reader(), |_| {});
+                if self.switched(until, messages, versions, store) {
+                    continue;
+                }
                 self.count_in_over(until, versions, store);
                 break;
             };
             self.player.advance(sample, &store.reader(), |_| {});
-            if self.count_in_over(sample, versions, store) {
+            if self.switched(sample, messages, versions, store)
+                || self.count_in_over(sample, versions, store)
+            {
                 continue;
             }
             match event {
@@ -937,10 +944,10 @@ impl Control {
     /// blinking instead (`BLINK_SLOW`, S6), PADS/KEYS lights in KEYS mode and ROLL while ROLL
     /// shows. While MENU or PAGE is held, the steps of the screens or pages that exist light: the
     /// steps whose tiles are not empty. While SHIFT is held without them, steps 1 to 16 light the
-    /// patterns with a note on any track and the playing one (S12). Otherwise the steps of the
-    /// page the step buttons show light where a note of the selected sound starts (`step_notes`),
-    /// and while playing the step the music is in, on that page of the bar the buttons show
-    /// (`shown_bar`), is flipped (S6).
+    /// patterns with a note on any track and the playing one, while the waiting one blinks with
+    /// the beat instead (S12). Otherwise the steps of the page the step buttons show light where a
+    /// note of the selected sound starts (`step_notes`), and while playing the step the music is
+    /// in, on that page of the bar the buttons show (`shown_bar`), is flipped (S6).
     /// REC lights while on and, while armed, for the first half of each beat: during the count-in
     /// the clicks' beats and while stopped those of the run from the press that armed it (S7).
     /// PLAY lights while playing (S10), and TEMPO while the metronome is on (S9).
@@ -1051,7 +1058,12 @@ impl Control {
             }
         } else if self.buttons.is_held(Button::Shift) {
             for (step, pattern) in (0..).zip(&self.project.patterns) {
-                if step == self.playing || pattern.tracks.iter().any(|tree| tree.0.is_some()) {
+                let lit = if Some(step) == self.queued {
+                    self.player.run().is_some_and(|run| self.beat_blink(run))
+                } else {
+                    step == self.playing || pattern.tracks.iter().any(|tree| tree.0.is_some())
+                };
+                if lit {
                     lights.light(Lights::STEP + u32::from(step));
                 }
             }
@@ -1375,8 +1387,9 @@ impl Control {
     ///   track, unless a pad or an arrow decided first, and the current track stays (`copy`,
     ///   `copying`, S4).
     /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC and SHIFT + an encoder push do nothing. SHIFT + a
-    ///   step switches to its pattern at the step's press while stopped (`switch_pattern`, S1,
-    ///   S2), and does nothing on the current pattern or with a step held, though a step under
+    ///   step switches to its pattern at the step's press, at once while stopped and at the end
+    ///   of the playing pattern while playing (`switch_pattern`, S1, S2), and does nothing with a
+    ///   step held or while CANCEL or COPY decides what a pad does (`holder`), though a step under
     ///   MENU or PAGE still shows its screen or page.
     /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
     ///   press or its release either, though under MENU or PAGE it still shows its screen or page.
@@ -1748,10 +1761,7 @@ impl Control {
             }
             Button::Step(step) if self.buttons.is_held(Button::Shift) => {
                 self.buttons.take(button);
-                if self.player.run().is_none()
-                    && self.held_steps().next().is_none()
-                    && step != self.project.pattern
-                {
+                if self.holder().is_none() {
                     self.switch_pattern(step, sample, messages, versions, store);
                 }
             }

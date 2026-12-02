@@ -2,15 +2,22 @@
 //! (Workflow B).
 
 use super::Control;
-use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
+use crate::audio::CHUNK;
+use crate::budget;
+use crate::message::{MESSAGE_QUEUE, Message, MessageKind, VERSION_QUEUE, Version};
 use crate::queue::Producer;
-use crate::store::Store;
+use crate::sequencer::Meter;
 use crate::store::note::Key;
+use crate::store::{Store, Tree};
 
 impl Control {
-    /// SHIFT + step `pattern` while stopped (S1): a pattern never changed first takes the playing
-    /// one's length (S6), then it becomes the playing and the current pattern (`follow_pattern`),
-    /// both sequencers take its meter at once (`send_meter`) and its four trees are published.
+    /// SHIFT + step `pattern` (S1, S2), unless it asks for what is asked already: the playing
+    /// pattern with none waiting, or the waiting one. A pattern never changed first takes the
+    /// playing one's length (S6). Stopped, it then becomes the playing and the current pattern
+    /// (`follow_pattern`), both sequencers take its meter at once (`send_meter`) and its four trees
+    /// are published. Playing, the count-in included, its four trees are published as the waiting
+    /// pattern's, or with the playing pattern's step four empty trees drop the one waiting, and the
+    /// switch goes out (`requeue`).
     pub(super) fn switch_pattern(
         &mut self,
         pattern: u8,
@@ -19,21 +26,94 @@ impl Control {
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) {
+        let waiting = (pattern != self.playing).then_some(pattern);
+        if waiting == self.queued {
+            return;
+        }
         let bars = self.project.patterns[usize::from(self.playing)].bars;
         let new = &mut self.project.patterns[usize::from(pattern)];
         if !new.changed {
             new.bars = bars;
         }
-        self.playing = pattern;
-        self.follow_pattern(store);
-        self.send_meter(sample, messages, store);
-        for (track, tree) in (0..).zip(self.project.patterns[usize::from(pattern)].tracks) {
-            self.publish(track, tree, false, sample, versions, store);
+        let stopped = self.player.run().is_none();
+        if stopped {
+            self.playing = pattern;
+            self.follow_pattern(store);
+            self.send_meter(sample, messages, store);
+        }
+        let trees = waiting.map_or([Tree(None); 4], |waiting| {
+            self.project.patterns[usize::from(waiting)].tracks
+        });
+        for (track, tree) in (0..).zip(trees) {
+            self.publish(track, tree, !stopped, sample, versions, store);
+        }
+        if !stopped {
+            self.queued = waiting;
+            self.requeue(sample, messages);
         }
     }
 
+    /// While playing, sends the waiting pattern's switch at the first start of bar 1 a chunk past
+    /// both the edit lead and the latest version's moment, so the audio part holds the waiting
+    /// trees before it (`next_start`, S3), and gives it to the control part's own sequencer; with
+    /// no pattern waiting it drops the switch.
+    pub(super) fn requeue(
+        &mut self,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+    ) {
+        let meter = self.queued.map(|pattern| Meter {
+            tick: self
+                .player
+                .next_start((sample + budget::EDIT_LEAD as u64).max(self.moment) + CHUNK as u64),
+            bar: 0,
+            bars: self.project.patterns[usize::from(pattern)].bars,
+            signature: self.project.signature,
+        });
+        self.send(sample, MessageKind::Queue { meter }, messages);
+        self.player.queue(meter);
+    }
+
+    /// Whether the waiting pattern took over in the control part's own sequencer, at its advance
+    /// to `sample` or at STOP (answer 1). It becomes the playing pattern and none waits. Each
+    /// track's tree is published again, and the tree it replaced is let go of with that version's
+    /// number, as only its report comes once the audio part is past the switch (`unreported`,
+    /// S15). The running erases end at the switch's sample, their removal in the pattern that
+    /// played, and go on in the new one (`end_erases`, `erase_on`, S9). Then the current pattern
+    /// follows (`follow_pattern`).
+    pub(super) fn switched(
+        &mut self,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) -> bool {
+        let Some((ended, switch)) = self.player.take_ended() else {
+            return false;
+        };
+        // None runs at STOP's takeover, where a stopped sequencer has no sample for the switch.
+        if self.erases.iter().any(Option::is_some) {
+            let erases = self.erases;
+            let at = self.player.sample_at(switch.tick);
+            self.end_erases(None, at, true, messages);
+            self.erase_on(erases, at);
+        }
+        self.playing = self
+            .queued
+            .take()
+            .expect("only a waiting pattern takes over");
+        let trees = self.project.patterns[usize::from(self.playing)].tracks;
+        for (track, (tree, old)) in (0..).zip(trees.into_iter().zip(ended)) {
+            self.publish(track, tree, false, sample, versions, store);
+            store.release(old, self.unreported);
+        }
+        self.follow_pattern(store);
+        true
+    }
+
     /// Unless a step is held or the NOTE panel is open, the playing pattern becomes the current
-    /// one, and each sound's notes on each of its tracks are counted again (S8, S17).
+    /// one, the cursor's bar stays inside its length (S7) and each sound's notes on each of its
+    /// tracks are counted again (S8, S17).
     pub(super) fn follow_pattern(&mut self, store: &Store<'_>) {
         if self.project.pattern == self.playing
             || self.held_steps().next().is_some()
@@ -42,6 +122,10 @@ impl Control {
             return;
         }
         self.project.pattern = self.playing;
+        let steps = &mut self.view.steps;
+        steps.bar = steps
+            .bar
+            .min(self.project.patterns[usize::from(self.playing)].bars - 1);
         for index in 0..self.project.pool.sounds().len() {
             let number = self.project.pool.sounds()[index].number;
             self.project

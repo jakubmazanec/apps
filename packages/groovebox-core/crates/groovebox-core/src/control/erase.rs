@@ -173,14 +173,15 @@ impl Control {
     }
 
     /// Ends the erase of `of`, or every erase with none, at `sample` (S9, S10). Each ended erase's
-    /// removal waits in `removals` with `sample`, and `step` runs it before any later event: it
-    /// takes the notes that went silent, those starting from the erase's tick up to the first tick
-    /// due at its end, or every note of its sound once it lasted a pass or more; none when it
-    /// ends in the count-in. STOP and a jump end the erases at `sample` (`ended_by_transport`), as
-    /// both sequencers drop every erase at STOP and keep them running through a jump, where
-    /// `erase_on` starts them again. Otherwise they end at `until`, the moment the
-    /// removal's version plays: `EDIT_LEAD` after `sample` and never before the latest version's
-    /// moment (`moment`); one `EndErase` tells both sequencers, naming the erase of `of` or none.
+    /// removal waits in `removals` with `sample` and the playing pattern, and `step` runs it before
+    /// any later event: it takes the notes that went silent, those starting from the erase's tick
+    /// up to the first tick due at its end, or every note of its sound once it lasted a pass or
+    /// more; none when it ends in the count-in. STOP and a jump end the erases at `sample`
+    /// (`ended_by_transport`), as both sequencers drop every erase at STOP and keep them running
+    /// through a jump, where `erase_on` starts them again. Otherwise they end at `until`, the
+    /// moment the removal's version plays: `EDIT_LEAD` after `sample` and never before the latest
+    /// version's moment (`moment`); one `EndErase` tells both sequencers, naming the erase of `of`
+    /// or none.
     pub(super) fn end_erases(
         &mut self,
         of: Option<Source>,
@@ -204,7 +205,7 @@ impl Control {
             ended = Some(erasing);
             if let Some(cut) = self.silenced(erasing, self.player.due_tick(until)) {
                 self.removals
-                    .push((cut, sample))
+                    .push((cut, sample, self.playing))
                     .expect("`step` runs every removal before a later event ends erases");
             }
         }
@@ -231,11 +232,11 @@ impl Control {
         });
     }
 
-    /// The cut of what `erasing` silenced on the current track before tick `end` (S10): its sound's
-    /// notes from its tick, every one once that is a pass or more, and none when `end` is not past
-    /// its tick, as in the count-in.
+    /// The cut of what `erasing` silenced on the current track of the playing pattern before tick
+    /// `end` (S10): its sound's notes from its tick, every one once that is a pass or more, and
+    /// none when `end` is not past its tick, as in the count-in.
     fn silenced(&self, erasing: Erasing, end: u64) -> Option<Cut> {
-        let pass = u64::from(self.project.patterns[usize::from(self.project.pattern)].bars)
+        let pass = u64::from(self.project.patterns[usize::from(self.playing)].bars)
             * u64::from(self.project.signature.bar_ticks());
         // shortcut: a meter change during the hold is read at the end, so a note can stay
         // silent once or go after sounding; keep each erase's meter if Milestone 5's pattern
@@ -266,7 +267,7 @@ impl Control {
             .iter()
             .flatten()
             .filter_map(|&erasing| self.silenced(erasing, self.player.tick_at(sample) + 1))
-            .chain(self.removals.iter().map(|(cut, _)| cut))
+            .chain(self.removals.iter().map(|(cut, ..)| cut))
             .chain(self.trim.map(|trim| trim.cut))
             .any(|cut| {
                 matches!(cut, Cut::Notes { track, .. } if track == self.project.track)

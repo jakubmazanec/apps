@@ -86,7 +86,8 @@ impl Control {
     /// Otherwise each track whose tree the kept version holds another of takes that one back
     /// (`replace`), its own notes counted off their sounds and the kept tree's on (`counted`), each
     /// pattern takes back its kept length and the project the kept signature, with a new meter when
-    /// the current pattern's length or the signature changed (`send_meter`, S6), and the notes it
+    /// the playing pattern's length or the signature changed (`send_meter`, S6), or the waiting
+    /// pattern's switch again when only its length changed (`requeue`, S18), and the notes it
     /// let go of become the kept version, which the next press puts back. The action
     /// ends, so the next change begins another, and a full pass records again (S5). "Undo" or
     /// "Redo" shows in the accent.
@@ -125,9 +126,13 @@ impl Control {
             }
         }
         self.project.signature = signature;
-        let current = usize::from(self.project.pattern);
-        if (live.patterns[current].bars, live.signature) != (patterns[current].bars, signature) {
+        let playing = usize::from(self.playing);
+        if (live.patterns[playing].bars, live.signature) != (patterns[playing].bars, signature) {
             self.send_meter(sample, messages, store);
+        } else if let Some(queued) = self.queued.map(usize::from)
+            && live.patterns[queued].bars != patterns[queued].bars
+        {
+            self.requeue(sample, messages);
         }
         self.forget(store);
         self.kept = Some(live);

@@ -20,6 +20,7 @@ impl Control {
     /// takes at the press (`end_takes`), as the new run's ticks do not continue the old one's
     /// (S11), and so every erase's removal goes up to the press (`end_erases`), while the erase
     /// goes on in the new run, removing at its end only what went silent there (`erase_on`, S9).
+    /// A waiting pattern keeps waiting, its switch timed again from the new run (`requeue`, S5).
     pub(super) fn play(
         &mut self,
         sample: u64,
@@ -50,6 +51,9 @@ impl Control {
         self.end_erases(None, sample, true, messages);
         self.send(sample, MessageKind::Play { run, count_in }, messages);
         self.player.play(run, count_in, &store.reader());
+        if self.queued.is_some() {
+            self.requeue(sample, messages);
+        }
         self.erase_on(erases, sample);
         self.count_in_over(sample, versions, store);
     }
@@ -58,7 +62,8 @@ impl Control {
     /// (`shown_bar`, S16), the pattern stops, its sounding notes end with their own release and the
     /// preview plays on; while stopped every voice fades within one chunk and the preview stops
     /// (S9). The control part's own sequencer stops too, and REC turns off (S3), ending the held
-    /// takes at the press (`end_takes`, S11). Playing, it ends every erase there (`end_erases`).
+    /// takes at the press (`end_takes`, S11). Playing, it ends every erase there (`end_erases`),
+    /// and a waiting pattern takes over at once (`switched`, answer 1).
     pub(super) fn stop(
         &mut self,
         sample: u64,
@@ -73,6 +78,7 @@ impl Control {
             self.end_erases(None, sample, true, messages);
             self.send(sample, MessageKind::Stop, messages);
             self.player.stop(|_| {});
+            self.switched(sample, messages, versions, store);
         } else {
             self.send(sample, MessageKind::Silence, messages);
             self.previewing = false;
