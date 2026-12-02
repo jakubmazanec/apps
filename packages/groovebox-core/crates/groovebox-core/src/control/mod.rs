@@ -116,8 +116,8 @@ enum Entry<'a> {
     PastePattern(u16),
     /// Clears the pattern in this slot.
     ClearPattern(u16),
-    /// Deletes the pattern of the picker.
-    DeletePattern,
+    /// Deletes the pattern in this slot.
+    DeletePattern(u16),
     /// Changes the current pattern's length or the signature, asking first when notes no longer
     /// fit (S12).
     Change(Change),
@@ -498,8 +498,9 @@ impl Control {
     /// only the jobs they drive change the library; from the reply that opens the project on, so
     /// that start-up, which lists the library page by page in another order, leaves it on the
     /// first row. While POOL shows, its cursor follows the current track's selection
-    /// (`follow_selection`), and unless a step is held or the NOTE panel is open the current
-    /// pattern is the playing one (`follow_pattern`, S8). STEP's view is kept on the cursor's cell
+    /// (`follow_selection`), unless a step is held or the NOTE panel is open the current pattern is
+    /// the playing one (`follow_pattern`, S8) and each slot that is not listed and that nothing
+    /// names lets go of its trees (`let_go`, S2). STEP's view is kept on the cursor's cell
     /// and lane (`keep_step_view`) and ROLL's on the cursor's row (`keep_roll_view`), also at the
     /// end of the step, where following has moved the cursor's bar with no event. When the cursor
     /// has then landed on something new (`Focus`), the text under it scrolls from that event's
@@ -729,6 +730,7 @@ impl Control {
             }
             self.follow_selection();
             self.follow_pattern(store);
+            self.let_go(store);
             self.keep_step_view(sample);
             self.keep_roll_view(store);
             let paged = self.view.screen.paged();
@@ -1452,9 +1454,10 @@ impl Control {
     /// more than `UNDO_BLOCKS` or more than the free blocks less `RESERVE` (`undo_cost`, S9). In a
     /// pattern's picker Switch acts as SHIFT + the pattern's step (`switch_pattern`), and does
     /// nothing with a step held or once the waiting switch is set (`may_switch`, S9, S10); Copy
-    /// copies the pattern (`copy_pattern`, S11), Paste pastes onto it (`paste_pattern`, S12) and
-    /// Clear asks to clear it (`ask_pattern`, S13), none of which acts with a step held (S10);
-    /// Clear asks nothing of a pattern with no notes. In the Type picker the slot's own effect
+    /// copies the pattern (`copy_pattern`, S11), also with a step held; Paste pastes onto it
+    /// (`paste_pattern`, S12), Clear asks to clear it and Delete to delete it (`ask_pattern`, S13,
+    /// S14), none of which acts with a step held (S10); Clear asks nothing of a pattern with no
+    /// notes. In the Type picker the slot's own effect
     /// changes nothing, and another clears the slot and starts it at its defaults (S15). While a
     /// question is open only OK and a tap of CANCEL answer it. OK on SAMPLES' DELETE deletes the file (`delete_file`) unless the import replaces a
     /// file; on POOL's DELETE it deletes the sound (`delete_sound`) and moves the cursor to the row
@@ -1462,7 +1465,9 @@ impl Control {
     /// every sound unused at that moment, each emptying a clipboard that holds its notes
     /// (`empty_clip_of`, S15); on Delete notes it applies the change (`reshape`), on
     /// Clear it clears (`clear`, or `clear_pattern` for a pattern's) and on a track's or a
-    /// pattern's Paste the paste waits for `step` (`next_paste`), each
+    /// pattern's Paste the paste waits for `step` (`next_paste`), and on a pattern's Delete it
+    /// deletes the pattern (`delete_pattern`) and moves the Patterns page's cursor to the row above
+    /// (S7), unless the waiting switch is set (S9), each
     /// keeping its undo unless it asked "Can't undo.". The
     /// arrows, - and + are taken too, and the
     /// other controls act as with a picker open. While the NOTE panel is open the controls act as
@@ -1670,6 +1675,21 @@ impl Control {
                 self.view.question = None;
                 self.clear_pattern(slot, undoable, sample, versions, store);
             }
+            Button::Ok
+                if let Some(Question::Pattern {
+                    action: PatternAction::Delete,
+                    slot,
+                    undoable,
+                    ..
+                }) = self.view.question =>
+            {
+                if !self.switch_set(sample) {
+                    self.view.question = None;
+                    self.delete_pattern(slot, undoable, sample, messages, versions, store);
+                    // The cursor goes from the deleted pattern's row to the row above (S7).
+                    self.move_in_patterns(Button::Up);
+                }
+            }
             Button::Ok if matches!(self.view.picker, Some((Picker::Sample(_), _))) => {
                 self.ok_in_samples(sample, messages);
             }
@@ -1709,7 +1729,12 @@ impl Control {
                         }
                         return;
                     }
-                    Entry::DeletePattern => return,
+                    Entry::DeletePattern(slot) => {
+                        if self.held_steps().next().is_none() {
+                            self.ask_pattern(PatternAction::Delete, slot, store);
+                        }
+                        return;
+                    }
                     Entry::Change(change) => {
                         let bars = self.project.patterns[usize::from(self.project.pattern)].bars;
                         if ![
@@ -2563,7 +2588,7 @@ impl Control {
             (Picker::Pattern(slot), 1) => Entry::CopyPattern(slot),
             (Picker::Pattern(slot), 2) => Entry::PastePattern(slot),
             (Picker::Pattern(slot), 3) => Entry::ClearPattern(slot),
-            (Picker::Pattern(_), _) => Entry::DeletePattern,
+            (Picker::Pattern(slot), _) => Entry::DeletePattern(slot),
             (Picker::Length, _) => Entry::Change(Change::Length(LENGTHS[row])),
             // The picker's 32 rows.
             (Picker::Signature, _) => Entry::Change(Change::Signature(Signature {

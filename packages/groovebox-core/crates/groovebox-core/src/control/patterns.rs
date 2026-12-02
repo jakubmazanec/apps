@@ -9,7 +9,7 @@ use crate::input::Button;
 use crate::label::Label;
 use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
 use crate::palette::{ACCENT, RECORD};
-use crate::project::Pattern;
+use crate::project::{Pattern, PatternList};
 use crate::queue::Producer;
 use crate::store::note::Key;
 use crate::store::{Store, Tree};
@@ -67,8 +67,9 @@ impl Control {
     /// NEW (S9): adds an empty pattern at the end of the list, and of the kept version's, and
     /// switches to it as SHIFT + step does (`switch_pattern`). It is no action, so undo and redo
     /// leave the pattern listed, and the kept version's slot takes its length and trees too
-    /// (S9), letting go of those the kept copy held. With 999 patterns listed it says "999 patterns
-    /// at most" in red.
+    /// (S9), letting go of those the kept copy held. With no slot free, as with 999 patterns
+    /// listed, it says "999 patterns at most" in red; with no internal number left it does nothing
+    /// (S3).
     pub(super) fn new_pattern(
         &mut self,
         sample: u64,
@@ -79,11 +80,10 @@ impl Control {
         if !self.may_switch(sample) {
             return;
         }
-        if usize::from(self.project.list.len()) == budget::PATTERNS {
-            self.say("999 patterns at most", RECORD);
-            return;
-        }
         let Some(slot) = self.fresh_slot(store) else {
+            if self.project.next_number < u16::MAX {
+                self.say("999 patterns at most", RECORD);
+            }
             return;
         };
         self.project.list.push(slot);
@@ -210,12 +210,101 @@ impl Control {
         if !keep {
             self.forget(store);
         }
+        self.count_notes(slot, -1, store);
         for track in 0..4 {
-            let tree = self.project.patterns[usize::from(slot)].tracks[usize::from(track)];
-            for note in store.reader().notes(tree, Key::at(0, 0)) {
-                self.counted(slot, track, note.sound, -1);
-            }
             self.edit(slot, track, Tree(None), sample, versions, store);
+        }
+    }
+
+    /// OK on the Delete question (answer 1, S15, S16): the pattern in `slot` leaves the list with
+    /// its notes counted off (S5), in a change that begins or joins the action (`changes`) and
+    /// whose undo is let go of unless it `keep`s it. The ones after it move up a number, and while
+    /// fewer than 16 are left an empty pattern joins at the end (`fresh_slot`), never in the slot
+    /// undo can bring back (S2). Then the current and the waiting pattern settle (`settle`).
+    pub(super) fn delete_pattern(
+        &mut self,
+        slot: u16,
+        keep: bool,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        self.changes(store);
+        if !keep {
+            self.forget(store);
+        }
+        self.count_notes(slot, -1, store);
+        let before = self.project.list;
+        self.project
+            .list
+            .remove(before.position(slot).expect("a deleted pattern is listed"));
+        if self.project.list.len() < 16
+            && let Some(refill) = self.fresh_slot(store)
+        {
+            self.project.list.push(refill);
+        }
+        self.settle(before, sample, messages, versions, store);
+    }
+
+    /// After the list changed from `before` (S16, S17): stopped, a current pattern that left it
+    /// gives way to the pattern now at its number, or the last, as in a switch (`switch_pattern`);
+    /// playing, a waiting pattern that left it drops its switch, unless the switch is set (S19).
+    pub(super) fn settle(
+        &mut self,
+        before: PatternList,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        let list = &self.project.list;
+        if self.player.run().is_none() {
+            if list.position(self.project.pattern).is_none() {
+                let at_its_number = list.slot(
+                    before
+                        .position(self.project.pattern)
+                        .expect("the current pattern was listed")
+                        .min(list.len() - 1),
+                );
+                self.switch_pattern(at_its_number, sample, messages, versions, store);
+            }
+        } else if self.queued.is_some_and(|queued| list.position(queued).is_none())
+            // shortcut: an undo or redo within ~21 ms of a switch that takes the waiting pattern
+            // out of the list lets it take over and play on unlisted until the next switch; settle
+            // it at the takeover if anyone meets it
+            && !self.switch_set(sample)
+        {
+            self.switch_pattern(self.playing, sample, messages, versions, store);
+        }
+    }
+
+    /// Lets go of the trees of each slot that is not listed and that nothing names (`names`, S2),
+    /// once the latest version sent is reported (`unreported`), as the audio part may still read
+    /// them. A kept version holds its own, so undo can still bring them back.
+    pub(super) fn let_go(&mut self, store: &mut Store<'_>) {
+        let mut listed = [false; budget::PATTERNS];
+        for slot in self.project.list.slots() {
+            listed[usize::from(slot)] = true;
+        }
+        for slot in 0..budget::PATTERNS as u16 {
+            let tracks = self.project.patterns[usize::from(slot)].tracks;
+            if !listed[usize::from(slot)] && tracks != [Tree(None); 4] && !self.names(slot) {
+                for tree in tracks {
+                    store.release(tree, self.unreported);
+                }
+                self.project.patterns[usize::from(slot)].tracks = [Tree(None); 4];
+            }
+        }
+    }
+
+    /// Counts every note of the pattern in `slot` off its sounds and the pattern with a `change`
+    /// of -1, or on with 1 (`counted`, S5).
+    pub(super) fn count_notes(&mut self, slot: u16, change: i32, store: &Store<'_>) {
+        for (track, tree) in (0..).zip(self.project.patterns[usize::from(slot)].tracks) {
+            for note in store.reader().notes(tree, Key::at(0, 0)) {
+                self.counted(slot, track, note.sound, change);
+            }
         }
     }
 

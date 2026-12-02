@@ -3,6 +3,7 @@
 
 use super::Control;
 use super::record::Rec;
+use super::view::{Cursor, scrolled};
 use crate::budget;
 use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
 use crate::palette::{ACCENT, RECORD};
@@ -10,6 +11,7 @@ use crate::project::{Pattern, PatternList, Signature};
 use crate::queue::Producer;
 use crate::store::Store;
 use crate::store::note::Key;
+use crate::ui::layout::LIST_VISIBLE;
 
 /// The kept notes, each tree held by it, each pattern's length, the list, the signature and whether
 /// the next press redoes (S2): the version from before the last action, or after an undo the one
@@ -91,9 +93,11 @@ impl Control {
     /// list and the kept signature, with a new meter when the playing pattern's length or the
     /// signature changed (`send_meter`, S6), or the waiting pattern's switch again when only its
     /// length changed (`requeue`, S18), neither while the switch is set (`switch_set`), and the
-    /// notes it let go of become the kept version, which the next press puts back. The action ends,
-    /// so the next change begins another, and a full pass records again (S5). "Undo" or "Redo"
-    /// shows in the accent.
+    /// notes it let go of become the kept version, which the next press puts back. A pattern that
+    /// leaves the list or joins it again has its notes counted off or on (`count_notes`, S5), the
+    /// Patterns page's cursor stays on the list's last row or above (S7) and the current and the
+    /// waiting pattern settle (`settle`, S19). The action ends, so the next change begins another,
+    /// and a full pass records again (S5). "Undo" or "Redo" shows in the accent.
     pub(super) fn undo(
         &mut self,
         sample: u64,
@@ -112,6 +116,11 @@ impl Control {
             return;
         };
         let live = self.hold_notes(!redo, store);
+        for slot in live.list.slots() {
+            if list.position(slot).is_none() {
+                self.count_notes(slot, -1, store);
+            }
+        }
         for pattern in list.slots() {
             let kept = &patterns[usize::from(pattern)];
             self.project.patterns[usize::from(pattern)].bars = kept.bars;
@@ -131,6 +140,18 @@ impl Control {
             }
         }
         self.project.list = list;
+        // `counted` skipped them while they were not listed.
+        for slot in list.slots() {
+            if live.list.position(slot).is_none() {
+                self.count_notes(slot, 1, store);
+            }
+        }
+        let cursor = &mut self.view.patterns;
+        let item = cursor.item.min(usize::from(list.len()));
+        *cursor = Cursor {
+            item,
+            scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
+        };
         self.project.signature = signature;
         let playing = usize::from(self.playing);
         if (live.patterns[playing].bars, live.signature) != (patterns[playing].bars, signature) {
@@ -142,9 +163,11 @@ impl Control {
             self.requeue(sample, messages);
         }
         self.forget(store);
+        let before = live.list;
         self.kept = Some(live);
         self.open = false;
         self.full = false;
+        self.settle(before, sample, messages, versions, store);
         self.say(if redo { "Redo" } else { "Undo" }, ACCENT);
     }
 

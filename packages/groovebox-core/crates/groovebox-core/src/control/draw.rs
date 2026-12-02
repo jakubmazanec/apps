@@ -366,7 +366,7 @@ impl Control {
                         alert: false,
                         dim: false,
                     },
-                    Entry::Delete(_) | Entry::DeleteSound(_) | Entry::DeletePattern => Row {
+                    Entry::Delete(_) | Entry::DeleteSound(_) | Entry::DeletePattern(_) => Row {
                         left: "Delete",
                         right: None,
                         alert: false,
@@ -983,6 +983,7 @@ impl Control {
                     let (verb, answers) = match action {
                         PatternAction::Paste => ("Paste on", "OK pastes, Cancel keeps"),
                         PatternAction::Clear => ("Clear", "OK clears, Cancel keeps"),
+                        PatternAction::Delete => ("Delete", "OK deletes, Cancel keeps"),
                     };
                     write!(
                         question,
@@ -995,12 +996,15 @@ impl Control {
                             + 1
                     )
                     .expect("writing to a label never fails");
-                    write!(
-                        count,
-                        "{affected} note{}",
-                        if affected == 1 { "" } else { "s" }
-                    )
-                    .expect("writing to a label never fails");
+                    // Only Delete asks about a pattern with no notes (S14).
+                    if affected > 0 {
+                        write!(
+                            count,
+                            "{affected} note{}",
+                            if affected == 1 { "" } else { "s" }
+                        )
+                        .expect("writing to a label never fails");
+                    }
                     answers
                 }
             };

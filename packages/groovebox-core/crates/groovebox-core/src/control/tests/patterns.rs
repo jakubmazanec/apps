@@ -447,6 +447,29 @@ fn new_with_999_patterns_says_so() {
 }
 
 #[test]
+#[allow(unsafe_code)]
+fn new_with_every_free_slot_kept_for_undo_says_999_patterns_at_most() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    // SAFETY: the store lives while no step runs.
+    let mut store = unsafe { rig.notes.store() };
+    while usize::from(rig.control.project.list.len()) < budget::PATTERNS {
+        let slot = rig.control.fresh_slot(&mut store).unwrap();
+        rig.control.project.list.push(slot);
+    }
+    rig.control.changes(&mut store);
+    rig.control.project.list.remove(998);
+    on_patterns(&mut rig, 0);
+
+    rig.tap(100, Button::Ok);
+    rig.step(110);
+
+    assert_eq!(rig.control.project.list.len(), 998);
+    assert_eq!(said(&rig), Some(("999 patterns at most", RECORD)));
+    assert_eq!(rig.sent(), []);
+}
+
+#[test]
 fn the_list_does_nothing_while_a_step_is_held() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
@@ -846,9 +869,9 @@ fn a_paste_after_a_signature_change_drops_what_no_longer_fits() {
     assert_eq!(pasted.notes, 1);
 }
 
-/// Puts notes of `synth` on Pattern 4's T1: on every tick of bar 1 at pitch 0, then at pitch 1 and
-/// so on, until the undo of a change to it would be too big. Returns how many.
-fn fill_too_big_for_undo(rig: &mut Rig<'_>, synth: SoundNumber) -> u32 {
+/// Puts notes of `synth` on T1 of the pattern in `slot`: on every tick of bar 1 at pitch 0, then at
+/// pitch 1 and so on, until the undo of a change to it would be too big. Returns how many.
+fn fill_too_big_for_undo(rig: &mut Rig<'_>, slot: u16, synth: SoundNumber) -> u32 {
     let mut notes = (0..).map(|i: u32| Note {
         place: (i % 7_680) as u16,
         pitch: (i / 7_680) as u8,
@@ -860,13 +883,13 @@ fn fill_too_big_for_undo(rig: &mut Rig<'_>, synth: SoundNumber) -> u32 {
         #[allow(unsafe_code)]
         let store = unsafe { rig.notes.store() };
         store.cut_cost(
-            rig.control.project.patterns[3].tracks[0],
+            rig.control.project.patterns[usize::from(slot)].tracks[0],
             Key::at(0, 0),
             Key::MAX,
             |_| true,
         ) <= budget::UNDO_BLOCKS
     } {
-        put_each(rig, 3, notes.by_ref().take(1_000));
+        put_each(rig, slot, notes.by_ref().take(1_000));
         put_in += 1_000;
     }
     put_in
@@ -878,7 +901,7 @@ fn a_paste_too_big_for_undo_asks_cant_undo() {
     let mut rig = Rig::new(&queue);
     let synth = rig.control.project.pool.new_synth().unwrap();
     put(&mut rig, 0, 0, &[entered(0, synth, 60)]);
-    let put_in = fill_too_big_for_undo(&mut rig, synth);
+    let put_in = fill_too_big_for_undo(&mut rig, 3, synth);
     on_patterns(&mut rig, 0);
     pick(&mut rig, 100, 1, COPY_ROW);
 
@@ -1038,7 +1061,7 @@ fn a_clear_too_big_for_undo_asks_cant_undo() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     let synth = rig.control.project.pool.new_synth().unwrap();
-    let put_in = fill_too_big_for_undo(&mut rig, synth);
+    let put_in = fill_too_big_for_undo(&mut rig, 3, synth);
     on_patterns(&mut rig, 0);
 
     pick(&mut rig, 100, 4, CLEAR_ROW);
@@ -1087,4 +1110,317 @@ fn a_clear_while_recording_joins_the_pass() {
 
     assert_eq!(on(&rig, 0), []);
     assert_eq!(rig.control.project.patterns[1].tracks, cleared);
+}
+
+/// Delete's row of a pattern's picker.
+const DELETE_ROW: u64 = 4;
+
+#[test]
+fn delete_asks_and_the_ones_after_move_up() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    put(
+        &mut rig,
+        1,
+        0,
+        &[0, 4, 8].map(|sixteenth| entered(sixteenth, synth, 60)),
+    );
+    on_patterns(&mut rig, 0);
+    rig.tap(100, Button::Ok);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+    assert_eq!(rig.control.project.list.len(), 18);
+
+    pick(&mut rig, 300, 2, DELETE_ROW);
+
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::Pattern {
+            action: PatternAction::Delete,
+            slot: 1,
+            count: 3,
+            undoable: true
+        })
+    );
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Delete pattern 2?", TEXT),
+            ("3 notes", DIM),
+            ("OK deletes, Cancel keeps", DIM)
+        ]
+    ));
+    rig.tap(400, Button::Ok);
+    rig.step(410);
+
+    let project = &rig.control.project;
+    assert_eq!(project.list.len(), 17);
+    assert_eq!(project.list.slot(1), 2);
+    assert_eq!(project.patterns[2].number, 3);
+    assert_eq!(project.list.slot(16), 17);
+    assert_eq!(rig.control.view.patterns.item, 1);
+
+    // The undo lists 18 again; with the cursor on the 18th, the redo leaves it on the last row.
+    shift_cancel(&mut rig, 500);
+    rig.control.view.patterns.item = 18;
+    shift_cancel(&mut rig, 600);
+    assert_eq!(rig.control.view.patterns.item, 17);
+}
+
+#[test]
+fn deleting_one_of_16_adds_an_empty_pattern_at_the_end() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    on_patterns(&mut rig, 0);
+
+    pick(&mut rig, 100, 5, DELETE_ROW);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+
+    let project = &rig.control.project;
+    assert_eq!(project.list.len(), 16);
+    assert_eq!(project.list.position(4), None);
+    assert_eq!(project.list.slot(15), 16);
+    assert_eq!(
+        project.patterns[16],
+        crate::project::Pattern {
+            bars: 1,
+            tracks: [Tree(None); 4],
+            changed: false,
+            number: 17,
+            notes: 0,
+        }
+    );
+}
+
+#[test]
+fn deleting_an_empty_pattern_asks_without_a_count() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    on_patterns(&mut rig, 0);
+
+    pick(&mut rig, 100, 6, DELETE_ROW);
+
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Delete pattern 6?", TEXT),
+            ("OK deletes, Cancel keeps", DIM)
+        ]
+    ));
+}
+
+#[test]
+fn stopped_deleting_the_current_pattern_makes_the_one_at_its_number_current() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let third = &mut rig.control.project.patterns[2];
+    (third.bars, third.changed) = (2, true);
+    shift_step(&mut rig, 100, 2);
+    rig.sent();
+    versions(&mut rig);
+    on_patterns(&mut rig, 200);
+
+    pick(&mut rig, 300, 3, DELETE_ROW);
+    rig.tap(400, Button::Ok);
+    rig.step(410);
+
+    assert_eq!((rig.control.project.pattern, rig.control.playing), (3, 3));
+    assert!(header_shows(&rig, ["P3", "1/2", "120.0"]));
+    assert_eq!(rig.sent(), [message(5, 400, meter(0, 0, 2, FOUR_FOUR))]);
+    assert_eq!(
+        versions(&mut rig),
+        four(6, 400 + 1_024, [Tree(None); 4], false)
+    );
+    assert_eq!(rig.control.project.patterns[3].bars, 2);
+
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    shift_step(&mut rig, 100, 15);
+    on_patterns(&mut rig, 200);
+
+    pick(&mut rig, 300, 16, DELETE_ROW);
+    rig.tap(400, Button::Ok);
+    rig.step(410);
+
+    assert_eq!(rig.control.project.list.slot(15), 16);
+    assert_eq!(rig.control.project.pattern, 16);
+}
+
+#[test]
+fn deleting_a_pattern_before_the_playing_one_keeps_the_music() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    shift_step(&mut rig, 100, 4);
+    rig.tap(1_000, Button::Play);
+    rig.step(1_010);
+    rig.sent();
+    versions(&mut rig);
+    on_patterns(&mut rig, 2_000);
+
+    pick(&mut rig, 3_000, 2, DELETE_ROW);
+    rig.tap(4_000, Button::Ok);
+    rig.step(4_010);
+
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+    assert_eq!(rig.control.playing, 4);
+    assert!(header_shows(&rig, ["P4", "1/1 ▶1", "120.0"]));
+
+    shift_step(&mut rig, 5_000, 3);
+
+    assert_eq!(rig.sent(), []);
+    assert_eq!(rig.control.queued, None);
+}
+
+#[test]
+fn deleting_the_waiting_pattern_cancels_its_switch() {
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    shift_step(&mut rig, 200_000, 2);
+    rig.sent();
+    versions(&mut rig);
+    on_patterns(&mut rig, 250_000);
+
+    pick(&mut rig, 260_000, 3, DELETE_ROW);
+    rig.tap(270_000, Button::Ok);
+    rig.step(270_010);
+
+    assert_eq!(
+        rig.sent(),
+        [message(11, 270_000, MessageKind::Queue { meter: None })]
+    );
+    assert_eq!(rig.control.queued, None);
+    assert!(header_shows(&rig, ["P1", "3/4 ▶3", "120.0"]));
+}
+
+#[test]
+fn undo_puts_a_deleted_pattern_back_and_takes_the_refill_away() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let kick = rig.control.project.pool.new_synth().unwrap();
+    let kept = [0, 4, 8].map(|sixteenth| entered(sixteenth, kick, 60));
+    put(&mut rig, 1, 0, &kept);
+    on_patterns(&mut rig, 0);
+
+    pick(&mut rig, 100, 2, DELETE_ROW);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+    assert_eq!(count(&rig, kick), 0);
+    rig.control.view.patterns.item = 0;
+    rig.tap(300, Button::Ok);
+    rig.step(310);
+    let project = &rig.control.project;
+    assert_eq!(
+        (
+            project.list.len(),
+            project.list.slot(16),
+            project.patterns[17].number
+        ),
+        (17, 17, 18)
+    );
+
+    shift_cancel(&mut rig, 400);
+
+    let project = &rig.control.project;
+    let back = project.patterns[1];
+    assert_eq!((project.list.slot(1), back.number, back.notes), (1, 2, 3));
+    assert_eq!(notes_in(&rig, back.tracks[0]), kept);
+    assert_eq!(count(&rig, kick), 3);
+    assert_eq!(project.list.position(16), None);
+    assert_eq!((project.list.len(), project.list.slot(16)), (17, 17));
+
+    shift_cancel(&mut rig, 500);
+
+    let project = &rig.control.project;
+    assert_eq!(project.list.position(1), None);
+    assert_eq!((project.list.slot(15), project.list.slot(16)), (16, 17));
+    assert_eq!(count(&rig, kick), 0);
+}
+
+#[test]
+fn a_slot_is_not_handed_out_while_undo_can_bring_it_back() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.synth_on(0);
+    on_patterns(&mut rig, 0);
+    pick(&mut rig, 100, 2, DELETE_ROW);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+    assert_eq!(rig.control.project.list.slot(15), 16);
+
+    rig.control.view.patterns.item = 0;
+    rig.tap(300, Button::Ok);
+    rig.step(310);
+
+    assert_eq!(rig.control.project.pattern, 17);
+
+    // A tap of step 1 enters a note, a new action, which lets go of the undo.
+    rig.tap(400, Button::Step(0));
+    rig.tap(500, Button::Ok);
+    rig.step(510);
+
+    assert_eq!(rig.control.project.pattern, 1);
+    assert_eq!(rig.control.project.patterns[1].number, 19);
+}
+
+#[test]
+fn a_deleted_patterns_blocks_come_free_once_the_undo_lets_go() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.synth_on(0);
+    for track in 0..4 {
+        put(&mut rig, 1, track, &[entered(0, synth, 60)]);
+    }
+    let before = ready(&rig);
+    on_patterns(&mut rig, 0);
+
+    pick(&mut rig, 100, 2, DELETE_ROW);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+
+    assert_eq!(ready(&rig), before);
+
+    rig.tap(300, Button::Step(0));
+    rig.step(310);
+    let tapped = versions(&mut rig);
+    assert_eq!(tapped.len(), 1);
+    rig.applied(tapped[0].number, 320);
+
+    assert_eq!(ready(&rig), before + 3);
+}
+
+#[test]
+fn a_delete_too_big_for_undo_asks_cant_undo() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    let put_in = fill_too_big_for_undo(&mut rig, 1, synth);
+    on_patterns(&mut rig, 0);
+
+    pick(&mut rig, 100, 2, DELETE_ROW);
+
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::Pattern {
+            action: PatternAction::Delete,
+            slot: 1,
+            count: put_in,
+            undoable: false
+        })
+    );
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Can't undo. Delete pattern 2?", TEXT),
+            (&format!("{put_in} notes"), DIM),
+            ("OK deletes, Cancel keeps", DIM)
+        ]
+    ));
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+    assert_eq!(rig.control.project.list.slot(1), 2);
+    shift_cancel(&mut rig, 300);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
 }
