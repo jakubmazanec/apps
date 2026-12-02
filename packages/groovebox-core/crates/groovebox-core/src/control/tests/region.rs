@@ -227,6 +227,20 @@ fn the_arrows_repeat_under_copy() {
 }
 
 #[test]
+fn letting_go_of_copy_stops_a_held_arrow() {
+    let queue = Queue::new();
+    let (mut rig, _) = three_pads(&queue);
+    let cursor = rig.control.view.steps;
+
+    rig.press(100, Button::Copy);
+    rig.press(110, Button::Right);
+    rig.let_go(120, Button::Copy);
+    rig.step(110 + REPEAT_DELAY + 2 * REPEAT_EVERY + 1);
+
+    assert_eq!(rig.control.view.steps, cursor);
+}
+
+#[test]
 fn the_first_of_the_arrows_the_pads_and_a_track_button_decides() {
     let queue = Queue::new();
     let (mut rig, [syn_1, ..]) = three_pads(&queue);

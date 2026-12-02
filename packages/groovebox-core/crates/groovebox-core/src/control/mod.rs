@@ -2755,7 +2755,10 @@ impl Control {
                     set.sounds(&self.project.pool),
                     store,
                 ),
-                (Some(Copying::Region(region)), _) => self.copy_region(region, store),
+                (Some(Copying::Region(region)), _) => {
+                    self.end_held_repeats();
+                    self.copy_region(region, store);
+                }
                 (None, Release::Tap) => match self.track().selected_sound {
                     Some(sound) => self.copy(
                         self.project.track,
@@ -2773,8 +2776,8 @@ impl Control {
 
     /// Takes every held arrow, - and +, so they stop repeating and act again only after a new
     /// press. Their repeats would otherwise carry on into what changed under them: the tiles of a
-    /// counted MENU or PAGE, the sound picker as it opens or closes and the NOTE panel as it opens
-    /// or closes.
+    /// counted MENU or PAGE, the sound picker as it opens or closes, the NOTE panel as it opens
+    /// or closes and the cursor as COPY lets go of the region its arrows grew.
     fn end_held_repeats(&mut self) {
         for held in REPEATING {
             self.buttons.take(held);

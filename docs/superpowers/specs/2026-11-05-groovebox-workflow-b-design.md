@@ -1046,9 +1046,11 @@ A new **COPY** button **(owner's choice)** makes 22 function buttons, since ther
     when it is let go either: no tap, no hold and no NOTE strip. Under MENU or PAGE it still shows
     its screen or page.
   - **Under COPY an arrow grows the region to copy** on STEP and ROLL and does nothing elsewhere,
-    where it decides nothing either; it never moves the cursor. Of the arrows, the pads and T1–T4,
-    the first used under COPY decides, and the others are ignored until COPY is let go, except that
-    a later T1–T4 under a T copies its own track in place of the first's **(my call)**.
+    where it decides nothing either; it never moves the cursor. Letting go of COPY after the arrows
+    grew a region stops every held arrow, which acts again only after a new press **(owner's
+    choice)**. Of the arrows, the pads and T1–T4, the first used under COPY decides, and the others
+    are ignored until COPY is let go, except that a later T1–T4 under a T copies its own track in
+    place of the first's **(my call)**.
   - **With a picker, a question or the NOTE panel open,** CANCEL and COPY belong to what is open, so
     a pad does not point: it sounds, is recorded and does not select, as it does there (Workflow A).
 - Acting on release also makes holding work cleanly: holding an empty step and hitting pads or keys
