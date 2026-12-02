@@ -249,7 +249,9 @@ impl Control {
     /// once the latest version sent is reported (`unreported`, S15): a version reaches the old tree
     /// only through the audio part's own hold (`publish`), and a tree of a pattern that played a
     /// moment ago waits for that report. The playing pattern's track is published, and the waiting
-    /// one's as queued; another pattern's sends nothing (S14).
+    /// one's as queued; another pattern's sends nothing (S14), and so does either once the waiting
+    /// switch is set (`switch_set`): the takeover publishes the new pattern's trees as they are
+    /// then.
     pub(super) fn replace(
         &mut self,
         pattern: u8,
@@ -265,7 +267,7 @@ impl Control {
         );
         store.hold(tree);
         store.release(old, self.unreported);
-        if pattern == self.playing || Some(pattern) == self.queued {
+        if (pattern == self.playing || Some(pattern) == self.queued) && !self.switch_set(sample) {
             self.publish(
                 track,
                 tree,

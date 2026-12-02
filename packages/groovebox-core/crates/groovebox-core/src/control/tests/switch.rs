@@ -1,10 +1,10 @@
 //! SHIFT + step switches patterns, and the step buttons show them while SHIFT is held. At 120 BPM
 //! in 4/4 a bar is 96,000 samples.
 
-use super::pattern::{count, entered, notes_in, put, ready, versions};
+use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
 use super::record::shows_header;
 use super::step_view::on_tracks;
-use super::timing::{choose, meter, on_bars, playing_4_bars};
+use super::timing::{THREE_FOUR, choose, meter, on_bars, playing_4_bars};
 use super::undo::shift_cancel;
 use super::*;
 use crate::control::lanes::Lane;
@@ -681,4 +681,251 @@ fn an_undo_of_the_waiting_patterns_length_sends_its_switch_again() {
 
     assert_eq!(rig.control.project.patterns[1].bars, 1);
     assert_eq!(rig.sent(), [message(17, 2_000, waiting(7_680, 1))]);
+}
+
+/// `playing_4_bars` with pattern 2 waiting from SHIFT + step 2 at 200,000, its messages and
+/// versions taken. The switch at 384,100 is set from 383,045 on: 383,044 plus the lead of 1,024
+/// and a chunk of 32 reaches it.
+fn waiting_at_200_000(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
+    let mut rig = playing_4_bars(queue);
+    shift_step(&mut rig, 200_000, 1);
+    rig.sent();
+    versions(&mut rig);
+    rig
+}
+
+#[test]
+fn a_set_switch_ignores_shift_and_a_step() {
+    let queue = Queue::new();
+    let mut rig = waiting_at_200_000(&queue);
+
+    rig.press(383_100, Button::Shift);
+    rig.tap(383_100, Button::Step(0));
+    rig.tap(383_110, Button::Step(2));
+    rig.let_go(383_120, Button::Shift);
+    rig.step(383_130);
+
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+    rig.step(384_200);
+    assert_eq!(
+        (
+            rig.control.project.pattern,
+            rig.control.playing,
+            rig.control.queued
+        ),
+        (1, 1, None)
+    );
+
+    // At 383,000, before the switch is set, step 1 drops the wait.
+    let queue = Queue::new();
+    let mut rig = waiting_at_200_000(&queue);
+    shift_step(&mut rig, 383_000, 0);
+    assert_eq!(
+        rig.sent(),
+        [message(11, 383_000, MessageKind::Queue { meter: None })]
+    );
+}
+
+#[test]
+fn a_set_switch_ignores_a_jump() {
+    let queue = Queue::new();
+    let mut rig = waiting_at_200_000(&queue);
+
+    rig.press(383_100, Button::Shift);
+    rig.tap(383_100, Button::Play);
+    rig.let_go(383_102, Button::Shift);
+    rig.step(384_099);
+
+    assert_eq!(rig.sent(), []);
+    assert_eq!(rig.control.queued, Some(1));
+    rig.step(384_100);
+    assert_eq!((rig.control.playing, rig.control.queued), (1, None));
+}
+
+#[test]
+fn a_length_or_signature_change_waits_for_a_set_switch() {
+    // 8 bars, the row below 4 bars.
+    let queue = Queue::new();
+    let mut rig = waiting_at_200_000(&queue);
+
+    choose(&mut rig, 383_100, 0, &[Button::Down]);
+    rig.step(383_110);
+
+    assert_eq!(rig.control.project.patterns[0].bars, 8);
+    assert_eq!(rig.sent(), []);
+    rig.step(384_200);
+    assert_eq!(rig.control.playing, 1);
+    assert_eq!(rig.sent(), []);
+
+    // 3/4, the row above 4/4. Pattern 2 starts in the switch's 4/4 and takes 3/4 at the first bar
+    // line a lead after the takeover: bar 2, at tick 38,400.
+    let queue = Queue::new();
+    let mut rig = waiting_at_200_000(&queue);
+
+    choose(&mut rig, 383_100, 1, &[Button::Up]);
+    rig.step(383_110);
+
+    assert_eq!(rig.control.project.signature, THREE_FOUR);
+    assert_eq!(rig.sent(), []);
+    rig.step(384_200);
+    assert_eq!(rig.control.playing, 1);
+    assert_eq!(
+        rig.sent(),
+        [message(11, 384_200, meter(38_400, 1, 4, THREE_FOUR))]
+    );
+}
+
+#[test]
+#[allow(unsafe_code)]
+fn an_edit_near_a_set_switch_sends_no_version() {
+    /// Pattern 1 with Syn 1's note in bar 2, published, and pattern 2 waiting, every version
+    /// reported.
+    fn noted(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber) {
+        let mut rig = playing_4_bars(queue);
+        let synth = rig.synth_on(0);
+        rig.tap(150_000, Button::Step(0));
+        shift_step(&mut rig, 200_000, 1);
+        rig.sent();
+        for version in versions(&mut rig) {
+            rig.applied(version.number, 202_000);
+        }
+        (rig, synth)
+    }
+
+    // A tap in bar 4 of pattern 1, the playing pattern.
+    let queue = Queue::new();
+    let (mut rig, synth) = noted(&queue);
+    let played = rig.control.player.tree(0);
+
+    rig.tap(383_100, Button::Step(4));
+    rig.step(383_110);
+
+    assert_eq!(
+        notes_in(&rig, rig.control.project.patterns[0].tracks[0]),
+        [
+            Note {
+                bar: 1,
+                ..entered(0, synth, 60)
+            },
+            Note {
+                bar: 3,
+                ..entered(4, synth, 60)
+            }
+        ]
+    );
+    assert_eq!(versions(&mut rig), []);
+    assert_eq!(rig.control.player.tree(0), played);
+    rig.step(384_200);
+    let trees = rig.control.project.patterns[1].tracks;
+    assert_eq!(versions(&mut rig), four(8, 384_200 + 1_024, trees, false));
+
+    // The tree the music plays, which the project lets go of, waits for the takeover's version.
+    let queue = Queue::new();
+    let (mut rig, _) = noted(&queue);
+    {
+        // SAFETY: the version producer and the store live only for this block, and the rig has
+        // no audio part.
+        let (mut versions, mut store) = unsafe { (rig.versions.producer(), rig.notes.store()) };
+        rig.control
+            .replace(0, 0, Tree(None), 383_100, &mut versions, &mut store);
+    }
+    assert_eq!(versions(&mut rig), []);
+    let before = ready(&rig);
+    rig.step(384_200);
+    let republished = versions(&mut rig);
+    assert_eq!(ready(&rig), before);
+    rig.applied(republished[0].number, 385_300);
+    assert_eq!(ready(&rig), before + 1);
+
+    // POOL's DELETE of Syn 1, whose note pattern 2 has.
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    let synth = rig.synth_on(0);
+    put(&mut rig, 1, 0, &[entered(0, synth, 60)]);
+    rig.control.project.patterns[1].bars = 4;
+    shift_step(&mut rig, 200_000, 1);
+    versions(&mut rig);
+    let queued = rig.control.player.queued_tree(0);
+
+    rig.menu(383_000, 5);
+    rig.tap(383_010, Button::Ok);
+    rig.tap(383_020, Button::Ok);
+    rig.tap(383_100, Button::Ok);
+    rig.step(383_110);
+
+    assert_eq!(rig.control.project.patterns[1].tracks[0], Tree(None));
+    assert_eq!(versions(&mut rig), []);
+    assert_eq!(rig.control.player.queued_tree(0), queued);
+    rig.step(384_200);
+    assert_eq!(
+        versions(&mut rig),
+        four(8, 384_200 + 1_024, [Tree(None); 4], false)
+    );
+}
+
+#[test]
+fn a_removal_waiting_past_a_set_switch_sends_no_version() {
+    // Tails past 3/4's bar end in bars 1 and 2, sixteenth 13.
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    rig.synth_on(0);
+    rig.tap(50_000, Button::Step(12));
+    rig.tap(150_000, Button::Step(12));
+    shift_step(&mut rig, 200_000, 1);
+    rig.sent();
+    for version in versions(&mut rig) {
+        rig.applied(version.number, 202_000);
+    }
+    // Nothing waits and one block fewer than `RESERVE` is ready, so the question asks "Can't
+    // undo." and the removal publishes bar 1's and waits for that version's report.
+    fill_until(&rig, RESERVE - 1);
+    choose(&mut rig, 300_000, 1, &[Button::Up]);
+    rig.tap(300_100, Button::Ok);
+    rig.step(300_200);
+    rig.sent();
+    let bar_1 = versions(&mut rig);
+    assert_eq!(bar_1.len(), 1);
+    rig.applied(bar_1[0].number, 301_200);
+
+    // The removal goes on with the change's sample, in a step whose `until` is past the switch.
+    rig.step(385_000);
+
+    let trees = rig.control.project.patterns[1].tracks;
+    assert_eq!(
+        versions(&mut rig),
+        four(bar_1[0].number + 1, 385_000 + 1_024, trees, false)
+    );
+    assert_eq!(
+        notes_in(&rig, rig.control.project.patterns[0].tracks[0]),
+        []
+    );
+}
+
+#[test]
+fn an_undo_of_the_waiting_patterns_length_waits_for_a_set_switch() {
+    // As `an_undo_of_the_waiting_patterns_length_sends_its_switch_again`, with the undo inside the
+    // lead: the switch at 96,200 is set from 95,145 on.
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.control.project.patterns[0].changed = true;
+    on_bars(&mut rig, 0);
+    shift_step(&mut rig, 20, 1);
+    choose(&mut rig, 60, 0, &[Button::Down]);
+    shift_step(&mut rig, 100, 0);
+    rig.tap(200, Button::Play);
+    shift_step(&mut rig, 1_000, 1);
+    rig.sent();
+
+    shift_cancel(&mut rig, 95_200);
+
+    assert_eq!(rig.control.project.patterns[1].bars, 1);
+    assert_eq!(rig.sent(), []);
+    // The switch brought 2 bars: pattern 2 takes its 1 bar from the bar line after the lead.
+    rig.step(96_300);
+    assert_eq!(rig.control.playing, 1);
+    assert_eq!(
+        rig.sent(),
+        [message(21, 96_300, meter(15_360, 0, 1, FOUR_FOUR))]
+    );
 }

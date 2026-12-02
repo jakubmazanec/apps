@@ -300,7 +300,7 @@ pub struct Control {
     /// The message on the right of the header. A later button press clears it (`press`); while
     /// there is none, the import's progress shows there.
     message: Option<HeaderMessage>,
-    /// The `until` of the latest step.
+    /// The `until` of the latest step, from its start on.
     now: u64,
     /// The sample of the event after which the cursor last landed on something new: the text
     /// under it scrolls from there.
@@ -531,6 +531,7 @@ impl Control {
             )
         };
         let shown = header(self, self.now);
+        let before = core::mem::replace(&mut self.now, until);
         loop {
             // Before this round's changes, so that a tap and the takes of the first beat after it
             // are two actions.
@@ -793,7 +794,7 @@ impl Control {
         // shortcut: a scrolling text also redraws each pixel time during its pause, an identical
         // picture; compare offsets if the hardware's redraw cost matters.
         let pixels = |sample: u64| sample.saturating_sub(self.landed) / SCROLL_PIXEL;
-        redraw |= self.scrolling.get() && pixels(until) != pixels(self.now);
+        redraw |= self.scrolling.get() && pixels(until) != pixels(before);
         redraw |= header(self, until) != shown;
         if redraw {
             self.held_values = self.summary(store);
@@ -923,7 +924,6 @@ impl Control {
             }
             self.shown_notes = ShownNotes::Roll(pixels);
         }
-        self.now = until;
         redraw
     }
 
@@ -1389,8 +1389,9 @@ impl Control {
     /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC and SHIFT + an encoder push do nothing. SHIFT + a
     ///   step switches to its pattern at the step's press, at once while stopped and at the end
     ///   of the playing pattern while playing (`switch_pattern`, S1, S2), and does nothing with a
-    ///   step held or while CANCEL or COPY decides what a pad does (`holder`), though a step under
-    ///   MENU or PAGE still shows its screen or page.
+    ///   step held, while CANCEL or COPY decides what a pad does (`holder`) or once the waiting
+    ///   switch is set (`switch_set`), though a step under MENU or PAGE still shows its screen or
+    ///   page.
     /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
     ///   press or its release either, though under MENU or PAGE it still shows its screen or page.
     ///   CANCEL or COPY pressed while another of them or a held step decides what a pad does never
@@ -1761,7 +1762,7 @@ impl Control {
             }
             Button::Step(step) if self.buttons.is_held(Button::Shift) => {
                 self.buttons.take(button);
-                if self.holder().is_none() {
+                if self.holder().is_none() && !self.switch_set(sample) {
                     self.switch_pattern(step, sample, messages, versions, store);
                 }
             }

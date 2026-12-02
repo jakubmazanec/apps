@@ -74,13 +74,25 @@ impl Control {
         self.player.queue(meter);
     }
 
+    /// Whether the waiting switch is set: a switch asked for at `sample`, or at the latest step's
+    /// `until` when that is later, would wait for the end after it (`requeue`, S3). Anything sent
+    /// about it then may reach the audio part before or after its takeover.
+    pub(super) fn switch_set(&self, sample: u64) -> bool {
+        self.player.switch_tick().is_some_and(|tick| {
+            // A removal or a paste runs in a later step with its change's sample.
+            self.player.sample_at(tick)
+                < (sample.max(self.now) + budget::EDIT_LEAD as u64).max(self.moment) + CHUNK as u64
+        })
+    }
+
     /// Whether the waiting pattern took over in the control part's own sequencer, at its advance
     /// to `sample` or at STOP (answer 1). It becomes the playing pattern and none waits. Each
     /// track's tree is published again, and the tree it replaced is let go of with that version's
     /// number, as only its report comes once the audio part is past the switch (`unreported`,
     /// S15). The running erases end at the switch's sample, their removal in the pattern that
     /// played, and go on in the new one (`end_erases`, `erase_on`, S9). Then the current pattern
-    /// follows (`follow_pattern`).
+    /// follows (`follow_pattern`), and when the new playing pattern's length or the signature
+    /// changed while the switch was set, both sequencers get its meter (`send_meter`).
     pub(super) fn switched(
         &mut self,
         sample: u64,
@@ -108,6 +120,14 @@ impl Control {
             store.release(old, self.unreported);
         }
         self.follow_pattern(store);
+        if (switch.bars, switch.signature)
+            != (
+                self.project.patterns[usize::from(self.playing)].bars,
+                self.project.signature,
+            )
+        {
+            self.send_meter(sample, messages, store);
+        }
         true
     }
 

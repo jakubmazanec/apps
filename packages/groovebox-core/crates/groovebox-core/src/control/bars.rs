@@ -198,7 +198,9 @@ impl Control {
     /// meter already waiting (S14), so the bar under the music keeps its length; the pattern goes
     /// on there with the bar after the one ending there (in the count-in the start bar, S4), or
     /// with bar 1 when that is past the new length. A waiting pattern's switch then goes out again
-    /// for where the playing pattern now next starts bar 1 (`requeue`, S4).
+    /// for where the playing pattern now next starts bar 1 (`requeue`, S4). Once that switch is
+    /// set (`switch_set`) it sends nothing, as the playing pattern ends before a meter could take
+    /// hold; the takeover sends the new pattern's (`switched`).
     pub(super) fn send_meter(
         &mut self,
         sample: u64,
@@ -215,6 +217,9 @@ impl Control {
             .min(self.project.patterns[usize::from(self.project.pattern)].bars - 1);
         // A bar has 64 sixteenths at most, which fits.
         steps.step = steps.step.min(signature.sixteenths() as u8 - 1);
+        if self.switch_set(sample) {
+            return;
+        }
         let meter = if self.player.run().is_some() {
             let (tick, bar) = self.player.next_bar_line(sample + budget::EDIT_LEAD as u64);
             Meter {
