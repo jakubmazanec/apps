@@ -28,7 +28,7 @@ fn rec_lit(rig: &Rig<'_>) -> bool {
 
 /// Whether the control part draws STEP's header of a new project with this transport and record
 /// dot over an empty strip.
-fn shows_header(control: &Control, transport: [&str; 3], record: Option<Color>) -> bool {
+pub(super) fn shows_header(control: &Control, transport: [&str; 3], record: Option<Color>) -> bool {
     let mut expected = Screen::new();
     draw_header(
         &mut expected,

@@ -245,9 +245,11 @@ impl Control {
         self.replace(pattern, track, tree, sample, versions, store);
     }
 
-    /// Track `track` of pattern `pattern` takes `tree` in place of its own, which it lets go of at
-    /// once: a version reaches the old tree only through the audio part's own hold (`publish`).
-    /// The current pattern's track is published.
+    /// Track `track` of pattern `pattern` takes `tree` in place of its own, which it lets go of
+    /// once the latest version sent is reported (`unreported`, S15): a version reaches the old tree
+    /// only through the audio part's own hold (`publish`), and a tree of a pattern that played a
+    /// moment ago waits for that report. The playing pattern's track is published, and the waiting
+    /// one's as queued; another pattern's sends nothing (S14).
     pub(super) fn replace(
         &mut self,
         pattern: u8,
@@ -262,22 +264,31 @@ impl Control {
             tree,
         );
         store.hold(tree);
-        store.release(old, None);
-        if pattern == self.project.pattern {
-            self.publish(track, tree, sample, versions, store);
+        store.release(old, self.unreported);
+        if pattern == self.playing || Some(pattern) == self.queued {
+            self.publish(
+                track,
+                tree,
+                pattern != self.playing,
+                sample,
+                versions,
+                store,
+            );
         }
     }
 
-    /// Sends the version in which track `track` of the current pattern plays `tree`, numbered from
-    /// the messages' count. Its moment is `EDIT_LEAD` after `sample` and never before the moment
-    /// before it, or the sample of its replay record (`stamped`, S18). The audio part holds the
-    /// tree from now on, and the blocks of the tree it held before wait for this version's report.
-    /// It is the latest version sent until that report (`unreported`). The control part's own
-    /// sequencer plays the tree at once.
-    fn publish(
+    /// Sends the version in which track `track` of the playing pattern plays `tree`, or with
+    /// `queued` of the waiting one, numbered from the messages' count. Its moment is `EDIT_LEAD`
+    /// after `sample` and never before the moment before it, or the sample of its replay record
+    /// (`stamped`, S18). The audio part holds the tree from now on, and the blocks of the tree it
+    /// held before for that track and pattern wait for this version's report. It is the latest
+    /// version sent until that report (`unreported`). The control part's own sequencer plays the
+    /// tree at once, or queues it.
+    pub(super) fn publish(
         &mut self,
         track: u8,
         tree: Tree,
+        queued: bool,
         sample: u64,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
@@ -292,11 +303,16 @@ impl Control {
                 moment: self.moment,
                 track,
                 tree,
-                queued: false,
+                queued,
             })
             .expect("the step leaves room for every version of an event");
         store.hold(tree);
-        store.release(self.player.tree(track), Some(number));
-        self.player.switch(track, tree, &store.reader());
+        if queued {
+            store.release(self.player.queued_tree(track), Some(number));
+            self.player.queue_tree(track, tree);
+        } else {
+            store.release(self.player.tree(track), Some(number));
+            self.player.switch(track, tree, &store.reader());
+        }
     }
 }

@@ -35,6 +35,7 @@ mod roll;
 mod sample_sounds;
 mod sound;
 mod step_view;
+mod switch;
 mod timing;
 mod undo;
 

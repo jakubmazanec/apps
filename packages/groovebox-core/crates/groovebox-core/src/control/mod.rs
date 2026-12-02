@@ -13,6 +13,7 @@ pub(crate) mod roll;
 pub mod samples;
 pub(crate) mod step_view;
 mod steps;
+mod switch;
 mod transport;
 mod undo;
 pub mod view;
@@ -250,6 +251,11 @@ pub struct Control {
     /// the trees of the versions sent and whose events go nowhere: the lights and the header read
     /// the pattern's playing from it (S20).
     player: Sequencer,
+    /// The pattern the sequencers play, or start at PLAY: the current one, except while a held step
+    /// or the NOTE panel keeps the current one after a switch (S8).
+    playing: u8,
+    /// The pattern waiting to take over while playing.
+    queued: Option<u8>,
     /// The moment of the latest version, before which no later version's comes (S18).
     moment: u64,
     /// A bit for each step of the page the step buttons show whose sixteenth a note of the
@@ -340,6 +346,8 @@ impl Control {
             unreported: None,
             output_delay: 0,
             player: Sequencer::new(),
+            playing: 0,
+            queued: None,
             moment: 0,
             step_notes: 0,
             shown_notes: ShownNotes::Step([[None; GRID_CELLS]; LANES_SHOWN], [None; LANES_SHOWN]),
@@ -470,10 +478,12 @@ impl Control {
     /// only the jobs they drive change the library; from the reply that opens the project on, so
     /// that start-up, which lists the library page by page in another order, leaves it on the
     /// first row. While POOL shows, its cursor follows the current track's selection
-    /// (`follow_selection`). STEP's view is kept on the cursor's cell and lane (`keep_step_view`)
-    /// and ROLL's on the cursor's row (`keep_roll_view`), also at the end of the step, where
-    /// following has moved the cursor's bar with no event. When the cursor has then landed on
-    /// something new (`Focus`), the text under it scrolls from that event's sample.
+    /// (`follow_selection`), and unless a step is held or the NOTE panel is open the current
+    /// pattern is the playing one (`follow_pattern`, S8). STEP's view is kept on the cursor's cell
+    /// and lane (`keep_step_view`) and ROLL's on the cursor's row (`keep_roll_view`), also at the
+    /// end of the step, where following has moved the cursor's bar with no event. When the cursor
+    /// has then landed on something new (`Focus`), the text under it scrolls from that event's
+    /// sample.
     ///
     /// Last, while the screen's page shows the waveform and the audio part may read the selected
     /// sound's file (`sample_file`), it reads that file's peaks through `tables` from `ram` unless
@@ -690,6 +700,7 @@ impl Control {
                 }
             }
             self.follow_selection();
+            self.follow_pattern(store);
             self.keep_step_view(sample);
             self.keep_roll_view(store);
             let paged = self.view.screen.paged();
@@ -925,9 +936,11 @@ impl Control {
     /// arrow no pad blinks (`copying`, S5). T1 to T4 light the current track, a muted one's
     /// blinking instead (`BLINK_SLOW`, S6), PADS/KEYS lights in KEYS mode and ROLL while ROLL
     /// shows. While MENU or PAGE is held, the steps of the screens or pages that exist light: the
-    /// steps whose tiles are not empty. Otherwise the steps of the page the step buttons show
-    /// light where a note of the selected sound starts (`step_notes`), and while playing the step
-    /// the music is in, on that page of the bar the buttons show (`shown_bar`), is flipped (S6).
+    /// steps whose tiles are not empty. While SHIFT is held without them, steps 1 to 16 light the
+    /// patterns with a note on any track and the playing one (S12). Otherwise the steps of the
+    /// page the step buttons show light where a note of the selected sound starts (`step_notes`),
+    /// and while playing the step the music is in, on that page of the bar the buttons show
+    /// (`shown_bar`), is flipped (S6).
     /// REC lights while on and, while armed, for the first half of each beat: during the count-in
     /// the clicks' beats and while stopped those of the run from the press that armed it (S7).
     /// PLAY lights while playing (S10), and TEMPO while the metronome is on (S9).
@@ -1034,6 +1047,12 @@ impl Control {
             for (step, tile) in tiles.iter().enumerate() {
                 if tile.state != TileState::Empty {
                     lights.light(Lights::STEP + step as u32);
+                }
+            }
+        } else if self.buttons.is_held(Button::Shift) {
+            for (step, pattern) in (0..).zip(&self.project.patterns) {
+                if step == self.playing || pattern.tracks.iter().any(|tree| tree.0.is_some()) {
+                    lights.light(Lights::STEP + u32::from(step));
                 }
             }
         } else {
@@ -1355,8 +1374,10 @@ impl Control {
     ///   not, and the current track stays (`ask_clear`, S6). While COPY decides they copy that
     ///   track, unless a pad or an arrow decided first, and the current track stays (`copy`,
     ///   `copying`, S4).
-    /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC, SHIFT + an encoder push and SHIFT + a step do
-    ///   nothing, though a step under MENU or PAGE still shows its screen or page.
+    /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC and SHIFT + an encoder push do nothing. SHIFT + a
+    ///   step switches to its pattern at the step's press while stopped (`switch_pattern`, S1,
+    ///   S2), and does nothing on the current pattern or with a step held, though a step under
+    ///   MENU or PAGE still shows its screen or page.
     /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
     ///   press or its release either, though under MENU or PAGE it still shows its screen or page.
     ///   CANCEL or COPY pressed while another of them or a held step decides what a pad does never
@@ -1725,7 +1746,15 @@ impl Control {
                     self.view.show_page(screen, usize::from(step));
                 }
             }
-            Button::Step(_) if self.buttons.is_held(Button::Shift) => self.buttons.take(button),
+            Button::Step(step) if self.buttons.is_held(Button::Shift) => {
+                self.buttons.take(button);
+                if self.player.run().is_none()
+                    && self.held_steps().next().is_none()
+                    && step != self.project.pattern
+                {
+                    self.switch_pattern(step, sample, messages, versions, store);
+                }
+            }
             Button::Step(_) if matches!(self.holder(), Some(Holder::Cancel | Holder::Copy)) => {
                 self.buttons.take(button);
             }

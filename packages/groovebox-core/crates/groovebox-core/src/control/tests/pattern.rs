@@ -165,7 +165,8 @@ fn a_new_project_has_16_empty_one_bar_patterns_at_120_in_4_4() {
         project.patterns,
         [Pattern {
             bars: 1,
-            tracks: [Tree(None); 4]
+            tracks: [Tree(None); 4],
+            changed: false
         }; 16]
     );
     assert_eq!(
@@ -569,6 +570,9 @@ fn shift_menu_page_or_a_picker_take_the_step() {
     rig.press(100, Button::Shift);
     rig.tap(110, Button::Step(4));
     rig.let_go(120, Button::Shift);
+    // SHIFT + step 5 switches to pattern 5 (`switch`'s tests), and its release enters no note.
+    rig.step(130);
+    assert_eq!(versions(&mut rig).len(), 4);
     // Under MENU step 2 shows ROLL; under PAGE step 1 shows the page shown already.
     rig.menu(200, 1);
     rig.page(300, 0);

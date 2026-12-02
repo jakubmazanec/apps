@@ -22,6 +22,8 @@ pub const NEW_TEMPO: u32 = 12_000;
 pub struct Pattern {
     pub bars: u16,
     pub tracks: [Tree; 4],
+    /// Whether a length was chosen for it or a note added since it was new (S6).
+    pub changed: bool,
 }
 
 /// What a project holds in memory: the pool of sounds, the four tracks and the 16 patterns, which
@@ -56,6 +58,7 @@ impl Project {
             patterns: [Pattern {
                 bars: 1,
                 tracks: [Tree(None); 4],
+                changed: false,
             }; 16],
             pattern: 0,
             tempo: NEW_TEMPO,

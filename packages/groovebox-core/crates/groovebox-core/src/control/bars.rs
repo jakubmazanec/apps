@@ -181,15 +181,19 @@ impl Control {
         }
         let pattern = &mut self.project.patterns[usize::from(self.project.pattern)];
         match change {
-            Change::Length(bars) => pattern.bars = bars,
+            Change::Length(bars) => {
+                pattern.changed |= pattern.bars != bars;
+                pattern.bars = bars;
+            }
             Change::Signature(signature) => self.project.signature = signature,
         }
         self.send_meter(sample, messages, store);
         self.trim = Some(Trim::new(Cut::Change(change), sample, self.project.pattern));
     }
 
-    /// Sends the meter of the current pattern's length and the signature, which both sequencers
-    /// get, and keeps the cursor's bar and step inside them. Stopped, they take it at once.
+    /// Sends the meter of the playing pattern's length and the signature, which both sequencers
+    /// get, and keeps the cursor's bar and step inside the current pattern's length and the
+    /// signature. Stopped, they take it at once.
     /// Playing, it takes hold at the first bar line `EDIT_LEAD` after `sample`, or at that of a
     /// meter already waiting (S14), so the bar under the music keeps its length; the pattern goes
     /// on there with the bar after the one ending there (in the count-in the start bar, S4), or
@@ -201,11 +205,13 @@ impl Control {
         store: &Store<'_>,
     ) {
         let (bars, signature) = (
-            self.project.patterns[usize::from(self.project.pattern)].bars,
+            self.project.patterns[usize::from(self.playing)].bars,
             self.project.signature,
         );
         let steps = &mut self.view.steps;
-        steps.bar = steps.bar.min(bars - 1);
+        steps.bar = steps
+            .bar
+            .min(self.project.patterns[usize::from(self.project.pattern)].bars - 1);
         // A bar has 64 sixteenths at most, which fits.
         steps.step = steps.step.min(signature.sixteenths() as u8 - 1);
         let meter = if self.player.run().is_some() {
