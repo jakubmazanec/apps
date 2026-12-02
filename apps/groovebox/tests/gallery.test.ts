@@ -45,6 +45,7 @@ describe('the gallery', () => {
           'roll/',
           'step-view/',
           'steps/',
+          'switching/',
           'synth-pages/',
           'undo/',
         ].map(async (scene) =>

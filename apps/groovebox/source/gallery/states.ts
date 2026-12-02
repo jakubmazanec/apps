@@ -248,6 +248,9 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
   {title: 'STEP with a region being copied', frame: 'copy-paste/frame-100864.png'},
   {title: 'ROLL with a region being copied', frame: 'copy-paste/frame-627328.png'},
   {title: 'POOL with nothing to paste', frame: 'copy-paste/frame-652928.png'},
+  {title: 'Pattern 2 while stopped', frame: 'switching/frame-20864.png'},
+  {title: 'The steps under SHIFT with pattern 2 waiting', frame: 'switching/frame-104832.png'},
+  {title: 'Pattern 1 after switching back', frame: 'switching/frame-393216.png'},
   {title: 'Every glyph of the font', frame: 'gallery/font.png', approved: 'font.png'},
   {
     title: 'Every named colour of the palette',

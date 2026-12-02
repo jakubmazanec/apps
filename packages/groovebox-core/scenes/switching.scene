@@ -1,0 +1,78 @@
+groovebox-scene 1
+# Switching patterns while recording, through the panel only, on the factory project's T1 with Kick
+# selected on pad 1. Taps of steps 1, 5, 9 and 13 enter four notes of Kick in pattern 1.
+input 1600 press step-1
+input 3200 release step-1
+input 4800 press step-5
+input 6400 release step-5
+input 8000 press step-9
+input 9600 release step-9
+input 11200 press step-13
+input 12800 release step-13
+# SHIFT + step 2 while stopped switches to pattern 2 at once. It was never changed, so it takes
+# the length of pattern 1, 1 bar, and it is empty.
+# Frame: STEP of pattern 2, empty, the header "P2".
+input 14400 press shift
+input 16000 press step-2
+input 17600 release step-2
+input 19200 release shift
+frame 20864
+# SHIFT + step 1 switches back to pattern 1.
+input 22400 press shift
+input 24000 press step-1
+input 25600 release step-1
+input 27200 release shift
+# MENU + step 8 shows SETTINGS' Playing page, and a turn of encoder 4 down turns Count-in off.
+# MENU + step 1 shows STEP.
+input 28800 press menu
+input 30400 press step-8
+input 32000 release step-8
+input 33600 release menu
+input 35200 turn encoder-4 -1
+input 36800 press menu
+input 38400 press step-1
+input 40000 release step-1
+input 41600 release menu
+# REC arms and PLAY starts bar 1 at its press, with no count-in: REC turns on and the 1-bar
+# pattern loops every 96,000 samples, so its passes start at 48,000, 144,000, 240,000, 336,000
+# and so on.
+input 43200 press rec
+input 44800 release rec
+input 48000 press play
+input 49600 release play
+# SHIFT is held and step 2 pressed in beat 3 of the first pass, 96,000 to 120,000. Pattern 2 waits
+# for the end of pattern 1 at 144,000. SHIFT held lights the step of pattern 1, which plays, and
+# the step of pattern 2, which blinks with the beat and is lit in the first half of beat 3. The
+# header says "P1→2".
+# Frame: STEP with SHIFT held and pattern 2 waiting, steps 1 and 2 lit.
+input 100000 press shift
+input 101600 press step-2
+input 103200 release step-2
+frame 104832
+input 106400 release shift
+# Snare on pad 2 is hit 1,500 samples before the switch and snapped onto the first step of pattern
+# 2: a hit goes where its time lands, so pattern 1 gets nothing. The pad goes up in pattern 2.
+input 142500 pad-hit 1 100
+input 148000 pad-release 1
+# Pattern 2 plays from 144,000. Snare on beat 2, 168,000, and on beat 4, 216,000, each a little
+# late and snapped onto its beat.
+input 168400 pad-hit 1 100
+input 171000 pad-release 1
+input 216400 pad-hit 1 100
+input 219000 pad-release 1
+# Snare 1,500 samples before the next pass of pattern 2 at 240,000 is snapped onto its first
+# beat again, which replaces the Snare there.
+input 238500 pad-hit 1 100
+input 241500 pad-release 1
+# Pattern 2 plays its Snare in the second pass. SHIFT + step 1 in beat 3 of it, 288,000 to
+# 312,000, switches back at the end of the pass, 336,000.
+input 290000 press shift
+input 291600 press step-1
+input 293200 release step-1
+input 294800 release shift
+# Pattern 1 plays from 336,000 with its four kicks. STOP in beat 3 of it ends the take.
+# Frame: STEP of pattern 1 with its kicks and no Snare on step 16, the header "P1".
+input 390000 press stop
+input 391600 release stop
+frame 393216
+end 401408
