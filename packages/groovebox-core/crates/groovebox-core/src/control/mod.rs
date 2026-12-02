@@ -53,7 +53,7 @@ use crate::ui::text::SCROLL_PIXEL;
 use crate::ui::tiles::{Tile, TileState};
 use bars::{Change, Cut, LENGTHS, Trim};
 use buttons::{Buttons, REPEATING, Release};
-use clipboard::{Clip, Clipped, Copying, Paste, SoundSet, Sounds};
+use clipboard::{Clipboard, Clipped, Copying, Paste, SoundSet, Sounds};
 use core::cell::Cell;
 use core::ops::ControlFlow;
 use erase::Erasing;
@@ -69,7 +69,8 @@ use step_view::{
 };
 use undo::Kept;
 use view::{
-    Cursor, Pick, Picker, Question, Screen, StepCursor, View, menu_tiles, moved, page_tiles,
+    Cursor, PatternAction, Pick, Picker, Question, Screen, StepCursor, View, menu_tiles, moved,
+    page_tiles,
 };
 
 pub const INPUT_QUEUE: usize = 64;
@@ -109,10 +110,10 @@ enum Entry<'a> {
     DeleteSound(SoundNumber),
     /// Switches to the pattern in this slot as SHIFT + its step does (S9).
     SwitchPattern(u16),
-    /// Copies the pattern of the picker.
-    CopyPattern,
-    /// Pastes on the pattern of the picker.
-    PastePattern,
+    /// Copies the pattern in this slot.
+    CopyPattern(u16),
+    /// Pastes on the pattern in this slot.
+    PastePattern(u16),
     /// Clears the pattern of the picker.
     ClearPattern,
     /// Deletes the pattern of the picker.
@@ -296,8 +297,9 @@ pub struct Control {
     /// What COPY decides while it is held, from the first arrow, pad or T used under it until its
     /// release (S4).
     copying: Option<Copying>,
-    /// What the clipboard holds: the tree the latest copy took and what of it was copied (S13).
-    clip: Option<Clip>,
+    /// What the clipboard holds: the tree the latest copy took and what of it was copied (S13), or
+    /// the pattern it copied.
+    clip: Option<Clipboard>,
     /// The paste that `step` runs before any later event once no version waits for its report
     /// (`next_paste`, S19).
     paste: Option<Paste>,
@@ -470,9 +472,9 @@ impl Control {
     /// fewer than `RESERVE` are ready and blocks wait for reports. While it runs the step handles
     /// no event, and while none runs the next ended erase's removal starts (`removals`, S11). After
     /// the removals and before any later event a waiting paste runs (`next_paste`, S19), once no
-    /// block waits for a version's report and the version queue has room for
-    /// `MAX_VERSIONS_PER_EVENT` versions; until then, and once after a kept version gave way for
-    /// it, the step stops there. The
+    /// block waits for a version's report and the queues have room for `MAX_MESSAGES_PER_EVENT`
+    /// messages and `MAX_VERSIONS_PER_EVENT` versions; until then, and once after a kept version
+    /// gave way for it, the step stops there. The
     /// control part's own sequencer (`player`) advances to each event's sample before the event,
     /// and to `until` once no event is left before it; a step that stops early leaves it at the
     /// last event it handled. Its events go nowhere, and it keeps the notes that sound. After each
@@ -574,8 +576,9 @@ impl Control {
             }
             if self.paste.is_some() {
                 if store.waiting()
+                    || messages.free() < MAX_MESSAGES_PER_EVENT
                     || versions.free() < MAX_VERSIONS_PER_EVENT
-                    || self.next_paste(versions, store).is_break()
+                    || self.next_paste(messages, versions, store).is_break()
                 {
                     break;
                 }
@@ -1448,15 +1451,17 @@ impl Control {
     /// which opens the Delete notes question (S12), "Can't undo." first when its undo would hold
     /// more than `UNDO_BLOCKS` or more than the free blocks less `RESERVE` (`undo_cost`, S9). In a
     /// pattern's picker Switch acts as SHIFT + the pattern's step (`switch_pattern`), and does
-    /// nothing with a step held or once the waiting switch is set (`may_switch`, S9, S10). In
-    /// the Type picker the slot's own effect changes nothing, and another clears the slot and
+    /// nothing with a step held or once the waiting switch is set (`may_switch`, S9, S10); Copy
+    /// copies the pattern (`copy_pattern`, S11) and Paste pastes onto it (`paste_pattern`, S12),
+    /// which does nothing with a step held (S10). In the Type picker the slot's own effect changes nothing, and another clears the slot and
     /// starts it at its defaults (S15). While a question is open only OK and a tap of CANCEL answer
     /// it. OK on SAMPLES' DELETE deletes the file (`delete_file`) unless the import replaces a
     /// file; on POOL's DELETE it deletes the sound (`delete_sound`) and moves the cursor to the row
     /// above (S16); on Remove unused it lets go of the kept version (`forget`, S11) and deletes
     /// every sound unused at that moment, each emptying a clipboard that holds its notes
     /// (`empty_clip_of`, S15); on Delete notes it applies the change (`reshape`), on
-    /// Clear it clears (`clear`) and on Paste the paste waits for `step` (`next_paste`), each
+    /// Clear it clears (`clear`) and on a track's or a pattern's Paste the paste waits for `step`
+    /// (`next_paste`), each
     /// keeping its undo unless it asked "Can't undo.". The
     /// arrows, - and + are taken too, and the
     /// other controls act as with a picker open. While the NOTE panel is open the controls act as
@@ -1633,6 +1638,24 @@ impl Control {
                     at,
                     keep: false,
                     lost: false,
+                    into: None,
+                });
+            }
+            Button::Ok
+                if let Some(Question::Pattern {
+                    action: PatternAction::Paste,
+                    slot,
+                    undoable,
+                    ..
+                }) = self.view.question =>
+            {
+                self.view.question = None;
+                self.paste = Some(Paste {
+                    sample,
+                    at: StepCursor { bar: 0, step: 0 },
+                    keep: undoable,
+                    lost: false,
+                    into: Some(slot),
                 });
             }
             Button::Ok if matches!(self.view.picker, Some((Picker::Sample(_), _))) => {
@@ -1656,10 +1679,17 @@ impl Control {
                         }
                         return;
                     }
-                    Entry::CopyPattern
-                    | Entry::PastePattern
-                    | Entry::ClearPattern
-                    | Entry::DeletePattern => return,
+                    Entry::CopyPattern(slot) => {
+                        self.copy_pattern(slot, store);
+                        return;
+                    }
+                    Entry::PastePattern(slot) => {
+                        if self.held_steps().next().is_none() {
+                            self.paste_pattern(slot, sample, store);
+                        }
+                        return;
+                    }
+                    Entry::ClearPattern | Entry::DeletePattern => return,
                     Entry::Change(change) => {
                         let bars = self.project.patterns[usize::from(self.project.pattern)].bars;
                         if ![
@@ -2510,8 +2540,8 @@ impl Control {
             (Picker::Delete(file), _) => Entry::Delete(file),
             (Picker::DeleteSound(sound), _) => Entry::DeleteSound(sound),
             (Picker::Pattern(slot), 0) => Entry::SwitchPattern(slot),
-            (Picker::Pattern(_), 1) => Entry::CopyPattern,
-            (Picker::Pattern(_), 2) => Entry::PastePattern,
+            (Picker::Pattern(slot), 1) => Entry::CopyPattern(slot),
+            (Picker::Pattern(slot), 2) => Entry::PastePattern(slot),
             (Picker::Pattern(_), 3) => Entry::ClearPattern,
             (Picker::Pattern(_), _) => Entry::DeletePattern,
             (Picker::Length, _) => Entry::Change(Change::Length(LENGTHS[row])),

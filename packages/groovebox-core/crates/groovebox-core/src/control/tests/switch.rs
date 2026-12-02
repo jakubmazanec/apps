@@ -2,6 +2,7 @@
 //! in 4/4 a bar is 96,000 samples.
 
 use super::super::clipboard::Clipped;
+use super::copy::clip_notes;
 use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
 use super::record::shows_header;
 use super::step_view::on_tracks;
@@ -1175,7 +1176,7 @@ fn a_copy_tap_across_a_switch_copies_from_the_pattern_it_went_down_in() {
     rig.step(384_310);
 
     assert_eq!(
-        rig.control.clip.map(|clip| (clip.tree, clip.what)),
+        clip_notes(&rig).map(|clip| (clip.tree, clip.what)),
         Some((rig.control.project.patterns[0].tracks[0], Clipped::Bar(3)))
     );
 }

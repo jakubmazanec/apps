@@ -352,7 +352,7 @@ fn a_clear_over_the_undo_budget_asks_cant_undo() {
             |_| true,
         ) <= budget::UNDO_BLOCKS
     } {
-        put_each(&mut rig, notes.by_ref().take(1_000));
+        put_each(&mut rig, 0, notes.by_ref().take(1_000));
         put_in += 1_000;
     }
     rig.tap(100, Button::Step(4));
@@ -407,7 +407,7 @@ fn a_sound_clear_short_of_room_runs_bar_by_bar() {
             ..in_bar(0, if i.is_multiple_of(2) { syn_1 } else { syn_2 })
         })
         .collect();
-    put_each(&mut rig, notes.iter().copied());
+    put_each(&mut rig, 0, notes.iter().copied());
     fill_until(&rig, RESERVE + 8);
     cancel_and_hit(&mut rig, 100, 0);
     assert_eq!(

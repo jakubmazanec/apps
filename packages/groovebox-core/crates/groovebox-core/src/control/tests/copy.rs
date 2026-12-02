@@ -4,7 +4,7 @@
 //! cursor, one sound's notes onto the selected sound. At 120 BPM in 4/4 a beat is 24,000 samples
 //! and a bar 96,000.
 
-use super::super::clipboard::{Clip, Clipped, SoundSet, Sounds};
+use super::super::clipboard::{Clip, Clipboard, Clipped, SoundSet, Sounds};
 use super::erase::asks;
 use super::holds::pads_lit;
 use super::pattern::{count, entered, fill_until, put, ready, versions};
@@ -19,8 +19,16 @@ use crate::store::{NoteReader, Tree};
 use std::format;
 
 /// The clipboard that holds `tree` copied as `what` of `sounds`.
-pub(super) fn holding(tree: Tree, what: Clipped, sounds: Sounds) -> Option<Clip> {
-    Some(Clip { tree, what, sounds })
+pub(super) fn holding(tree: Tree, what: Clipped, sounds: Sounds) -> Option<Clipboard> {
+    Some(Clipboard::Notes(Clip { tree, what, sounds }))
+}
+
+/// The notes the clipboard holds: none while it holds a pattern or nothing.
+pub(super) fn clip_notes(rig: &Rig<'_>) -> Option<Clip> {
+    match rig.control.clip {
+        Some(Clipboard::Notes(clip)) => Some(clip),
+        _ => None,
+    }
 }
 
 /// The tree of track `track` of pattern 1.
@@ -89,8 +97,7 @@ fn a_tap_of_copy_copies_the_selected_sounds_bar() {
     let copied = holding(tree(&rig, 0), Clipped::Bar(1), Sounds::One(syn_1, None));
     let holds = |rig: &Rig<'_>| {
         notes.map(|note| {
-            rig.control
-                .clip
+            clip_notes(rig)
                 .unwrap()
                 .holds(&note, &rig.control.project.pool)
         })
@@ -476,7 +483,7 @@ fn a_new_copy_lets_go_of_the_old_tree_after_the_latest_report() {
     rig.step(500);
     assert_eq!(rig.control.unreported, Some(1));
     assert_eq!(
-        rig.control.clip.map(|clip| clip.what),
+        clip_notes(&rig).map(|clip| clip.what),
         Some(Clipped::Bar(0))
     );
     let before = ready(&rig);
@@ -521,7 +528,7 @@ fn deleting_a_sound_empties_a_clipboard_holding_its_notes() {
     );
     copy_and_hit(&mut rig, 100, 1);
     assert_eq!(
-        rig.control.clip.map(|clip| clip.sounds),
+        clip_notes(&rig).map(|clip| clip.sounds),
         Some(Sounds::One(syn_2, None))
     );
     delete_syn_2(&mut rig, 200);
@@ -551,7 +558,7 @@ fn deleting_a_sound_empties_a_clipboard_holding_its_notes() {
         rig.tap(110, track);
         rig.let_go(130, Button::Copy);
         rig.step(140);
-        assert_eq!(rig.control.clip.map(|clip| clip.sounds), Some(Sounds::All));
+        assert_eq!(clip_notes(&rig).map(|clip| clip.sounds), Some(Sounds::All));
         delete_syn_2(&mut rig, 200);
         assert_eq!(rig.control.clip.is_none(), emptied);
     }
@@ -599,7 +606,7 @@ fn deleting_a_sound_and_a_clip_of_several_sounds() {
     // Syn 2, between them in the pool: the clip still holds Syn 1 and Syn 3, and pastes both.
     delete_syn_2(&mut rig, 200);
     assert_eq!(
-        rig.control.clip.map(|clip| clip.sounds),
+        clip_notes(&rig).map(|clip| clip.sounds),
         Some(Sounds::Several(set_of(&rig, &[syn_1, syn_3])))
     );
     rig.tap(300, Button::T2);
@@ -1032,7 +1039,7 @@ fn a_paste_never_asks_unless_its_undo_is_too_big() {
     let queue = Queue::new();
     let (mut rig, syn_1, syn_2) = two_synths(&queue);
     rig.control.project.patterns[0].bars = 2;
-    put_each(&mut rig, [in_bar(0, syn_1)]);
+    put_each(&mut rig, 0, [in_bar(0, syn_1)]);
     let mut notes = (0..).map(|i: u32| Note {
         place: (i % 7_680) as u16,
         pitch: (i / 7_680) as u8,
@@ -1047,7 +1054,7 @@ fn a_paste_never_asks_unless_its_undo_is_too_big() {
             note.sound == syn_2
         }) <= budget::UNDO_BLOCKS
     } {
-        put_each(&mut rig, notes.by_ref().take(1_000));
+        put_each(&mut rig, 0, notes.by_ref().take(1_000));
         put_in += 1_000;
     }
     rig.tap(100, Button::Copy);
@@ -1320,7 +1327,7 @@ fn a_paste_short_of_room_changes_nothing() {
             ..in_bar(0, syn_1)
         })
         .collect();
-    put_each(&mut rig, notes.iter().copied());
+    put_each(&mut rig, 0, notes.iter().copied());
     let pasted: Vec<Note> = notes
         .iter()
         .map(|&note| Note {

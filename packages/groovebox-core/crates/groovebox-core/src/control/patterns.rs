@@ -1,16 +1,20 @@
 //! PATTERN's Patterns page: New, then a picker for each pattern of the list (Workflow A).
 
 use super::Control;
+use super::clipboard::{Clipboard, Paste};
 use super::pages::PATTERNS;
-use super::view::{Cursor, Picker, Screen, moved, scrolled};
+use super::view::{Cursor, PatternAction, Picker, Question, Screen, StepCursor, moved, scrolled};
 use crate::budget;
 use crate::input::Button;
+use crate::label::Label;
 use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
-use crate::palette::RECORD;
+use crate::palette::{ACCENT, RECORD};
 use crate::project::Pattern;
 use crate::queue::Producer;
+use crate::store::note::Key;
 use crate::store::{Store, Tree};
 use crate::ui::layout::LIST_VISIBLE;
+use core::fmt::Write;
 
 impl Control {
     /// Whether PATTERN shows its Patterns page.
@@ -63,7 +67,7 @@ impl Control {
     /// NEW (S9): adds an empty pattern at the end of the list, and of the kept version's, and
     /// switches to it as SHIFT + step does (`switch_pattern`). It is no action, so undo and redo
     /// leave the pattern listed, and the kept version's slot takes its length and trees too
-    /// (R1), letting go of those the kept copy held. With 999 patterns listed it says "999 patterns
+    /// (S9), letting go of those the kept copy held. With 999 patterns listed it says "999 patterns
     /// at most" in red.
     pub(super) fn new_pattern(
         &mut self,
@@ -125,9 +129,70 @@ impl Control {
         Some(slot)
     }
 
+    /// COPY on the pattern in `slot` (S11): the clipboard holds its four trees and its length
+    /// (`hold_clip`), and it says "Pattern 3 copied" in the accent. A pattern with no notes says
+    /// "Nothing to copy" and keeps the clipboard.
+    pub(super) fn copy_pattern(&mut self, slot: u16, store: &mut Store<'_>) {
+        let Pattern {
+            bars,
+            tracks,
+            notes,
+            ..
+        } = self.project.patterns[usize::from(slot)];
+        if notes == 0 {
+            self.nothing_to_copy();
+            return;
+        }
+        self.hold_clip(Clipboard::Pattern { tracks, bars }, store);
+        let mut text = Label::<32>::new();
+        write!(
+            text,
+            "Pattern {} copied",
+            self.project
+                .list
+                .position(slot)
+                .expect("a copied pattern is listed")
+                + 1
+        )
+        .expect("writing to a label never fails");
+        self.say(text.as_str(), ACCENT);
+    }
+
+    /// PASTE on the pattern in `slot` at `sample` (S12): with no pattern copied it says "Nothing to
+    /// paste" in the accent. A pattern with notes asks first, "Can't undo." first when the
+    /// `cut_cost` of its four trees is over `UNDO_BLOCKS`; otherwise the paste waits, keeping its
+    /// undo, and `step` runs it before any later event (`next_paste`).
+    pub(super) fn paste_pattern(&mut self, slot: u16, sample: u64, store: &Store<'_>) {
+        if !matches!(self.clip, Some(Clipboard::Pattern { .. })) {
+            self.say("Nothing to paste", ACCENT);
+            return;
+        }
+        let Pattern { tracks, notes, .. } = self.project.patterns[usize::from(slot)];
+        if notes == 0 {
+            self.paste = Some(Paste {
+                sample,
+                at: StepCursor { bar: 0, step: 0 },
+                keep: true,
+                lost: false,
+                into: Some(slot),
+            });
+        } else {
+            self.view.question = Some(Question::Pattern {
+                action: PatternAction::Paste,
+                slot,
+                count: notes,
+                undoable: tracks
+                    .iter()
+                    .map(|&tree| store.cut_cost(tree, Key::at(0, 0), Key::MAX, |_| true))
+                    .sum::<usize>()
+                    <= budget::UNDO_BLOCKS,
+            });
+        }
+    }
+
     /// Whether something still names `slot` (S1): the current, playing, waiting or ended pattern,
-    /// the pattern of a take, a trim or a removal that waits, and the pattern CANCEL or COPY went
-    /// down on.
+    /// the pattern of a take, a trim, a removal or a paste that waits, and the pattern CANCEL or
+    /// COPY went down on.
     pub(super) fn names(&self, slot: u16) -> bool {
         [
             self.project.pattern,
@@ -141,5 +206,6 @@ impl Control {
             || self.notes.patterns().any(|pattern| pattern == slot)
             || self.trim.is_some_and(|trim| trim.pattern == slot)
             || self.removals.iter().any(|(_, _, pattern)| pattern == slot)
+            || self.paste.is_some_and(|paste| paste.into == Some(slot))
     }
 }

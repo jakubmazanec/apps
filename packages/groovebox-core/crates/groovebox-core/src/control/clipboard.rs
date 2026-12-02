@@ -12,7 +12,7 @@ use super::{Control, HeaderMessage};
 use crate::budget;
 use crate::input::Button;
 use crate::label::Label;
-use crate::message::{VERSION_QUEUE, Version};
+use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
 use crate::palette::{ACCENT, RECORD};
 use crate::project::pool::{Pool, SoundNumber};
 use crate::queue::Producer;
@@ -21,7 +21,24 @@ use crate::store::{RESERVE, Store, Tree};
 use core::fmt::Write;
 use core::ops::{ControlFlow, Range};
 
-/// What the clipboard holds: a tree, held, and what of it was copied.
+/// What the clipboard holds: notes of a track's tree, or a whole pattern (S11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Clipboard {
+    Notes(Clip),
+    Pattern { tracks: [Tree; 4], bars: u16 },
+}
+
+impl Clipboard {
+    /// The trees it holds.
+    fn trees(&self) -> &[Tree] {
+        match self {
+            Self::Notes(clip) => core::slice::from_ref(&clip.tree),
+            Self::Pattern { tracks, .. } => tracks,
+        }
+    }
+}
+
+/// Copied notes: a tree, held, and what of it was copied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Clip {
     pub(super) tree: Tree,
@@ -142,6 +159,8 @@ pub(super) struct Paste {
     pub(super) at: StepCursor,
     pub(super) keep: bool,
     pub(super) lost: bool,
+    /// A whole pattern's paste into this slot (S12); none pastes notes on the current track.
+    pub(super) into: Option<u16>,
 }
 
 /// The first key `ticks` ticks from the pattern's start, in bars of `bar_ticks` ticks.
@@ -216,10 +235,7 @@ impl Control {
             self.nothing_to_copy();
             return;
         }
-        store.hold(clip.tree);
-        if let Some(old) = self.clip.replace(clip) {
-            store.release(old.tree, self.unreported);
-        }
+        self.hold_clip(Clipboard::Notes(clip), store);
         let mut text = Label::new();
         let mut name = (0, 0);
         match sounds {
@@ -256,6 +272,19 @@ impl Control {
             color: ACCENT,
             name,
         });
+    }
+
+    /// The clipboard takes `clipboard`, holding its trees, and lets go of the old one's as a kept
+    /// version does (`unreported`).
+    pub(super) fn hold_clip(&mut self, clipboard: Clipboard, store: &mut Store<'_>) {
+        for &tree in clipboard.trees() {
+            store.hold(tree);
+        }
+        if let Some(old) = self.clip.replace(clipboard) {
+            for &tree in old.trees() {
+                store.release(tree, self.unreported);
+            }
+        }
     }
 
     /// Says "Nothing to copy" in the accent (S1).
@@ -372,20 +401,26 @@ impl Control {
     }
 
     /// A sound is deleted (S17): the clipboard is emptied when its sounds are or include `sound`,
-    /// or when it is a track's copy holding a note of `sound` in the copied bars. Otherwise its
-    /// set of several sounds takes the sound's place out. The pads' set collected under COPY always
-    /// does, emptied clipboard or not.
+    /// or when it is a track's copy holding a note of `sound` in the copied bars or a pattern's
+    /// holding one anywhere. Otherwise its set of several sounds takes the sound's place out. The
+    /// pads' set collected under COPY always does, emptied clipboard or not.
     pub(super) fn empty_clip_of(&mut self, sound: SoundNumber, store: &mut Store<'_>) {
         if let Some(Copying::Pads(set)) = &mut self.copying {
             set.forget(&self.project.pool, sound);
         }
-        let Some(clip) = self.clip else {
+        let Some(clipboard) = self.clip else {
             return;
         };
-        let holds = match clip.sounds {
-            Sounds::One(copied, _) => copied == sound,
-            Sounds::Several(set) => set.contains(&self.project.pool, sound),
-            Sounds::All => {
+        let holds = match clipboard {
+            Clipboard::Notes(Clip {
+                sounds: Sounds::One(copied, _),
+                ..
+            }) => copied == sound,
+            Clipboard::Notes(Clip {
+                sounds: Sounds::Several(set),
+                ..
+            }) => set.contains(&self.project.pool, sound),
+            Clipboard::Notes(clip) => {
                 let keys = clip.keys();
                 store
                     .reader()
@@ -393,14 +428,22 @@ impl Control {
                     .take_while(|note| keys.contains(&note.key()))
                     .any(|note| note.sound == sound)
             }
+            Clipboard::Pattern { tracks, .. } => tracks.iter().any(|&tree| {
+                store
+                    .reader()
+                    .notes(tree, Key::at(0, 0))
+                    .any(|note| note.sound == sound)
+            }),
         };
         if holds {
             self.clip = None;
-            store.release(clip.tree, self.unreported);
-        } else if let Some(Clip {
+            for &tree in clipboard.trees() {
+                store.release(tree, self.unreported);
+            }
+        } else if let Some(Clipboard::Notes(Clip {
             sounds: Sounds::Several(set),
             ..
-        }) = &mut self.clip
+        })) = &mut self.clip
         {
             set.forget(&self.project.pool, sound);
         }
@@ -449,14 +492,15 @@ impl Control {
     }
 
     /// SHIFT + COPY at `sample` (S13, S16) pastes the clipboard on the current track at the cursor
-    /// as shown then (`cursor_at`). With an empty clipboard it says "Nothing to paste", and with
-    /// one sound's notes and no sound selected "No sound selected on T1", both in the accent. When
-    /// the `cut_cost` of the notes it replaces is over `UNDO_BLOCKS` it asks "Can't undo. Paste on
-    /// T1?" first; otherwise the paste waits, keeping its undo, and `step` runs it before any later
-    /// event (`next_paste`).
+    /// as shown then (`cursor_at`), and a copied pattern onto the current pattern (`paste_pattern`,
+    /// S12). With an empty clipboard it says "Nothing to paste", and with one sound's notes and no
+    /// sound selected "No sound selected on T1", both in the accent. When the `cut_cost` of the
+    /// notes it replaces is over `UNDO_BLOCKS` it asks "Can't undo. Paste on T1?" first; otherwise
+    /// the paste waits, keeping its undo, and `step` runs it before any later event
+    /// (`next_paste`).
     pub(super) fn shift_copy(&mut self, sample: u64, store: &Store<'_>) {
-        let Some(Clip { what, sounds, .. }) = self.clip else {
-            self.say("Nothing to paste", ACCENT);
+        let Some(Clipboard::Notes(Clip { what, sounds, .. })) = self.clip else {
+            self.paste_pattern(self.project.pattern, sample, store);
             return;
         };
         if matches!(sounds, Sounds::One(..)) && self.selected().is_none() {
@@ -494,6 +538,7 @@ impl Control {
                 at,
                 keep: true,
                 lost: false,
+                into: None,
             });
         }
     }
@@ -513,18 +558,26 @@ impl Control {
     /// enough memory" in red, "Not enough memory. Undo lost" when the undo gave way for this paste,
     /// and ends. Done, the replaced notes are counted off the old tree and the pasted ones on the
     /// new one, and the track takes the tree (`edit`) at the paste's sample; then it lets go of the
-    /// undo unless the paste `keep`s it, and ends.
+    /// undo unless the paste `keep`s it, and ends. A pattern's paste is a track's from a pattern
+    /// at least as long on each of the four tracks (`next_pattern_paste`).
     pub(super) fn next_paste(
         &mut self,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) -> ControlFlow<()> {
         let paste @ Paste {
             sample, at, keep, ..
         } = self.paste.expect("`step` pastes only while a paste waits");
-        let clip = self
+        let clip = match self
             .clip
-            .expect("no event empties the clipboard while a paste waits");
+            .expect("no event empties the clipboard while a paste waits")
+        {
+            Clipboard::Notes(clip) => clip,
+            Clipboard::Pattern { tracks, bars } => {
+                return self.next_pattern_paste(paste, tracks, bars, messages, versions, store);
+            }
+        };
         let (pattern, track) = (self.project.pattern, self.project.track);
         let old = self.track_tree();
         let ticks = self.project.signature.bar_ticks();
@@ -609,25 +662,7 @@ impl Control {
             Some(tree)
         };
         let Some(tree) = built else {
-            if self.gives_way() {
-                // Short of every block, `room` lets the kept version go.
-                self.room(usize::MAX, store);
-                self.paste = Some(Paste {
-                    lost: true,
-                    ..paste
-                });
-                return ControlFlow::Break(());
-            }
-            self.say(
-                if paste.lost {
-                    "Not enough memory. Undo lost"
-                } else {
-                    "Not enough memory"
-                },
-                RECORD,
-            );
-            self.paste = None;
-            return ControlFlow::Continue(());
+            return self.short_of_room(paste, store);
         };
         // shortcut: the landing range of both trees is read in full, as `undo` reads them; count
         // only the leaves they do not share if a long track's paste is too slow on the device
@@ -647,6 +682,94 @@ impl Control {
         if !keep {
             self.forget(store);
         }
+        self.paste = None;
+        ControlFlow::Continue(())
+    }
+
+    /// The waiting paste of a pattern's four trees `tracks` of `bars` bars into its slot (S12).
+    /// Each track's new tree is the copied one less the notes past `bars` or past a bar's end,
+    /// built on the side while the removal's `cut_cost` leaves blocks; all four are built before
+    /// any track takes its tree, so short of room nothing changes (`short_of_room`). Done, the
+    /// pattern's change begins or joins the action (`changes`, S15), the pattern takes `bars`,
+    /// changed when they differ, each track's old notes are counted off and the new ones on, and
+    /// the track takes its tree (`replace`). Then it lets go of the undo unless the paste `keep`s
+    /// it, and a new length of the playing pattern goes to both sequencers (`send_meter`), of the
+    /// waiting one into its switch (`requeue`), neither once the switch is set (`switch_set`).
+    fn next_pattern_paste(
+        &mut self,
+        paste: Paste,
+        tracks: [Tree; 4],
+        bars: u16,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) -> ControlFlow<()> {
+        let slot = paste.into.expect("a pattern's paste waits with its slot");
+        let ticks = self.project.signature.bar_ticks();
+        let goes = |note: &Note| note.bar >= bars || u32::from(note.place) >= ticks;
+        let mut built = [Tree(None); 4];
+        for (track, tree) in tracks.into_iter().enumerate() {
+            if store.free() < store.cut_cost(tree, Key::at(0, 0), Key::MAX, goes) {
+                for tree in built {
+                    store.release(tree, None);
+                }
+                return self.short_of_room(paste, store);
+            }
+            built[track] = store.remove(tree, Key::at(0, 0), Key::MAX, goes);
+            store.hold(built[track]);
+        }
+        self.changes(store);
+        let pattern = &mut self.project.patterns[usize::from(slot)];
+        let old_bars = core::mem::replace(&mut pattern.bars, bars);
+        pattern.changed |= old_bars != bars;
+        for (track, tree) in (0..).zip(built) {
+            let old = self.project.patterns[usize::from(slot)].tracks[usize::from(track)];
+            // shortcut: both trees are read in full, as `undo` reads them; count only the leaves
+            // they do not share if a long pattern's paste is too slow on the device
+            for (counted, change) in [(old, -1), (tree, 1)] {
+                for note in store.reader().notes(counted, Key::at(0, 0)) {
+                    self.counted(slot, track, note.sound, change);
+                }
+            }
+            self.replace(slot, track, tree, paste.sample, versions, store);
+            store.release(tree, None);
+        }
+        if !paste.keep {
+            self.forget(store);
+        }
+        if old_bars != bars {
+            if slot == self.playing {
+                self.send_meter(paste.sample, messages, store);
+            } else if Some(slot) == self.queued && !self.switch_set(paste.sample) {
+                self.requeue(paste.sample, messages);
+            }
+        }
+        self.paste = None;
+        ControlFlow::Continue(())
+    }
+
+    /// A waiting paste short of room, which changed nothing (`next_paste`): when the kept version
+    /// frees memory (`gives_way`) it gives way as in `room` and the paste breaks, to try again once
+    /// the reports are in; otherwise it says "Not enough memory" in red, "Not enough memory. Undo
+    /// lost" when the undo gave way for this paste, and ends.
+    fn short_of_room(&mut self, paste: Paste, store: &mut Store<'_>) -> ControlFlow<()> {
+        if self.gives_way() {
+            // Short of every block, `room` lets the kept version go.
+            self.room(usize::MAX, store);
+            self.paste = Some(Paste {
+                lost: true,
+                ..paste
+            });
+            return ControlFlow::Break(());
+        }
+        self.say(
+            if paste.lost {
+                "Not enough memory. Undo lost"
+            } else {
+                "Not enough memory"
+            },
+            RECORD,
+        );
         self.paste = None;
         ControlFlow::Continue(())
     }

@@ -560,19 +560,19 @@ pub(super) fn in_bar(bar: u16, sound: SoundNumber) -> Note {
     }
 }
 
-/// Puts `notes` on track 1 of pattern 1 one at a time by hand and counts them in their sounds, as
-/// `put` does, but lets go of each tree it replaces.
+/// Puts `notes` on track 1 of pattern slot `pattern` one at a time by hand and counts them in their
+/// sounds, as `put` does, but lets go of each tree it replaces.
 #[allow(unsafe_code)]
-pub(super) fn put_each(rig: &mut Rig<'_>, notes: impl IntoIterator<Item = Note>) {
+pub(super) fn put_each(rig: &mut Rig<'_>, pattern: u16, notes: impl IntoIterator<Item = Note>) {
     // SAFETY: the store lives while no step runs.
     let mut store = unsafe { rig.notes.store() };
     for note in notes {
-        let tree = &mut rig.control.project.patterns[0].tracks[0];
+        let tree = &mut rig.control.project.patterns[usize::from(pattern)].tracks[0];
         let (next, _) = store.insert(*tree, note);
         store.hold(next);
         store.release(*tree, None);
         *tree = next;
-        rig.control.counted(0, 0, note.sound, 1);
+        rig.control.counted(pattern, 0, note.sound, 1);
     }
 }
 
@@ -776,7 +776,7 @@ fn a_cut_over_the_undo_budget_asks_cant_undo() {
         let store = unsafe { rig.notes.store() };
         rig.control.undo_cost(Change::Length(2), &store) <= budget::UNDO_BLOCKS
     } {
-        put_each(&mut rig, notes.by_ref().take(1_000));
+        put_each(&mut rig, 0, notes.by_ref().take(1_000));
         put_in += 1_000;
     }
     rig.tap(100, Button::Step(4));

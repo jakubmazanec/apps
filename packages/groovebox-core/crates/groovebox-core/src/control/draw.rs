@@ -5,7 +5,7 @@ use super::pages::{ItemDef, ItemKind, LIBRARY_METER, NOTE, Picture};
 use super::record::Rec;
 use super::samples::{self, rows};
 use super::step_view::{self, LANES_SHOWN, PAGE, cell_of};
-use super::view::{Picker, Question, Screen};
+use super::view::{PatternAction, Picker, Question, Screen};
 use super::{Control, Entry, HeaderMessage, ShownNotes};
 use crate::audio::delay::ticks_in_use;
 use crate::budget;
@@ -378,13 +378,13 @@ impl Control {
                         alert: false,
                         dim: false,
                     },
-                    Entry::CopyPattern => Row {
+                    Entry::CopyPattern(_) => Row {
                         left: "Copy",
                         right: None,
                         alert: false,
                         dim: false,
                     },
-                    Entry::PastePattern => Row {
+                    Entry::PastePattern(_) => Row {
                         left: "Paste",
                         right: None,
                         alert: false,
@@ -964,6 +964,31 @@ impl Control {
                         question,
                         "Can't undo. Paste on T{}?",
                         self.project.track + 1
+                    )
+                    .expect("writing to a label never fails");
+                    write!(
+                        count,
+                        "{replaced} note{}",
+                        if replaced == 1 { "" } else { "s" }
+                    )
+                    .expect("writing to a label never fails");
+                    "OK pastes, Cancel keeps"
+                }
+                Question::Pattern {
+                    action: PatternAction::Paste,
+                    slot,
+                    count: replaced,
+                    undoable,
+                } => {
+                    write!(
+                        question,
+                        "{}Paste on pattern {}?",
+                        if undoable { "" } else { "Can't undo. " },
+                        self.project
+                            .list
+                            .position(slot)
+                            .expect("a question's pattern is listed")
+                            + 1
                     )
                     .expect("writing to a label never fails");
                     write!(

@@ -1,22 +1,26 @@
 //! The PATTERN screen's Patterns page: NEW, SWITCH, COPY, PASTE, CLEAR and DELETE of whole
 //! patterns. At 120 BPM in 4/4 a bar is 96,000 samples.
 
+use super::super::clipboard::{Clipboard, Paste};
+use super::copy::{delete_syn_2, shift_copy};
+use super::erase::asks;
 use super::library::row;
-use super::pattern::{entered, put, ready, versions};
+use super::pattern::{count, entered, notes_in, put, ready, versions};
 use super::record::shows_header;
 use super::switch::{four, shift_step, waiting, waiting_at_200_000};
-use super::timing::{meter, playing_4_bars};
-use super::undo::shift_cancel;
+use super::timing::{THREE_FOUR, meter, playing_4_bars};
+use super::undo::{put_each, shift_cancel, two_synths};
 use super::*;
 use crate::budget;
 use crate::message::NoteId;
 use crate::project::FOUR_FOUR;
 use crate::store::Tree;
+use crate::store::note::{Key, Note};
 use crate::ui::layout::HEADER_LINE;
 use crate::ui::list::{Row, draw_rows};
 use std::format;
 use std::string::String;
-use view::{Cursor, Picker};
+use view::{Cursor, PatternAction, Picker};
 
 #[test]
 fn each_pattern_counts_its_notes() {
@@ -511,7 +515,7 @@ fn take_into_3() -> notes::Note {
 #[test]
 #[allow(unsafe_code)]
 fn a_fresh_slot_skips_what_names_it_and_what_a_list_has() {
-    let namers: [fn(&mut Control); 10] = [
+    let namers: [fn(&mut Control); 11] = [
         |control| control.project.pattern = 3,
         |control| control.playing = 3,
         |control| control.queued = Some(3),
@@ -534,6 +538,15 @@ fn a_fresh_slot_skips_what_names_it_and_what_a_list_has() {
         },
         |control| {
             control.notes.wait(Source::Pad(1), take_into_3(), 0);
+        },
+        |control| {
+            control.paste = Some(Paste {
+                sample: 0,
+                at: StepCursor { bar: 0, step: 0 },
+                keep: true,
+                lost: false,
+                into: Some(3),
+            });
         },
     ];
     for (index, name) in namers.iter().enumerate() {
@@ -580,4 +593,315 @@ fn new_does_nothing_once_no_number_is_left() {
     assert_eq!(rig.control.project.pattern, 0);
     assert_eq!(said(&rig), None);
     assert_eq!(rig.sent(), []);
+}
+
+/// Copy's row of a pattern's picker.
+const COPY_ROW: u64 = 1;
+/// Paste's row of a pattern's picker.
+const PASTE_ROW: u64 = 2;
+
+/// On the Patterns page from `sample` on, 10 samples apart: OK on Pattern `number`'s row, the
+/// arrow down to row `row` of its picker and OK there, stepped past.
+fn pick(rig: &mut Rig<'_>, sample: u64, number: usize, row: u64) {
+    rig.control.view.patterns.item = number;
+    rig.tap(sample, Button::Ok);
+    for at in 1..=row {
+        rig.tap(sample + 10 * at, Button::Down);
+    }
+    rig.tap(sample + 10 * (row + 1), Button::Ok);
+    rig.step(sample + 10 * (row + 2));
+}
+
+/// A new project on the Patterns page whose Pattern 1 is 2 bars of Syn 1's two notes on T1 and
+/// Syn 2's note in bar 2 on T2, copied at 100.
+fn pattern_1_copied(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, [SoundNumber; 2]) {
+    let mut rig = Rig::new(queue);
+    let sounds @ [syn_1, syn_2] = [(); 2].map(|()| rig.control.project.pool.new_synth().unwrap());
+    rig.control.project.patterns[0].bars = 2;
+    put(
+        &mut rig,
+        0,
+        0,
+        &[entered(0, syn_1, 60), entered(4, syn_1, 60)],
+    );
+    put(
+        &mut rig,
+        0,
+        1,
+        &[Note {
+            bar: 1,
+            ..entered(0, syn_2, 60)
+        }],
+    );
+    on_patterns(&mut rig, 0);
+    pick(&mut rig, 100, 1, COPY_ROW);
+    (rig, sounds)
+}
+
+#[test]
+fn copy_holds_the_whole_pattern() {
+    let queue = Queue::new();
+    let (mut rig, _) = pattern_1_copied(&queue);
+
+    assert_eq!(said(&rig), Some(("Pattern 1 copied", ACCENT)));
+    let copied = Some(Clipboard::Pattern {
+        tracks: rig.control.project.patterns[0].tracks,
+        bars: 2,
+    });
+    assert_eq!(rig.control.clip, copied);
+
+    pick(&mut rig, 200, 2, COPY_ROW);
+
+    assert_eq!(said(&rig), Some(("Nothing to copy", ACCENT)));
+    assert_eq!(rig.control.clip, copied);
+}
+
+#[test]
+fn deleting_a_sound_empties_a_copied_pattern_holding_its_notes() {
+    for emptied in [false, true] {
+        let queue = Queue::new();
+        let (mut rig, syn_1, syn_2) = two_synths(&queue);
+        put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
+        if emptied {
+            put(&mut rig, 0, 1, &[entered(4, syn_2, 60)]);
+        }
+        on_patterns(&mut rig, 0);
+        pick(&mut rig, 100, 1, COPY_ROW);
+
+        delete_syn_2(&mut rig, 200);
+
+        assert!(rig.control.project.pool.get(syn_2).is_none());
+        assert_eq!(rig.control.clip.is_none(), emptied);
+    }
+}
+
+#[test]
+fn paste_onto_an_empty_pattern_takes_its_length_and_notes() {
+    let queue = Queue::new();
+    let (mut rig, sounds) = pattern_1_copied(&queue);
+    let before = ready(&rig);
+
+    pick(&mut rig, 200, 4, PASTE_ROW);
+
+    assert_eq!(rig.control.view.question, None);
+    let [copied, pasted] = [0, 3].map(|slot| rig.control.project.patterns[slot]);
+    assert_eq!(pasted.bars, 2);
+    assert_eq!(pasted.tracks, copied.tracks);
+    assert_eq!(ready(&rig), before);
+    assert_eq!(pasted.notes, copied.notes);
+    assert_eq!(sounds.map(|sound| count(&rig, sound)), [4, 2]);
+    assert!(pasted.changed);
+
+    shift_cancel(&mut rig, 300);
+
+    let pattern = rig.control.project.patterns[3];
+    assert_eq!(
+        (pattern.bars, pattern.tracks, pattern.notes),
+        (1, [Tree(None); 4], 0)
+    );
+    assert_eq!(sounds.map(|sound| count(&rig, sound)), [2, 1]);
+}
+
+#[test]
+fn paste_onto_notes_asks_first() {
+    let queue = Queue::new();
+    let (mut rig, [syn_1, _]) = pattern_1_copied(&queue);
+    let kept = [0, 4, 8].map(|sixteenth| entered(sixteenth, syn_1, 64));
+    put(&mut rig, 3, 0, &kept);
+
+    pick(&mut rig, 200, 4, PASTE_ROW);
+
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::Pattern {
+            action: PatternAction::Paste,
+            slot: 3,
+            count: 3,
+            undoable: true
+        })
+    );
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Paste on pattern 4?", TEXT),
+            ("3 notes", DIM),
+            ("OK pastes, Cancel keeps", DIM)
+        ]
+    ));
+    rig.tap(300, Button::Cancel);
+    rig.step(310);
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(
+        notes_in(&rig, rig.control.project.patterns[3].tracks[0]),
+        kept
+    );
+
+    pick(&mut rig, 400, 4, PASTE_ROW);
+    rig.tap(500, Button::Ok);
+    rig.step(510);
+
+    let [copied, pasted] = [0, 3].map(|slot| rig.control.project.patterns[slot]);
+    assert_eq!(pasted.tracks, copied.tracks);
+    assert_eq!(pasted.notes, 3);
+    shift_cancel(&mut rig, 600);
+    assert_eq!(
+        notes_in(&rig, rig.control.project.patterns[3].tracks[0]),
+        kept
+    );
+}
+
+#[test]
+fn paste_without_a_pattern_copied_says_nothing_to_paste() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.synth_on(0);
+    put(&mut rig, 0, 0, &[entered(0, synth, 60)]);
+    rig.tap(100, Button::Copy);
+    rig.step(110);
+    assert!(matches!(rig.control.clip, Some(Clipboard::Notes(_))));
+    on_patterns(&mut rig, 200);
+
+    pick(&mut rig, 300, 4, PASTE_ROW);
+
+    assert_eq!(said(&rig), Some(("Nothing to paste", ACCENT)));
+    assert_eq!(rig.control.view.question, None);
+    assert!(rig.control.paste.is_none());
+    assert_eq!(rig.control.project.patterns[3].tracks, [Tree(None); 4]);
+    assert_eq!(versions(&mut rig), []);
+}
+
+#[test]
+fn shift_copy_pastes_a_copied_pattern_into_the_current_one() {
+    let queue = Queue::new();
+    let (mut rig, _) = pattern_1_copied(&queue);
+    shift_step(&mut rig, 200, 2);
+    rig.menu(300, 0);
+
+    shift_copy(&mut rig, 400);
+
+    let [copied, pasted] = [0, 2].map(|slot| rig.control.project.patterns[slot]);
+    assert_eq!((pasted.tracks, pasted.bars), (copied.tracks, 2));
+}
+
+#[test]
+fn a_paste_into_the_playing_or_waiting_pattern_moves_the_meter() {
+    // Pattern 3, of 2 bars, copied; PLAY at 1,000 puts the bar lines at 97,000 and every 96,000
+    // samples on.
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    rig.control.project.patterns[2].bars = 2;
+    put(&mut rig, 2, 0, &[entered(0, synth, 60)]);
+    on_patterns(&mut rig, 0);
+    pick(&mut rig, 100, 3, COPY_ROW);
+    rig.tap(1_000, Button::Play);
+    rig.step(1_010);
+    rig.sent();
+
+    pick(&mut rig, 50_000, 1, PASTE_ROW);
+
+    assert_eq!(
+        rig.sent(),
+        [message(5, 50_030, meter(7_680, 1, 2, FOUR_FOUR))]
+    );
+    let trees = rig.control.project.patterns[2].tracks;
+    assert_eq!(versions(&mut rig), four(1, 50_030 + 1_024, trees, false));
+
+    // Pattern 2 waits for tick 30,720, after Pattern 1's 4 bars.
+    let queue = Queue::new();
+    let mut rig = waiting_at_200_000(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    rig.control.project.patterns[2].bars = 2;
+    put(&mut rig, 2, 0, &[entered(0, synth, 60)]);
+    on_patterns(&mut rig, 250_000);
+    pick(&mut rig, 250_100, 3, COPY_ROW);
+
+    pick(&mut rig, 260_000, 2, PASTE_ROW);
+
+    assert_eq!(rig.sent(), [message(11, 260_030, waiting(30_720, 2))]);
+    let trees = rig.control.project.patterns[2].tracks;
+    assert_eq!(versions(&mut rig), four(7, 260_030 + 1_024, trees, true));
+}
+
+#[test]
+fn a_paste_after_a_signature_change_drops_what_no_longer_fits() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    // Beats 1 and 4.
+    put(
+        &mut rig,
+        0,
+        0,
+        &[entered(0, synth, 60), entered(12, synth, 60)],
+    );
+    on_patterns(&mut rig, 0);
+    pick(&mut rig, 100, 1, COPY_ROW);
+    rig.control.project.signature = THREE_FOUR;
+
+    pick(&mut rig, 200, 2, PASTE_ROW);
+
+    let pasted = rig.control.project.patterns[1];
+    assert_eq!(notes_in(&rig, pasted.tracks[0]), [entered(0, synth, 60)]);
+    assert_eq!(pasted.notes, 1);
+}
+
+#[test]
+fn a_paste_too_big_for_undo_asks_cant_undo() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    put(&mut rig, 0, 0, &[entered(0, synth, 60)]);
+    // Pattern 4's T1 on every tick of bar 1 at pitch 0, then at pitch 1 and so on, until the undo
+    // of a paste onto it would be too big.
+    let mut notes = (0..).map(|i: u32| Note {
+        place: (i % 7_680) as u16,
+        pitch: (i / 7_680) as u8,
+        ..entered(0, synth, 60)
+    });
+    let mut put_in = 0;
+    while {
+        // SAFETY: the store lives while no step runs.
+        #[allow(unsafe_code)]
+        let store = unsafe { rig.notes.store() };
+        store.cut_cost(
+            rig.control.project.patterns[3].tracks[0],
+            Key::at(0, 0),
+            Key::MAX,
+            |_| true,
+        ) <= budget::UNDO_BLOCKS
+    } {
+        put_each(&mut rig, 3, notes.by_ref().take(1_000));
+        put_in += 1_000;
+    }
+    on_patterns(&mut rig, 0);
+    pick(&mut rig, 100, 1, COPY_ROW);
+
+    pick(&mut rig, 200, 4, PASTE_ROW);
+
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::Pattern {
+            action: PatternAction::Paste,
+            slot: 3,
+            count: put_in,
+            undoable: false
+        })
+    );
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Can't undo. Paste on pattern 4?", TEXT),
+            (&format!("{put_in} notes"), DIM),
+            ("OK pastes, Cancel keeps", DIM)
+        ]
+    ));
+    rig.tap(300, Button::Ok);
+    rig.step(310);
+    assert_eq!(
+        rig.control.project.patterns[3].tracks,
+        rig.control.project.patterns[0].tracks
+    );
+    shift_cancel(&mut rig, 400);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
 }

@@ -4,7 +4,7 @@
 //! 24,000 samples and a bar 96,000.
 
 use super::super::clipboard::{Clipped, Copying, Region, Sounds};
-use super::copy::{delete_syn_2, holding, set_of, shift_copy, tree};
+use super::copy::{clip_notes, delete_syn_2, holding, set_of, shift_copy, tree};
 use super::holds::pads_lit;
 use super::pattern::{entered, put, versions};
 use super::roll::taps;
@@ -445,7 +445,7 @@ fn letting_go_of_copy_copies_the_region() {
 
     copy_over(&mut rig, 400, &[Button::Right, Button::Left]);
     assert_eq!(
-        rig.control.clip.map(|clip| clip.what),
+        clip_notes(&rig).map(|clip| clip.what),
         Some(Clipped::Region {
             bar: 0,
             place: 3_840,
@@ -470,7 +470,7 @@ fn every_sound_lane_counts_but_copy_lanes_and_empty_pads() {
 
     copy_over(&mut rig, 100, &[Button::Right, Button::Down]);
     assert_eq!(
-        rig.control.clip.map(|clip| clip.sounds),
+        clip_notes(&rig).map(|clip| clip.sounds),
         Some(Sounds::Several(set_of(&rig, &[syn_2, syn_3])))
     );
     assert_eq!(said(&rig), Some(("2 sounds, 2 beats copied", ACCENT)));
@@ -480,7 +480,7 @@ fn every_sound_lane_counts_but_copy_lanes_and_empty_pads() {
     copy_over(&mut rig, 200, &[Button::Right, Button::Down, Button::Down]);
     let syn_2s = rig.control.clip;
     assert_eq!(
-        syn_2s.map(|clip| clip.sounds),
+        clip_notes(&rig).map(|clip| clip.sounds),
         Some(Sounds::One(syn_2, None))
     );
     assert_eq!(said(&rig), Some(("Syn 2, 2 beats copied", ACCENT)));
@@ -494,7 +494,7 @@ fn every_sound_lane_counts_but_copy_lanes_and_empty_pads() {
     rig.control.project.tracks[0].select(11);
     copy_over(&mut rig, 400, &[Button::Right, Button::Down]);
     assert_eq!(
-        rig.control.clip.map(|clip| clip.sounds),
+        clip_notes(&rig).map(|clip| clip.sounds),
         Some(Sounds::One(syn_1, None))
     );
     assert_eq!(said(&rig), Some(("Syn 1, 2 beats copied", ACCENT)));
@@ -531,8 +531,9 @@ fn a_roll_region_copies_the_selected_sounds_pitches() {
     );
     assert_eq!(said(&rig), Some(("Syn 2, 1 beat copied", ACCENT)));
     assert_eq!(
-        [entered(4, syn_2, 60), at_62_and_64[0], at_62_and_64[1]]
-            .map(|note| clip.unwrap().holds(&note, &rig.control.project.pool)),
+        [entered(4, syn_2, 60), at_62_and_64[0], at_62_and_64[1]].map(|note| clip_notes(&rig)
+            .unwrap()
+            .holds(&note, &rig.control.project.pool)),
         [true, true, false]
     );
 
@@ -811,7 +812,7 @@ fn deleting_a_sound_empties_a_region_holding_it() {
     put(&mut rig, 0, 0, &every_beat(sounds));
     copy_over(&mut rig, 100, &[Button::Right, Button::Down]);
     assert!(matches!(
-        rig.control.clip.map(|clip| clip.sounds),
+        clip_notes(&rig).map(|clip| clip.sounds),
         Some(Sounds::Several(_))
     ));
     // POOL lands on Syn 2, selected, and the row under it is Syn 3's.
@@ -827,7 +828,7 @@ fn deleting_a_sound_empties_a_region_holding_it() {
     copy_over(&mut rig, 100, &[Button::Up]);
     let clip = rig.control.clip;
     assert_eq!(
-        clip.map(|clip| clip.sounds),
+        clip_notes(&rig).map(|clip| clip.sounds),
         Some(Sounds::One(syn_2, Some((60, 61))))
     );
     // With empty pad 4 selected POOL lands on Remove unused, and the row under it is Syn 1's.
