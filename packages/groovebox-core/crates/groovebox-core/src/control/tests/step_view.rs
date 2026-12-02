@@ -1125,9 +1125,9 @@ fn cleared_and_added_chain_into_one_tree_and_one_version() {
 
     // SAFETY: as in `Rig::step`, the version producer and the store live only for this block.
     let (mut sent, mut store) = unsafe { (rig.versions.producer(), rig.notes.store()) };
-    let (tree, removed) = rig
-        .control
-        .cleared(track_1(&rig), place(0, 4), syn_1, None, &mut store);
+    let (tree, removed) =
+        rig.control
+            .cleared(0, track_1(&rig), place(0, 4), syn_1, None, &mut store);
     let tree = rig.control.added(tree, place(0, 5), syn_1, 64, &mut store);
     // `replace`, as `edit` would keep the tree put by hand for undo.
     rig.control.replace(0, 0, tree, 10, &mut sent, &mut store);

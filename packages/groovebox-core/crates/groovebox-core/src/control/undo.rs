@@ -87,11 +87,10 @@ impl Control {
     /// (`replace`), its own notes counted off their sounds and the kept tree's on (`counted`), each
     /// pattern takes back its kept length and the project the kept signature, with a new meter when
     /// the playing pattern's length or the signature changed (`send_meter`, S6), or the waiting
-    /// pattern's switch again when only its length changed (`requeue`, S18) and the switch is not
-    /// set (`switch_set`), and the notes it
-    /// let go of become the kept version, which the next press puts back. The action
-    /// ends, so the next change begins another, and a full pass records again (S5). "Undo" or
-    /// "Redo" shows in the accent.
+    /// pattern's switch again when only its length changed (`requeue`, S18), neither while the
+    /// switch is set (`switch_set`), and the notes it let go of become the kept version, which the
+    /// next press puts back. The action ends, so the next change begins another, and a full pass
+    /// records again (S5). "Undo" or "Redo" shows in the accent.
     pub(super) fn undo(
         &mut self,
         sample: u64,

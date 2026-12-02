@@ -34,6 +34,10 @@ impl Control {
         let new = &mut self.project.patterns[usize::from(pattern)];
         if !new.changed {
             new.bars = bars;
+            // A switch is no action, so undo and redo leave the length it gave (S18).
+            if let Some(kept) = &mut self.kept {
+                kept.patterns[usize::from(pattern)].bars = bars;
+            }
         }
         let stopped = self.player.run().is_none();
         if stopped {
@@ -41,10 +45,9 @@ impl Control {
             self.follow_pattern(store);
             self.send_meter(sample, messages, store);
         }
-        let trees = waiting.map_or([Tree(None); 4], |waiting| {
+        for (track, tree) in (0..).zip(waiting.map_or([Tree(None); 4], |waiting| {
             self.project.patterns[usize::from(waiting)].tracks
-        });
-        for (track, tree) in (0..).zip(trees) {
+        })) {
             self.publish(track, tree, !stopped, sample, versions, store);
         }
         if !stopped {
@@ -78,11 +81,15 @@ impl Control {
     /// `until` when that is later, would wait for the end after it (`requeue`, S3). Anything sent
     /// about it then may reach the audio part before or after its takeover.
     pub(super) fn switch_set(&self, sample: u64) -> bool {
-        self.player.switch_tick().is_some_and(|tick| {
-            // A removal or a paste runs in a later step with its change's sample.
-            self.player.sample_at(tick)
-                < (sample.max(self.now) + budget::EDIT_LEAD as u64).max(self.moment) + CHUNK as u64
-        })
+        self.player
+            .switch_tick()
+            .is_some_and(|tick| self.player.sample_at(tick) < self.set_before(sample))
+    }
+
+    /// The sample a waiting switch is set before, measured at `sample` (`switch_set`).
+    pub(super) fn set_before(&self, sample: u64) -> u64 {
+        // A removal or a paste runs in a later step with its change's sample.
+        (sample.max(self.now) + budget::EDIT_LEAD as u64).max(self.moment) + CHUNK as u64
     }
 
     /// Whether the waiting pattern took over in the control part's own sequencer, at its advance
@@ -116,8 +123,12 @@ impl Control {
             .queued
             .take()
             .expect("only a waiting pattern takes over");
-        let trees = self.project.patterns[usize::from(self.playing)].tracks;
-        for (track, (tree, old)) in (0..).zip(trees.into_iter().zip(ended)) {
+        for (track, (tree, old)) in (0..).zip(
+            self.project.patterns[usize::from(self.playing)]
+                .tracks
+                .into_iter()
+                .zip(ended),
+        ) {
             self.publish(track, tree, false, sample, versions, store);
             store.release(old, self.unreported);
         }

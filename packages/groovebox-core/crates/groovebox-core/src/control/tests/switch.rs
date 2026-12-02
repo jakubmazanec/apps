@@ -1,10 +1,11 @@
 //! SHIFT + step switches patterns, and the step buttons show them while SHIFT is held. At 120 BPM
 //! in 4/4 a bar is 96,000 samples.
 
+use super::super::clipboard::Clipped;
 use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
 use super::record::shows_header;
 use super::step_view::on_tracks;
-use super::timing::{THREE_FOUR, choose, meter, on_bars, playing_4_bars};
+use super::timing::{THREE_FOUR, choose, meter, on_bars, playing_4_bars, tempo};
 use super::undo::shift_cancel;
 use super::*;
 use crate::control::lanes::Lane;
@@ -1038,4 +1039,177 @@ fn a_jump_forgets_the_pattern_that_ended() {
     };
     assert_eq!((note.bar, note.place), (0, 960));
     assert_eq!(on_t4(&rig, 0), []);
+}
+
+/// TEMPO held and encoder 1 turned 20 clicks up at `sample`, to 140 BPM.
+fn to_140_bpm(rig: &mut Rig<'_>, sample: u64) {
+    rig.press(sample, Button::Tempo);
+    rig.turn(sample, 0, 20);
+    rig.step(sample + 10);
+}
+
+#[test]
+fn a_tempo_rise_that_would_pull_the_switch_ahead_of_a_tap_waits_for_it() {
+    // At 140 BPM from 383,050's next tick, 30,637 at 383,062, the switch's tick 30,720 would come
+    // at 383,951, before the version of a tap of step 5 on pattern 1, let go at 383,041, lands: the
+    // new tempo takes hold at the switch, at 384,100.
+    let queue = Queue::new();
+    let mut rig = waiting_at_200_000(&queue);
+    rig.synth_on(0);
+    rig.tap(383_040, Button::Step(4));
+    rig.step(383_042);
+    let [tap] = versions(&mut rig)[..] else {
+        panic!("one version");
+    };
+    assert_eq!((tap.moment, tap.queued), (384_065, false));
+
+    to_140_bpm(&mut rig, 383_050);
+
+    assert_eq!(
+        rig.sent(),
+        [message(8, 383_050, tempo(384_100, 30_720, 14_000))]
+    );
+    assert_eq!(rig.control.player.sample_at(30_720), 384_100);
+}
+
+#[test]
+fn a_tempo_rise_that_would_pull_the_switch_ahead_of_a_queued_version_waits_for_it() {
+    // As `a_tempo_rise_that_would_pull_the_switch_ahead_of_a_tap_waits_for_it`, with POOL's DELETE
+    // at 383,040 of Syn 1, whose note pattern 2 has: its queued version lands at 384,064, so the
+    // audio part never plays the waiting tree it replaces, which comes free at its report.
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    let synth = rig.synth_on(0);
+    put(&mut rig, 1, 0, &[entered(0, synth, 60)]);
+    rig.control.project.patterns[1].bars = 4;
+    shift_step(&mut rig, 200_000, 1);
+    versions(&mut rig);
+    rig.menu(382_000, 5);
+    rig.tap(382_010, Button::Ok);
+    rig.tap(382_020, Button::Ok);
+    rig.tap(383_040, Button::Ok);
+    rig.step(383_042);
+    rig.sent();
+    let [deleted] = versions(&mut rig)[..] else {
+        panic!("one version");
+    };
+    assert_eq!((deleted.moment, deleted.queued), (384_064, true));
+    let before = ready(&rig);
+
+    to_140_bpm(&mut rig, 383_050);
+
+    assert_eq!(
+        rig.sent(),
+        [message(9, 383_050, tempo(384_100, 30_720, 14_000))]
+    );
+    assert_eq!(rig.control.player.sample_at(30_720), 384_100);
+    rig.step(384_200);
+    assert_eq!(ready(&rig), before);
+    rig.applied(deleted.number, 384_064);
+    assert_eq!(ready(&rig), before + 1);
+}
+
+#[test]
+fn a_tempo_change_far_from_the_switch_takes_hold_at_once() {
+    // From 250,000's next tick, 19,993 at 250,012.
+    let queue = Queue::new();
+    let mut rig = waiting_at_200_000(&queue);
+
+    to_140_bpm(&mut rig, 250_000);
+
+    assert_eq!(
+        rig.sent(),
+        [message(7, 250_000, tempo(250_012, 19_993, 14_000))]
+    );
+}
+
+/// `playing_4_bars` on STEP with Syn 1 on pad 1, its note in bar 4, step 1 of patterns 1 and 2,
+/// both 4 bars long, and pattern 2 waiting.
+fn noted_in_bar_4(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, Note) {
+    let mut rig = playing_4_bars(queue);
+    let note = Note {
+        bar: 3,
+        ..entered(0, rig.synth_on(0), 60)
+    };
+    put(&mut rig, 0, 0, &[note]);
+    put(&mut rig, 1, 0, &[note]);
+    rig.control.project.patterns[1].bars = 4;
+    rig.menu(150_000, 0);
+    shift_step(&mut rig, 200_000, 1);
+    (rig, note)
+}
+
+#[test]
+fn a_cancel_tap_across_a_switch_removes_from_the_pattern_it_went_down_in() {
+    // Down in pattern 1's bar 4 and up after the takeover at 384,100.
+    let queue = Queue::new();
+    let (mut rig, note) = noted_in_bar_4(&queue);
+    rig.press(384_000, Button::Cancel);
+    rig.step(384_200);
+    assert_eq!(rig.control.project.pattern, 1);
+    versions(&mut rig);
+
+    rig.let_go(384_300, Button::Cancel);
+    rig.step(384_310);
+
+    let tracks = rig
+        .control
+        .project
+        .patterns
+        .map(|pattern| pattern.tracks[0]);
+    assert_eq!(notes_in(&rig, tracks[0]), []);
+    assert_eq!(notes_in(&rig, tracks[1]), [note]);
+    assert_eq!(versions(&mut rig), []);
+    assert_eq!(on_tracks(&rig, note.sound), [1, 0, 0, 0]);
+}
+
+#[test]
+fn a_copy_tap_across_a_switch_copies_from_the_pattern_it_went_down_in() {
+    let queue = Queue::new();
+    let (mut rig, _) = noted_in_bar_4(&queue);
+    rig.press(384_000, Button::Copy);
+    rig.step(384_200);
+    assert_eq!(rig.control.project.pattern, 1);
+
+    rig.let_go(384_300, Button::Copy);
+    rig.step(384_310);
+
+    assert_eq!(
+        rig.control.clip.map(|clip| (clip.tree, clip.what)),
+        Some((rig.control.project.patterns[0].tracks[0], Clipped::Bar(3)))
+    );
+}
+
+#[test]
+fn undo_and_redo_leave_the_length_a_fresh_pattern_took_at_a_switch() {
+    // A tap on pattern 1 at 150,000 begins the action, which keeps pattern 2's 1 bar; SHIFT + step
+    // 2 then gives pattern 2 pattern 1's 4 bars, and it plays from 384,100.
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    rig.synth_on(0);
+    rig.tap(150_000, Button::Step(0));
+    shift_step(&mut rig, 200_000, 1);
+    rig.step(384_200);
+    rig.sent();
+
+    for (sample, said) in [(400_000, "Undo"), (410_000, "Redo")] {
+        shift_cancel(&mut rig, sample);
+        assert_eq!(rig.control.project.patterns[1].bars, 4, "{said}");
+        assert_eq!(rig.sent(), [], "{said}");
+    }
+
+    // An undo before the switch keeps pattern 2's 1 bar for the redo.
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    rig.synth_on(0);
+    rig.tap(150_000, Button::Step(0));
+    shift_cancel(&mut rig, 160_000);
+    shift_step(&mut rig, 200_000, 1);
+    rig.step(384_200);
+    rig.sent();
+
+    shift_cancel(&mut rig, 400_000);
+
+    assert_eq!(rig.control.project.patterns[1].bars, 4);
+    assert_eq!(rig.sent(), []);
 }

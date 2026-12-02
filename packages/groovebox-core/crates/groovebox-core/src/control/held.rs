@@ -237,7 +237,9 @@ impl Control {
         let old = self.track_tree();
         let mut tree = old;
         for &(place, _) in cells.iter().flatten() {
-            tree = self.cleared(tree, place, sound, pitch, store).0;
+            tree = self
+                .cleared(self.project.pattern, tree, place, sound, pitch, store)
+                .0;
         }
         // A step pressed where an earlier one's notes lie shares them, which `edited` leaves out,
         // so they go in once.
@@ -278,7 +280,7 @@ impl Control {
                         }
                     },
                 );
-                self.hold_over(tree, added, store);
+                self.hold_over(self.project.pattern, tree, added, store);
                 tree = added;
                 self.counted(
                     self.project.pattern,
@@ -342,6 +344,7 @@ impl Control {
                 continue;
             };
             let (kept, removed) = self.cleared(
+                self.project.pattern,
                 tree,
                 place,
                 sound,

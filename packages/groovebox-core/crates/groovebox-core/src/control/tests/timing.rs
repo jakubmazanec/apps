@@ -129,7 +129,7 @@ fn set_tempo(value: i32) -> MessageKind {
 }
 
 /// A `Tempo` that goes on at `tempo` from tick `tick` at sample `anchor`.
-fn tempo(anchor: u64, tick: u64, tempo: u32) -> MessageKind {
+pub(super) fn tempo(anchor: u64, tick: u64, tempo: u32) -> MessageKind {
     MessageKind::Tempo {
         run: Run {
             anchor,

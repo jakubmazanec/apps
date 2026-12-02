@@ -187,16 +187,22 @@ impl Clip {
 
 impl Control {
     /// A tap of COPY, COPY + pads, COPY + T1 to T4 or a region (S1 to S3, S11): copies the notes
-    /// of `sounds` in `what` of track `track` of the current pattern. The clipboard holds the
+    /// of `sounds` in `what` of track `track` of pattern `pattern`. The clipboard holds the
     /// track's tree, copying no block, and lets go of the old one as a kept version does
     /// (`unreported`). It says "Kick, bar 2 copied", "Kick, 6 beats copied", "3 sounds, 6 beats
     /// copied", "Kick, 1 beat copied", "Kick copied", "3 sounds copied" or "T2 copied" in the
     /// accent, the sound's name being the message's name; with no such note it keeps the clipboard
     /// and says "Nothing to copy".
-    pub(super) fn copy(&mut self, track: u8, what: Clipped, sounds: Sounds, store: &mut Store<'_>) {
+    pub(super) fn copy(
+        &mut self,
+        pattern: u8,
+        track: u8,
+        what: Clipped,
+        sounds: Sounds,
+        store: &mut Store<'_>,
+    ) {
         let clip = Clip {
-            tree: self.project.patterns[usize::from(self.project.pattern)].tracks
-                [usize::from(track)],
+            tree: self.project.patterns[usize::from(pattern)].tracks[usize::from(track)],
             what,
             sounds,
         };
@@ -270,7 +276,7 @@ impl Control {
         } else {
             (self.cursor_lane() as u32, self.lanes().count() as u32 - 1)
         };
-        let beat = self.beat_of(self.copy_at);
+        let beat = self.beat_of(self.copy_at.1);
         let mut region = match self.copying {
             None if matches!(screen, Screen::Step | Screen::Roll) => Region {
                 screen,
@@ -344,6 +350,7 @@ impl Control {
         };
         let Key { bar, place, .. } = key_at(start, bar_ticks);
         self.copy(
+            self.project.pattern,
             self.project.track,
             Clipped::Region {
                 bar,

@@ -43,7 +43,7 @@ impl Control {
             return;
         }
         self.view.steps.step = place.step;
-        if !self.remove_notes(place, None, sample, versions, store) {
+        if !self.remove_notes(self.project.pattern, place, None, sample, versions, store) {
             self.enter_note(place, None, sample, versions, store);
         }
     }
@@ -87,10 +87,12 @@ impl Control {
         (self.view.screen == Screen::Roll).then_some(self.view.roll.pitch)
     }
 
-    /// Removes the notes of the selected sound that start in the sixteenth of `place`, of `pitch`
-    /// or of every pitch, and says whether there were any. A removal may use the reserve (S19).
+    /// Removes the notes of the selected sound that start in the sixteenth of `place` of pattern
+    /// `pattern`, of `pitch` or of every pitch, and says whether there were any. A removal may use
+    /// the reserve (S19).
     pub(super) fn remove_notes(
         &mut self,
+        pattern: u8,
         place: StepCursor,
         pitch: Option<u8>,
         sample: u64,
@@ -100,18 +102,12 @@ impl Control {
         let Some(sound) = self.track().selected_sound else {
             return false;
         };
-        let (tree, removed) = self.cleared(self.track_tree(), place, sound, pitch, store);
+        let (tree, removed) =
+            self.cleared(pattern, self.tree_in(pattern), place, sound, pitch, store);
         if removed == 0 {
             return false;
         }
-        self.edit(
-            self.project.pattern,
-            self.project.track,
-            tree,
-            sample,
-            versions,
-            store,
-        );
+        self.edit(pattern, self.project.track, tree, sample, versions, store);
         store.release(tree, None);
         true
     }
@@ -158,11 +154,13 @@ impl Control {
     }
 
     /// `tree` without the notes of `sound` that start in the sixteenth of `place`, of `pitch` or of
-    /// every pitch, and how many went, each off its counts. It holds the tree it makes before it
-    /// lets go of `tree`, unless that is the track's (the order of `next_removal`), and gives
-    /// `tree` itself when nothing goes. The caller passes the tree to `edit` and then lets go of it.
+    /// every pitch, and how many went, each off its counts in pattern `pattern`. It holds the tree
+    /// it makes before it lets go of `tree`, unless that is the track's in `pattern` (the order of
+    /// `next_removal`), and gives `tree` itself when nothing goes. The caller passes the tree to
+    /// `edit` and then lets go of it.
     pub(super) fn cleared(
         &mut self,
+        pattern: u8,
         tree: Tree,
         place: StepCursor,
         sound: SoundNumber,
@@ -177,14 +175,9 @@ impl Control {
             taken
         });
         if kept != tree {
-            self.hold_over(tree, kept, store);
+            self.hold_over(pattern, tree, kept, store);
         }
-        self.counted(
-            self.project.pattern,
-            self.project.track,
-            sound,
-            -(removed as i32),
-        );
+        self.counted(pattern, self.project.track, sound, -(removed as i32));
         (kept, removed)
     }
 
@@ -210,24 +203,28 @@ impl Control {
             curve: None,
         };
         let added = store.insert(tree, note).0;
-        self.hold_over(tree, added, store);
+        self.hold_over(self.project.pattern, tree, added, store);
         self.counted(self.project.pattern, self.project.track, sound, 1);
         added
     }
 
-    /// Holds `made`, which `old` was edited into, and lets go of `old` unless it is the track's:
-    /// the track keeps its own tree until `edit`.
-    pub(super) fn hold_over(&self, old: Tree, made: Tree, store: &mut Store<'_>) {
+    /// Holds `made`, which `old` was edited into, and lets go of `old` unless it is the track's in
+    /// pattern `pattern`: the track keeps its own tree until `edit`.
+    pub(super) fn hold_over(&self, pattern: u8, old: Tree, made: Tree, store: &mut Store<'_>) {
         store.hold(made);
-        if old != self.track_tree() {
+        if old != self.tree_in(pattern) {
             store.release(old, None);
         }
     }
 
     /// The current track's tree.
     pub(super) fn track_tree(&self) -> Tree {
-        self.project.patterns[usize::from(self.project.pattern)].tracks
-            [usize::from(self.project.track)]
+        self.tree_in(self.project.pattern)
+    }
+
+    /// The current track's tree in pattern `pattern`.
+    fn tree_in(&self, pattern: u8) -> Tree {
+        self.project.patterns[usize::from(pattern)].tracks[usize::from(self.project.track)]
     }
 
     /// A change to the notes, which begins or joins the action (`changes`): track `track` of

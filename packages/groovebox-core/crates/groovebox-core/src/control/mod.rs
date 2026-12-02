@@ -276,10 +276,12 @@ pub struct Control {
     /// The held steps' notes, or the NOTE panel's, as the latest step that asked for a redraw left
     /// them, none while there are none (S13, `summary`).
     held_values: Option<Held>,
-    /// The cell the cursor showed when CANCEL last went down, on which its tap acts (S11).
-    cancel_at: StepCursor,
-    /// The cursor as shown when COPY last went down, in whose bar its tap copies (S1).
-    copy_at: StepCursor,
+    /// The current pattern and the cell the cursor showed when CANCEL last went down, on which its
+    /// tap acts (S11).
+    cancel_at: (u8, StepCursor),
+    /// The current pattern and the cursor as shown when COPY last went down, in whose bar its tap
+    /// copies (S1).
+    copy_at: (u8, StepCursor),
     /// What COPY decides while it is held, from the first arrow, pad or T used under it until its
     /// release (S4).
     copying: Option<Copying>,
@@ -358,8 +360,8 @@ impl Control {
             pressed: [StepCursor { bar: 0, step: 0 }; 16],
             held: [StepCursor { bar: 0, step: 0 }; 16],
             held_values: None,
-            cancel_at: StepCursor { bar: 0, step: 0 },
-            copy_at: StepCursor { bar: 0, step: 0 },
+            cancel_at: (0, StepCursor { bar: 0, step: 0 }),
+            copy_at: (0, StepCursor { bar: 0, step: 0 }),
             copying: None,
             clip: None,
             paste: None,
@@ -1061,15 +1063,17 @@ impl Control {
                 }
             }
         } else if self.buttons.is_held(Button::Shift) {
-            for (step, pattern) in (0..).zip(&self.project.patterns) {
-                let lit = if Some(step) == self.queued {
-                    self.player.run().is_some_and(|run| self.beat_blink(run))
-                } else {
-                    step == self.playing || pattern.tracks.iter().any(|tree| tree.0.is_some())
-                };
-                if lit {
-                    lights.light(Lights::STEP + u32::from(step));
-                }
+            for (step, _) in (0..)
+                .zip(&self.project.patterns)
+                .filter(|&(step, pattern)| {
+                    if Some(step) == self.queued {
+                        self.player.run().is_some_and(|run| self.beat_blink(run))
+                    } else {
+                        step == self.playing || pattern.tracks.iter().any(|tree| tree.0.is_some())
+                    }
+                })
+            {
+                lights.light(Lights::STEP + u32::from(step));
             }
         } else {
             lights.0 |= u64::from(
@@ -1504,6 +1508,7 @@ impl Control {
                 self.buttons.take(button);
                 if matches!(self.copying.get_or_insert(Copying::Track), Copying::Track) {
                     self.copy(
+                        self.project.pattern,
                         button.code(),
                         Clipped::Pattern(
                             self.project.patterns[usize::from(self.project.pattern)].bars,
@@ -1849,8 +1854,8 @@ impl Control {
                 self.pressed[usize::from(step)] = place;
                 self.held[usize::from(step)] = place;
             }
-            Button::Cancel => self.cancel_at = self.cursor_at(sample),
-            Button::Copy => self.copy_at = self.cursor_at(sample),
+            Button::Cancel => self.cancel_at = (self.project.pattern, self.cursor_at(sample)),
+            Button::Copy => self.copy_at = (self.project.pattern, self.cursor_at(sample)),
             _ => {}
         }
     }
@@ -2329,8 +2334,10 @@ impl Control {
     /// Stores `value` for the entry `id` of `target` and tells the audio part, unless the entry
     /// holds it already. MUTE also mutes the control part's own sequencer. The tempo sends a
     /// `SetParam` only while stopped, for the delays, and the next PLAY carries it; while playing
-    /// the music goes on at it from the first tick after `sample`, in both parts (S2, S14). While
-    /// stopped an armed REC's blink goes on at it from the first tick after `sample` too (S7).
+    /// the music goes on at it from the first tick after `sample`, in both parts (S2, S14), or
+    /// from a waiting switch's tick when going on at once would bring the switch so near that it
+    /// is set (`switch_set`). While stopped an armed REC's blink goes on at it from the first tick
+    /// after `sample` too (S7).
     fn set_on(
         &mut self,
         target: Target,
@@ -2346,7 +2353,17 @@ impl Control {
             // At least 3,000, so it fits.
             self.project.tempo = value as u32;
             if self.player.run().is_some() {
-                let run = self.player.retimed(sample, self.project.tempo);
+                let mut run = self.player.retimed(sample, self.project.tempo);
+                // The versions sent so far must still land before the switch.
+                if let Some(tick) = self.player.switch_tick()
+                    && run.sample(tick) < self.set_before(sample)
+                {
+                    run = Run {
+                        anchor: self.player.sample_at(tick),
+                        tick,
+                        ..run
+                    };
+                }
                 self.send(sample, MessageKind::Tempo { run }, messages);
                 self.player.retime(run);
             } else {
@@ -2789,11 +2806,13 @@ impl Control {
             (Button::Cancel, Release::Tap)
                 if matches!(self.view.screen, Screen::Step | Screen::Roll) =>
             {
-                self.remove_notes(self.cancel_at, self.cell_pitch(), sample, versions, store);
+                let (pattern, place) = self.cancel_at;
+                self.remove_notes(pattern, place, self.cell_pitch(), sample, versions, store);
             }
             (Button::Copy, release) => match (self.copying.take(), release) {
                 (Some(Copying::Pads(set)), _) if set.len() == 0 => self.nothing_to_copy(),
                 (Some(Copying::Pads(set)), _) => self.copy(
+                    self.project.pattern,
                     self.project.track,
                     Clipped::Pattern(self.project.patterns[usize::from(self.project.pattern)].bars),
                     set.sounds(&self.project.pool),
@@ -2805,8 +2824,9 @@ impl Control {
                 }
                 (None, Release::Tap) => match self.track().selected_sound {
                     Some(sound) => self.copy(
+                        self.copy_at.0,
                         self.project.track,
-                        Clipped::Bar(self.copy_at.bar),
+                        Clipped::Bar(self.copy_at.1.bar),
                         Sounds::One(sound, None),
                         store,
                     ),

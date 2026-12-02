@@ -725,10 +725,11 @@ no way to arm and then start at a moment you choose, for example from the cursor
 **(owner's choice)**
 
 - **What is recorded:** a pad hit or a MIDI note that plays a sound while REC is on (or armed and
-  counting in, see "Count-in"), into the track and pattern current at the hit. It is recorded with a
-  picker or a question open (Workflow A) and not under a held step. A hit from before REC turned on
-  is not recorded, even when it is still held after. A hit recorded while counting in and let go
-  before the first beat goes into the track at the first beat (see "Count-in").
+  counting in, see "Count-in"), into the current track and the pattern its time lands in. It is
+  recorded with a picker or a question open (Workflow A) and not under a held step. A hit from
+  before REC turned on is not recorded, even when it is still held after. A hit recorded while
+  counting in and let go before the first beat goes into the track at the first beat (see
+  "Count-in").
 - **Sound and pitch:** in PADS mode the pad's sound at its unchanged pitch; in KEYS mode the
   selected sound at the key's pitch.
 - **Velocity** from the hit when VELOCITY is on, full when it is off.

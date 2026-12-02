@@ -17,13 +17,12 @@ impl Control {
     /// The control part's own sequencer plays the same run. With REC armed and COUNT-IN at 1 bar
     /// the start counts in: the pattern starts a bar after the press; with COUNT-IN off REC turns
     /// on at the press. During the count-in both do nothing at all (S4), and neither does SHIFT +
-    /// PLAY once the waiting switch is set (`switch_set`). A jump ends the held
-    /// takes at the press (`end_takes`), as the new run's ticks do not continue the old one's
-    /// (S11), and so every erase's removal goes up to the press (`end_erases`), while the erase
-    /// goes on in the new run, removing at its end only what went silent there (`erase_on`, S9).
-    /// A waiting pattern keeps waiting, its switch timed again from the new run (`requeue`, S5).
-    /// The pattern the last switch ended is forgotten, as the sequencers forget the meter that
-    /// ended (`ended`, S11).
+    /// PLAY once the waiting switch is set (`switch_set`). A jump ends the held takes at the press
+    /// (`end_takes`), as the new run's ticks do not continue the old one's (S11), and so every
+    /// erase's removal goes up to the press (`end_erases`), while the erase goes on in the new run,
+    /// removing at its end only what went silent there (`erase_on`, S9). A waiting pattern keeps
+    /// waiting, its switch timed again from the new run (`requeue`, S5). The pattern the last
+    /// switch ended is forgotten, as the sequencers forget the meter that ended (`ended`, S11).
     pub(super) fn play(
         &mut self,
         sample: u64,

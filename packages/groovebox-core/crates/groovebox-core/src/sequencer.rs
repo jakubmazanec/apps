@@ -1974,6 +1974,7 @@ mod tests {
             [(0, 1, 60, 0), (0, 1, 60, 1_920), (0, 1, 60, 1_920)]
         );
         assert_eq!(rig.sequencer.place(23_040), Some((0, 0)));
+        assert_eq!(rig.sequencer.place(15_359), Some((1, 7_679)));
     }
 
     #[test]
