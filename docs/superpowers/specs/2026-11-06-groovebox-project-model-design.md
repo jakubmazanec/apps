@@ -102,8 +102,8 @@ opening, with a count shown.
 **Patterns** are shown by position, 1, 2, 3 and so on, since Workflow B renumbers the ones after a
 deleted pattern, and carry an internal number that never changes and is never reused, so a message
 in flight or a file name is never confused by a renumbering. Each holds its length in bars, whether
-it has ever been changed (set once a length was chosen or a note added; CLEAR keeps it), its note
-count and the notes of the four tracks.
+it has ever been changed (set once a length other than its own was chosen or a note added; CLEAR and
+undo keep it), its note count and the notes of the four tracks.
 
 **A note:** its bar, its place in the bar in ticks, its length in ticks, its pitch (0 to 127, MIDI's
 range, with KEYS mode's C0 to B8 inside it; C4 is 60), its velocity (0 to 127, what pads and MIDI
@@ -313,10 +313,14 @@ from the screen side's own sequencer, so every frame is a pure function of the i
 sequencer takes an edit at once, while the sound side takes it at its moment, so a note added in the
 21 ms just ahead of the music lights its pad on that pass without sounding, and one removed there
 sounds with its pad dark **(owner's choice)**. Versions are not sent for a pattern the sound side
-neither plays nor has queued; queueing a pattern sends its versions. The version queue holds 64
-versions, `VERSION_QUEUE`. While it is full the screen side's step handles no event until there is
-room; the sound side never waits. The sound side takes a message or a version only while its report
-has room, so no report is ever lost; one it leaves is taken in a later chunk **(owner's choice)**.
+neither plays nor has queued; queueing a pattern sends its versions. The sound side switches all
+four tracks at the switch's tick. The screen side then sends the new pattern's trees again as
+versions of the playing pattern, and the old pattern's trees wait for their reports, which come only
+once the sound side is past the switch. A waiting switch's tick lies a chunk past the latest
+version's moment, so its trees are there before it. The version queue holds 64 versions,
+`VERSION_QUEUE`. While it is full the screen side's step handles no event until there is room; the
+sound side never waits. The sound side takes a message or a version only while its report has room,
+so no report is ever lost; one it leaves is taken in a later chunk **(owner's choice)**.
 
 In the browser, the sound side's per-batch wake-up paces the screen side, so "a step" means "all
 inputs stamped before this batch", a pure function of the log.
@@ -326,16 +330,18 @@ inputs stamped before this batch", a pure function of the log.
 The screen side turns the pad's press and release timestamps into ticks with Foundation's formula
 and the tempo anchor in effect at the hit, quantizes if QUANTIZE is on and inserts the note when the
 pad is released, or at the first beat for a hit let go in the count-in, which STOP or REC before
-then drops, giving back any curve block it holds. A note with the same track, sound, pitch, bar and
-place replaces the old one, so two quantized hits in one cell within a pass become one. A hit that
-quantize snaps forward has already sounded live; its version's moment is one sample after the
-snapped start's sample in its pass, so the sequencer never plays it again in that pass, and nothing
-is stored or cleared on the sound side. A note pressed in one pattern and released after a switch
-belongs to the pattern it was pressed in; STOP, REC off or a jump while a pad is held ends the note
-there, at that press less the output delay; the later release adds nothing; a note can never be
-longer than its pattern. A note is dropped at its end, with no version made, in three cases. Its
-sound has left the pool. Its bar or place no longer fits the pattern after a length or signature
-change since the hit. The pass is full. A dropped note gives back the curve block it holds.
+then drops, giving back any curve block it holds. Each side keeps the meter that ended last, so a
+hit within the output delay after a switch, a length or a signature change still finds the bar and
+the pattern that played it. A note with the same track, sound, pitch, bar and place replaces the old
+one, so two quantized hits in one cell within a pass become one. A hit that quantize snaps forward
+has already sounded live; its version's moment is one sample after the snapped start's sample in its
+pass, so the sequencer never plays it again in that pass, and nothing is stored or cleared on the
+sound side. A note pressed in one pattern and released after a switch belongs to the pattern it was
+pressed in; STOP, REC off or a jump while a pad is held ends the note there, at that press less the
+output delay; the later release adds nothing; a note can never be longer than its pattern. A note is
+dropped at its end, with no version made, in three cases. Its sound has left the pool. Its bar or
+place no longer fits the pattern after a length or signature change since the hit. The pass is full.
+A dropped note gives back the curve block it holds.
 
 ### Erasing while playing
 

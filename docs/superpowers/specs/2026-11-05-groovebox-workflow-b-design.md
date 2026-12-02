@@ -742,6 +742,9 @@ no way to arm and then start at a moment you choose, for example from the cursor
   (Foundation).
 - **A hit just before the loop restarts,** whose nearest grid position is the pattern's start, snaps
   to the start of bar 1.
+- **A hit at a switch** goes where its time, less the output delay and quantized, lands: a hit a
+  little early for the new pattern lands on its first step, and one heard at the end of the old
+  pattern but late in reaching the device goes into the old pattern **(owner's choice)**.
 - **A note on the same sound, pitch and start** as an existing one replaces it, so overdub passes do
   not pile up doubled notes that sound like flams.
 - **A note held across the loop point** keeps its full length and rings on into the start of the
@@ -980,6 +983,21 @@ Rejected:
   buttons light to show which patterns have notes, which one is playing and which is queued.
 - **When it happens:** at once when stopped; while playing, at the end of the playing pattern, with
   the header showing the queued pattern.
+- **STOP while a pattern waits** makes it current at once, as a switch while stopped does; the next
+  PLAY starts it **(owner's choice)**.
+- **The steps under SHIFT while playing:** SHIFT + step acts at the step's press, as MENU + step
+  does. The waiting pattern's step does nothing, the playing pattern's drops the waiting one and any
+  other replaces it. During the count-in a switch waits for the pattern's start, so the new pattern
+  is the one that starts after the clicks **(my call)**.
+- **The end moves with the length:** a length change of the playing pattern, or a signature change,
+  moves a waiting switch to where the pattern now ends; SHIFT + PLAY keeps the waiting pattern,
+  which then waits for the end counted from the jump **(my call)**.
+- **A held step or the open NOTE panel keeps its pattern:** while one is held or open when the
+  switch takes over, the screen and their edits stay on the pattern they were opened on; once the
+  last step is let go and the panel closed, the screen moves to the new pattern **(my call, as a
+  step acts on what it showed and the panel's view stays on its bar)**.
+- **An erase held across a switch** goes on in the new pattern, as through a jump: what it erased is
+  removed from the pattern that played **(my call)**.
 - **A pattern that has never been changed** takes the length of the pattern you came from, so a
   variation lines up with the original.
 - **Patterns from 17 on** are reached on the PATTERN screen.
