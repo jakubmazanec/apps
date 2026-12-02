@@ -603,7 +603,8 @@ fn a_not_loaded_file_is_red_never_previewed_and_can_be_chosen() {
                 Row {
                     left: "plain.wav",
                     right: Some("not loaded"),
-                    alert: true
+                    alert: true,
+                    dim: false,
                 }
             ],
             Cursor { item: 1, scroll: 0 }
@@ -1560,6 +1561,7 @@ fn deleting_a_used_file_fades_its_voices_and_leaves_its_sounds_missing() {
                             left: "kick",
                             right: Some("sample"),
                             alert: true,
+                            dim: false,
                         },
                     ],
                     0,

@@ -1,0 +1,145 @@
+//! PATTERN's Patterns page: New, then a picker for each pattern of the list (Workflow A).
+
+use super::Control;
+use super::pages::PATTERNS;
+use super::view::{Cursor, Picker, Screen, moved, scrolled};
+use crate::budget;
+use crate::input::Button;
+use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
+use crate::palette::RECORD;
+use crate::project::Pattern;
+use crate::queue::Producer;
+use crate::store::{Store, Tree};
+use crate::ui::layout::LIST_VISIBLE;
+
+impl Control {
+    /// Whether PATTERN shows its Patterns page.
+    pub(super) fn on_patterns(&self) -> bool {
+        self.view.screen == Screen::Pattern && self.page(Screen::Pattern) == Some(PATTERNS)
+    }
+
+    /// An arrow, - or + on the Patterns page moves its cursor over New and the listed patterns as
+    /// in a list (`moved`) by as many rows as fit (S7).
+    pub(super) fn move_in_patterns(&mut self, button: Button) {
+        let cursor = &mut self.view.patterns;
+        let item = moved(
+            button,
+            cursor.item,
+            usize::from(self.project.list.len()),
+            LIST_VISIBLE,
+        );
+        *cursor = Cursor {
+            item,
+            scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
+        };
+    }
+
+    /// OK on the Patterns page: on New it adds a pattern (`new_pattern`), on a pattern it opens
+    /// the pattern's picker (S8). What opens takes the arrows, - and + that are held, as a picker
+    /// does.
+    pub(super) fn ok_in_patterns(
+        &mut self,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        match self.view.patterns.item {
+            0 => self.new_pattern(sample, messages, versions, store),
+            item => {
+                self.view
+                    .highlight(Picker::Pattern(self.project.list.slot(item as u16 - 1)), 0);
+                self.end_held_repeats();
+            }
+        }
+    }
+
+    /// Whether the list may switch patterns: not while a step is held, as its action is still
+    /// going, and not once the waiting switch is set (S9, S10).
+    pub(super) fn may_switch(&self, sample: u64) -> bool {
+        self.held_steps().next().is_none() && !self.switch_set(sample)
+    }
+
+    /// NEW (S9): adds an empty pattern at the end of the list, and of the kept version's, and
+    /// switches to it as SHIFT + step does (`switch_pattern`). It is no action, so undo and redo
+    /// leave the pattern listed, and the kept version's slot takes its length and trees too
+    /// (R1), letting go of those the kept copy held. With 999 patterns listed it says "999 patterns
+    /// at most" in red.
+    pub(super) fn new_pattern(
+        &mut self,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        if !self.may_switch(sample) {
+            return;
+        }
+        if usize::from(self.project.list.len()) == budget::PATTERNS {
+            self.say("999 patterns at most", RECORD);
+            return;
+        }
+        let Some(slot) = self.fresh_slot(store) else {
+            return;
+        };
+        self.project.list.push(slot);
+        if let Some(kept) = &mut self.kept {
+            kept.list.push(slot);
+            for tree in kept.patterns[usize::from(slot)].tracks {
+                store.release(tree, self.unreported);
+            }
+            kept.patterns[usize::from(slot)] = self.project.patterns[usize::from(slot)];
+        }
+        self.switch_pattern(slot, sample, messages, versions, store);
+    }
+
+    /// The lowest slot that no list has (the project's or the kept version's) and nothing names
+    /// (`names`), so undo never finds its slot taken (S2). It lets go of the trees the slot still
+    /// holds, and becomes an empty pattern of 1 bar, never changed, with the next internal number
+    /// (S3); none while no slot is free or no number is left.
+    pub(super) fn fresh_slot(&mut self, store: &mut Store<'_>) -> Option<u16> {
+        let number = self.project.next_number;
+        // shortcut: a project that made 65,534 patterns gets no more; widen `number` to `u32` if
+        // one ever does
+        let next = number.checked_add(1)?;
+        let slot = (0..budget::PATTERNS as u16).find(|&slot| {
+            !self.names(slot)
+                && self.project.list.position(slot).is_none()
+                && self
+                    .kept
+                    .as_ref()
+                    .is_none_or(|kept| kept.list.position(slot).is_none())
+        })?;
+        let pattern = &mut self.project.patterns[usize::from(slot)];
+        for tree in pattern.tracks {
+            store.release(tree, self.unreported);
+        }
+        *pattern = Pattern {
+            bars: 1,
+            tracks: [Tree(None); 4],
+            changed: false,
+            number,
+            notes: 0,
+        };
+        self.project.next_number = next;
+        Some(slot)
+    }
+
+    /// Whether something still names `slot` (S1): the current, playing, waiting or ended pattern,
+    /// the pattern of a take, a trim or a removal that waits, and the pattern CANCEL or COPY went
+    /// down on.
+    pub(super) fn names(&self, slot: u16) -> bool {
+        [
+            self.project.pattern,
+            self.playing,
+            self.cancel_at.0,
+            self.copy_at.0,
+        ]
+        .contains(&slot)
+            || self.queued == Some(slot)
+            || self.ended.is_some_and(|(ended, _)| ended == slot)
+            || self.notes.patterns().any(|pattern| pattern == slot)
+            || self.trim.is_some_and(|trim| trim.pattern == slot)
+            || self.removals.iter().any(|(_, _, pattern)| pattern == slot)
+    }
+}

@@ -15,13 +15,15 @@ pub struct Row<'a> {
     pub right: Option<&'a str>,
     /// Whether the text and the label are red, as for a file start-up could not load.
     pub alert: bool,
+    /// Whether the text is dim too, as an empty pattern's (S6).
+    pub dim: bool,
 }
 
 /// Draws the rows from `first` on, as many as `fit`, the first at `y`. The cursor goes on the row
-/// `cursor` when it is one of them. The text is bright and the label dim, or both red on an alert
-/// row. A text that does not fit is shortened to leave the whole label and 6 pixels between them;
-/// under the cursor it scrolls in that room, `elapsed` samples after the cursor landed
-/// (`text::draw_in`). Returns whether a text scrolls.
+/// `cursor` when it is one of them. The text is bright and the label dim, or both dim on a dim row
+/// or both red on an alert row. A text that does not fit is shortened to leave the whole label and
+/// 6 pixels between them; under the cursor it scrolls in that room, `elapsed` samples after the
+/// cursor landed (`text::draw_in`). Returns whether a text scrolls.
 pub fn draw_rows(
     canvas: &mut impl Canvas,
     y: i32,
@@ -38,6 +40,8 @@ pub fn draw_rows(
         let y = y + ROW_PITCH * slot as i32;
         let (text_color, label_color) = if row.alert {
             (RECORD, RECORD)
+        } else if row.dim {
+            (DIM, DIM)
         } else {
             (TEXT, DIM)
         };
@@ -77,31 +81,37 @@ mod tests {
             left: "Empty",
             right: None,
             alert: false,
+            dim: false,
         },
         Row {
             left: "New sample",
             right: None,
             alert: false,
+            dim: false,
         },
         Row {
             left: "New synth",
             right: None,
             alert: false,
+            dim: false,
         },
         Row {
             left: "Kick",
             right: Some("sample"),
             alert: false,
+            dim: false,
         },
         Row {
             left: "Snare",
             right: Some("sample"),
             alert: false,
+            dim: false,
         },
         Row {
             left: "Hat",
             right: Some("sample"),
             alert: false,
+            dim: false,
         },
     ];
 
@@ -133,6 +143,7 @@ mod tests {
             left: "x",
             right: None,
             alert: false,
+            dim: false,
         }; 20]
     }
 
@@ -175,6 +186,7 @@ mod tests {
                 left: "kick.wav",
                 right: Some("not loaded"),
                 alert: true,
+                dim: false,
             }],
             0,
             None,
@@ -184,6 +196,33 @@ mod tests {
         assert_eq!(span(&screen, 2..=300, 17..=29, RECORD), Some((5, 51)));
         assert_eq!(span(&screen, 300..=477, 17..=29, RECORD), Some((416, 474)));
         assert_eq!(ink(&screen, TEXT) + ink(&screen, DIM), 0);
+    }
+
+    #[test]
+    fn a_dim_row_draws_its_text_dim() {
+        let drawn = |dim| {
+            let mut screen = Screen::new();
+            let rows = [Row {
+                left: "Pattern 5",
+                right: Some("empty"),
+                alert: false,
+                dim,
+            }];
+            draw_rows(&mut screen, ROW_FIRST, LIST_VISIBLE, &rows, 0, None, 0);
+            screen
+        };
+        let (bright, dimmed) = (drawn(false), drawn(true));
+
+        assert_eq!(
+            picture(&dimmed, 2..=300, 17..=29, DIM),
+            picture(&bright, 2..=300, 17..=29, TEXT)
+        );
+        assert!(span(&dimmed, 2..=300, 17..=29, DIM).is_some());
+        assert_eq!(ink(&dimmed, TEXT), 0);
+        assert_eq!(
+            picture(&dimmed, 300..=477, 17..=29, DIM),
+            picture(&bright, 300..=477, 17..=29, DIM)
+        );
     }
 
     #[test]
@@ -270,11 +309,13 @@ mod tests {
                     left: &long,
                     right: Some("sample"),
                     alert: false,
+                    dim: false,
                 },
                 Row {
                     left: &long,
                     right: None,
                     alert: false,
+                    dim: false,
                 },
             ],
             0,
@@ -297,6 +338,7 @@ mod tests {
             left: LONG,
             right: Some("synth"),
             alert: false,
+            dim: false,
         }; 2];
         let mut screen = Screen::new();
         let mut shortened = Screen::new();

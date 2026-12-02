@@ -1326,6 +1326,7 @@ pub(super) fn row<'a>(left: &'a str, right: Option<&'a str>) -> Row<'a> {
         left,
         right,
         alert: false,
+        dim: false,
     }
 }
 
@@ -1816,7 +1817,8 @@ fn not_loaded_files_are_red_and_play_nothing() {
                 Row {
                     left: "plain.wav",
                     right: Some("not loaded"),
-                    alert: true
+                    alert: true,
+                    dim: false,
                 }
             ],
             TOP,

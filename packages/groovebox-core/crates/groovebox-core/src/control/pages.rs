@@ -307,6 +307,13 @@ const BARS: PageDef = PageDef {
     picture: None,
 };
 
+/// PATTERN's Patterns page: it has no items, as its rows are the project's patterns (S6).
+pub(super) const PATTERNS: PageDef = PageDef {
+    name: "Patterns",
+    items: &[],
+    picture: None,
+};
+
 /// Track `track`'s level on the encoder of its number, as MIX holds it.
 const fn track_level(track: u8) -> ItemDef {
     ItemDef {
@@ -424,7 +431,8 @@ const fn sound_pages(pad: PageDef, engine: PageDef) -> [PageDef; 7] {
 /// there is no sound to copy or to shape, and SOUND has only the Pad page with its Sound item. A
 /// sound selected on no pad has no pad to put a sound on or to copy to, so its Pad page holds
 /// Engine alone, on encoder 3. FX has its Chain page, then a page for each slot in chain order, its
-/// effect's or an empty slot's (S16). PATTERN has its Timing and Bars pages and MIX its one page.
+/// effect's or an empty slot's (S16). PATTERN has its Timing, Bars and Patterns pages and MIX its
+/// one page.
 pub fn pages(screen: Screen, sound: Option<&Sound>, pad: bool, slots: &[Slot; 6]) -> Pages {
     let pages: &[PageDef] = match screen {
         Screen::Step | Screen::Roll | Screen::Pool | Screen::Samples => &[],
@@ -481,7 +489,7 @@ pub fn pages(screen: Screen, sound: Option<&Sound>, pad: bool, slots: &[Slot; 6]
                 picture: None,
             },
         ],
-        Screen::Pattern => &[TIMING, BARS],
+        Screen::Pattern => &[TIMING, BARS, PATTERNS],
     };
     let mut all = [EMPTY_SLOT; MOST_PAGES];
     all[..pages.len()].copy_from_slice(pages);

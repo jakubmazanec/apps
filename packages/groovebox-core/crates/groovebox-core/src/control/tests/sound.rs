@@ -89,16 +89,19 @@ fn rows(names: &[String]) -> Vec<Row<'_>> {
             left: "Empty",
             right: None,
             alert: false,
+            dim: false,
         },
         Row {
             left: "New sample",
             right: None,
             alert: false,
+            dim: false,
         },
         Row {
             left: "New synth",
             right: None,
             alert: false,
+            dim: false,
         },
     ]
     .into_iter()
@@ -106,6 +109,7 @@ fn rows(names: &[String]) -> Vec<Row<'_>> {
         left: name,
         right: Some("synth"),
         alert: false,
+        dim: false,
     }))
     .collect()
 }

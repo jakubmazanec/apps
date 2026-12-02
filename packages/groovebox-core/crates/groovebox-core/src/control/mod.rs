@@ -7,6 +7,7 @@ mod held;
 mod lanes;
 pub mod notes;
 pub mod pages;
+mod patterns;
 mod pool;
 mod record;
 pub(crate) mod roll;
@@ -106,6 +107,16 @@ enum Entry<'a> {
     Delete(FileId),
     /// Asks whether to delete this sound of the pool.
     DeleteSound(SoundNumber),
+    /// Switches to the pattern in this slot as SHIFT + its step does (S9).
+    SwitchPattern(u16),
+    /// Copies the pattern of the picker.
+    CopyPattern,
+    /// Pastes on the pattern of the picker.
+    PastePattern,
+    /// Clears the pattern of the picker.
+    ClearPattern,
+    /// Deletes the pattern of the picker.
+    DeletePattern,
     /// Changes the current pattern's length or the signature, asking first when notes no longer
     /// fit (S12).
     Change(Change),
@@ -1435,7 +1446,9 @@ impl Control {
     /// (`end_held_repeats`). In the Length and Signature pickers the current value changes nothing,
     /// and another applies at once (`reshape`) unless it no longer fits some notes (`doomed`),
     /// which opens the Delete notes question (S12), "Can't undo." first when its undo would hold
-    /// more than `UNDO_BLOCKS` or more than the free blocks less `RESERVE` (`undo_cost`, S9). In
+    /// more than `UNDO_BLOCKS` or more than the free blocks less `RESERVE` (`undo_cost`, S9). In a
+    /// pattern's picker Switch acts as SHIFT + the pattern's step (`switch_pattern`), and does
+    /// nothing with a step held or once the waiting switch is set (`may_switch`, S9, S10). In
     /// the Type picker the slot's own effect changes nothing, and another clears the slot and
     /// starts it at its defaults (S15). While a question is open only OK and a tap of CANCEL answer
     /// it. OK on SAMPLES' DELETE deletes the file (`delete_file`) unless the import replaces a
@@ -1453,7 +1466,8 @@ impl Control {
     /// S12). Opening and closing it take the held arrows, - and + (`end_held_repeats`).
     ///
     /// Otherwise the arrows, - and + nudge (`nudge`), OK uses the item under the cursor, or acts on
-    /// SAMPLES' row (`ok_in_samples`) or POOL's (`ok_in_pool`), or on STEP and ROLL enters a note
+    /// SAMPLES' row (`ok_in_samples`), POOL's (`ok_in_pool`) or the Patterns page's
+    /// (`ok_in_patterns`), or on STEP and ROLL enters a note
     /// in the cursor's cell where none starts and opens the NOTE panel where some do (`ok_on_cell`,
     /// S10, S11), and an encoder push the item its encoder holds. The ROLL button shows ROLL
     /// (`show`), as MENU + 2 does. PLAY and SHIFT + PLAY start or jump (`play`), STOP stops
@@ -1636,6 +1650,16 @@ impl Control {
                         self.view.question = Some(Question::DeleteSound(sound));
                         return;
                     }
+                    Entry::SwitchPattern(slot) => {
+                        if self.may_switch(sample) {
+                            self.switch_pattern(slot, sample, messages, versions, store);
+                        }
+                        return;
+                    }
+                    Entry::CopyPattern
+                    | Entry::PastePattern
+                    | Entry::ClearPattern
+                    | Entry::DeletePattern => return,
                     Entry::Change(change) => {
                         let bars = self.project.patterns[usize::from(self.project.pattern)].bars;
                         if ![
@@ -1842,6 +1866,9 @@ impl Control {
                 self.ok_in_samples(sample, messages);
             }
             Button::Ok if self.view.screen == Screen::Pool => self.ok_in_pool(),
+            Button::Ok if self.on_patterns() => {
+                self.ok_in_patterns(sample, messages, versions, store);
+            }
             Button::Ok if matches!(self.view.screen, Screen::Step | Screen::Roll) => {
                 self.ok_on_cell(sample, versions, store);
             }
@@ -1909,6 +1936,7 @@ impl Control {
     /// there, as on a page of one column (S12). Outside the picker and the NOTE panel, while COPY
     /// decides what a pad does (`holder`), the arrows move no cursor and grow a region to copy
     /// (`grow_region`).
+    /// On the Patterns page they move its cursor as on POOL (`move_in_patterns`, S7).
     fn nudge(
         &mut self,
         button: Button,
@@ -1968,6 +1996,12 @@ impl Control {
                 _ if shift => {}
                 Screen::Samples => self.move_in_samples(button, sample, messages),
                 _ => self.move_in_pool(button),
+            }
+            return;
+        }
+        if self.on_patterns() {
+            if !shift {
+                self.move_in_patterns(button);
             }
             return;
         }
@@ -2475,6 +2509,11 @@ impl Control {
             (Picker::Engine, _) => Entry::SynthEngine,
             (Picker::Delete(file), _) => Entry::Delete(file),
             (Picker::DeleteSound(sound), _) => Entry::DeleteSound(sound),
+            (Picker::Pattern(slot), 0) => Entry::SwitchPattern(slot),
+            (Picker::Pattern(_), 1) => Entry::CopyPattern,
+            (Picker::Pattern(_), 2) => Entry::PastePattern,
+            (Picker::Pattern(_), 3) => Entry::ClearPattern,
+            (Picker::Pattern(_), _) => Entry::DeletePattern,
             (Picker::Length, _) => Entry::Change(Change::Length(LENGTHS[row])),
             // The picker's 32 rows.
             (Picker::Signature, _) => Entry::Change(Change::Signature(Signature {
@@ -2493,6 +2532,7 @@ impl Control {
             Picker::Engine => 2,
             Picker::Sample(_) => unreachable!("the sample picker's rows are the library's"),
             Picker::Delete(_) | Picker::DeleteSound(_) => 1,
+            Picker::Pattern(_) => 5,
             Picker::Length => LENGTHS.len(),
             Picker::Signature => 32,
             Picker::Effect => Effect::ALL.len(),

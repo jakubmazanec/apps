@@ -131,7 +131,8 @@ pub struct PoolView {
 
 /// A picker: the sound picker of the selected pad, the Engine picker of the selected sound, the
 /// sample picker or the Delete picker of a file of SAMPLES or of a sound of POOL; PATTERN's Length
-/// or Signature picker; or FX's Type picker of the slot the Chain page is on.
+/// or Signature picker or the picker of a pattern on its Patterns page; or FX's Type picker of the
+/// slot the Chain page is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Picker {
     Sound,
@@ -146,6 +147,8 @@ pub enum Picker {
     Signature,
     /// Empty, Delay and Reverb.
     Effect,
+    /// Switch, Copy, Paste, Clear and Delete of the pattern in this slot (S8).
+    Pattern(u16),
 }
 
 /// What choosing a file in the sample picker does.
@@ -217,9 +220,10 @@ pub struct NotePanel {
 }
 
 /// What the screen shows: the screen, the page each screen shows, the cursor of each page, the
-/// folder and cursor of SAMPLES and of the sample picker, POOL's cursor, the step cursor, STEP's
-/// view, ROLL's, whether it follows the music, FX Chain's slot and a picker, a question or the NOTE
-/// panel while one is open. They are kept while the control part lives and are not saved.
+/// folder and cursor of SAMPLES and of the sample picker, POOL's cursor, the Patterns page's, the
+/// step cursor, STEP's view, ROLL's, whether it follows the music, FX Chain's slot and a picker, a
+/// question or the NOTE panel while one is open. They are kept while the control part lives and are
+/// not saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct View {
     pub screen: Screen,
@@ -231,6 +235,8 @@ pub struct View {
     /// The sample picker's folder, kept while it is closed, and its cursor.
     pub sample_picker: SamplesView,
     pub pool: PoolView,
+    /// The Patterns page's cursor: row 0 is New, row `n` the pattern at position `n - 1` (S7).
+    pub patterns: Cursor,
     pub steps: StepCursor,
     pub step_view: StepView,
     pub roll: RollView,
@@ -253,9 +259,10 @@ pub struct View {
 impl View {
     /// STEP, where a new project opens, with every screen on its first page, every cursor on the
     /// first item, SAMPLES and the sample picker at the top level, POOL's cursor on Remove unused
-    /// for T1 with no sound selected, the step cursor on bar 1, step 1, STEP's view at its first
-    /// cell and lane, ROLL's cursor on C4 under its top row G4 with no sound centred on, not
-    /// following, FX Chain on slot 1 and no picker, question or NOTE panel open.
+    /// for T1 with no sound selected, the Patterns page's on New, the step cursor on bar 1, step 1,
+    /// STEP's view at its first cell and lane, ROLL's cursor on C4 under its top row G4 with no
+    /// sound centred on, not following, FX Chain on slot 1 and no picker, question or NOTE panel
+    /// open.
     pub const fn new() -> Self {
         Self {
             screen: Screen::Step,
@@ -267,6 +274,7 @@ impl View {
                 cursor: Cursor { item: 0, scroll: 0 },
                 shows: (0, None),
             },
+            patterns: Cursor { item: 0, scroll: 0 },
             steps: StepCursor { bar: 0, step: 0 },
             step_view: StepView {
                 first_cell: 0,

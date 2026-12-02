@@ -72,6 +72,7 @@ fn type_picker(row: usize) -> Screen {
                     left,
                     right: None,
                     alert: false,
+                    dim: false,
                 }),
                 0,
                 Some(row),

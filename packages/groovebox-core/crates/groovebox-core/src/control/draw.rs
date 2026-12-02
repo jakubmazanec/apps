@@ -99,6 +99,9 @@ impl Control {
     /// MENU or PAGE is held, a picker or a question is open or the held steps have no notes of the
     /// selected sound (`held_values`, S12).
     ///
+    /// PATTERN's Patterns page shows New, then a row of each listed pattern (`pattern_row`), with
+    /// the cursor, and no meter, so 16 rows fit.
+    ///
     /// STEP's lanes start at the view's first lane, each with its label (`lane_label`). Its cells
     /// start at the view's first cell and show the notes that the latest redraw noted
     /// (`shown_notes`), the cursor and, while playing, the music's line (`music_x`), as S3 to S7
@@ -312,7 +315,8 @@ impl Control {
             | Picker::DeleteSound(_)
             | Picker::Length
             | Picker::Signature
-            | Picker::Effect),
+            | Picker::Effect
+            | Picker::Pattern(_)),
             picker,
         )) = self.view.picker
         {
@@ -322,6 +326,7 @@ impl Control {
                 left: "",
                 right: None,
                 alert: false,
+                dim: false,
             }; LIST_VISIBLE];
             for ((slot, row), label) in rows.iter_mut().zip(shown.clone()).zip(&mut labels) {
                 *slot = match self.entry(open, row) {
@@ -329,36 +334,67 @@ impl Control {
                         left: "Empty",
                         right: None,
                         alert: false,
+                        dim: false,
                     },
                     Entry::NewSample => Row {
                         left: "New sample",
                         right: None,
                         alert: false,
+                        dim: false,
                     },
                     Entry::NewSynth => Row {
                         left: "New synth",
                         right: None,
                         alert: false,
+                        dim: false,
                     },
                     Entry::Sound(sound) => Row {
                         left: sound.name.as_str(),
                         right: Some(engine_word(&sound.engine)),
                         alert: self.missing_file(sound).is_some(),
+                        dim: false,
                     },
                     Entry::SampleEngine => Row {
                         left: "Sample",
                         right: None,
                         alert: false,
+                        dim: false,
                     },
                     Entry::SynthEngine => Row {
                         left: "Synth",
                         right: None,
                         alert: false,
+                        dim: false,
                     },
-                    Entry::Delete(_) | Entry::DeleteSound(_) => Row {
+                    Entry::Delete(_) | Entry::DeleteSound(_) | Entry::DeletePattern => Row {
                         left: "Delete",
                         right: None,
                         alert: false,
+                        dim: false,
+                    },
+                    Entry::SwitchPattern(_) => Row {
+                        left: "Switch",
+                        right: None,
+                        alert: false,
+                        dim: false,
+                    },
+                    Entry::CopyPattern => Row {
+                        left: "Copy",
+                        right: None,
+                        alert: false,
+                        dim: false,
+                    },
+                    Entry::PastePattern => Row {
+                        left: "Paste",
+                        right: None,
+                        alert: false,
+                        dim: false,
+                    },
+                    Entry::ClearPattern => Row {
+                        left: "Clear",
+                        right: None,
+                        alert: false,
+                        dim: false,
                     },
                     Entry::Change(change) => {
                         write!(label, "{change}").expect("writing to a label never fails");
@@ -366,12 +402,14 @@ impl Control {
                             left: label.as_str(),
                             right: None,
                             alert: false,
+                            dim: false,
                         }
                     }
                     Entry::Effect(effect) => Row {
                         left: effect.name(),
                         right: None,
                         alert: false,
+                        dim: false,
                     },
                 };
             }
@@ -420,6 +458,7 @@ impl Control {
                 left: "",
                 right: None,
                 alert: false,
+                dim: false,
             }; SAMPLES_VISIBLE];
             let mut count = 0;
             for ((slot, row), (left, right)) in shown
@@ -449,6 +488,7 @@ impl Control {
                 left: "",
                 right: None,
                 alert: false,
+                dim: false,
             }; SAMPLES_VISIBLE];
             let mut count = 0;
             for ((slot, label), sound) in shown.iter_mut().zip(&mut labels).zip(
@@ -461,6 +501,7 @@ impl Control {
                         left: "Remove unused",
                         right: None,
                         alert: false,
+                        dim: false,
                     },
                     Some(sound) => self.pool_row(sound, label),
                 };
@@ -476,6 +517,43 @@ impl Control {
                 elapsed,
             );
             self.draw_library_meter(canvas);
+        } else if self.on_patterns() {
+            let cursor = self.view.patterns;
+            let mut lefts = [Label::new(); LIST_VISIBLE];
+            let mut rights = [Label::new(); LIST_VISIBLE];
+            let mut shown = [Row {
+                left: "",
+                right: None,
+                alert: false,
+                dim: false,
+            }; LIST_VISIBLE];
+            let mut count = 0;
+            for (((slot, left), right), row) in shown
+                .iter_mut()
+                .zip(&mut lefts)
+                .zip(&mut rights)
+                .zip(cursor.scroll..=usize::from(self.project.list.len()))
+            {
+                *slot = match row.checked_sub(1) {
+                    None => Row {
+                        left: "New",
+                        right: None,
+                        alert: false,
+                        dim: false,
+                    },
+                    Some(position) => self.pattern_row(position as u16, left, right),
+                };
+                count += 1;
+            }
+            scrolls = draw_rows(
+                canvas,
+                ROW_FIRST,
+                LIST_VISIBLE,
+                &shown[..count],
+                0,
+                Some(cursor.item - cursor.scroll),
+                elapsed,
+            );
         } else if matches!(screen, Screen::Step | Screen::Roll) {
             let signature = self.project.signature;
             let view = self.view.step_view;
@@ -1171,6 +1249,7 @@ impl Control {
                 left: "..",
                 right: None,
                 alert: false,
+                dim: false,
             },
             samples::Row::Folder(folder) => {
                 left.push_str(self.library.folder(folder).name.as_str());
@@ -1179,6 +1258,7 @@ impl Control {
                     left: left.as_str(),
                     right: None,
                     alert: false,
+                    dim: false,
                 }
             }
             samples::Row::File(file) => {
@@ -1188,6 +1268,7 @@ impl Control {
                         left: file.name.as_str(),
                         right: Some("not loaded"),
                         alert: true,
+                        dim: false,
                     };
                 }
                 write!(
@@ -1201,6 +1282,7 @@ impl Control {
                     left: file.name.as_str(),
                     right: Some(right.as_str()),
                     alert: false,
+                    dim: false,
                 }
             }
         }
@@ -1261,6 +1343,53 @@ impl Control {
             left: sound.name.as_str(),
             right: Some(label.as_str()),
             alert: missing.is_some(),
+            dim: false,
+        }
+    }
+
+    /// What the Patterns page's row of the pattern at `position` shows (S6): "Pattern 3" and, dim
+    /// at the right written into `right`, its bars and notes, or "empty" with no notes, and two
+    /// spaces and "playing", "queued" or "current" where one applies; an empty pattern's whole row
+    /// is dim.
+    fn pattern_row<'a>(
+        &self,
+        position: u16,
+        left: &'a mut Label<11>,
+        right: &'a mut Label<40>,
+    ) -> Row<'a> {
+        let slot = self.project.list.slot(position);
+        let pattern = &self.project.patterns[usize::from(slot)];
+        write!(left, "Pattern {}", position + 1).expect("writing to a label never fails");
+        let plural = |count| if count == 1 { "" } else { "s" };
+        if pattern.notes == 0 {
+            right.push_str("empty");
+        } else {
+            write!(
+                right,
+                "{} bar{}  {} note{}",
+                pattern.bars,
+                plural(u32::from(pattern.bars)),
+                pattern.notes,
+                plural(pattern.notes)
+            )
+            .expect("writing to a label never fails");
+        }
+        let playing = self.player.run().is_some();
+        let mark = if playing && slot == self.playing {
+            "  playing"
+        } else if playing && self.queued == Some(slot) {
+            "  queued"
+        } else if !playing && slot == self.project.pattern {
+            "  current"
+        } else {
+            ""
+        };
+        right.push_str(mark);
+        Row {
+            left: left.as_str(),
+            right: Some(right.as_str()),
+            alert: false,
+            dim: pattern.notes == 0,
         }
     }
 

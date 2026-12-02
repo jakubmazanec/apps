@@ -44,7 +44,7 @@ pub(super) enum Cut {
 pub(super) struct Trim {
     pub(super) cut: Cut,
     sample: u64,
-    pattern: u16,
+    pub(super) pattern: u16,
     track: u8,
     /// The track's next removal: a length's is the bars past the end, a signature's the tail of
     /// this bar and a `Notes` cut's this bar.

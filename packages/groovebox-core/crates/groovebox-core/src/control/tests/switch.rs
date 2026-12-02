@@ -23,7 +23,7 @@ pub(super) fn shift_step(rig: &mut Rig<'_>, sample: u64, step: u8) {
 }
 
 /// The `Queue` of a pattern of `bars` bars of 4/4 that waits to take over at tick `tick`.
-fn waiting(tick: u64, bars: u16) -> MessageKind {
+pub(super) fn waiting(tick: u64, bars: u16) -> MessageKind {
     MessageKind::Queue {
         meter: Some(Meter {
             tick,
@@ -36,7 +36,7 @@ fn waiting(tick: u64, bars: u16) -> MessageKind {
 
 /// The versions numbered from `first` in which the four tracks take `trees` at `moment`, queued
 /// or not.
-fn four(first: u32, moment: u64, trees: [Tree; 4], queued: bool) -> Vec<Version> {
+pub(super) fn four(first: u32, moment: u64, trees: [Tree; 4], queued: bool) -> Vec<Version> {
     (0..4)
         .map(|track| Version {
             number: first + u32::from(track),
@@ -687,7 +687,7 @@ fn an_undo_of_the_waiting_patterns_length_sends_its_switch_again() {
 /// `playing_4_bars` with pattern 2 waiting from SHIFT + step 2 at 200,000, its messages and
 /// versions taken. The switch at 384,100 is set from 383,045 on: 383,044 plus the lead of 1,024
 /// and a chunk of 32 reaches it.
-fn waiting_at_200_000(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
+pub(super) fn waiting_at_200_000(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
     let mut rig = playing_4_bars(queue);
     shift_step(&mut rig, 200_000, 1);
     rig.sent();

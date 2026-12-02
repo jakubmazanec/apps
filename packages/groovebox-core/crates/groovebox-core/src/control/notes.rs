@@ -104,6 +104,16 @@ impl Notes {
         self.slot(source).as_mut()?.take.as_mut()
     }
 
+    /// The patterns the takes of the notes that are on or ended and waiting land in.
+    pub fn patterns(&self) -> impl Iterator<Item = u16> + '_ {
+        self.pads
+            .iter()
+            .chain(&self.midi)
+            .flatten()
+            .chain(self.waiting.iter().flatten().map(|(note, _)| note))
+            .filter_map(|note| note.take.map(|take| take.pattern))
+    }
+
     /// The notes on that record.
     pub fn taken(&mut self) -> impl Iterator<Item = &mut Note> {
         self.pads

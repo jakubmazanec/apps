@@ -84,6 +84,7 @@ fn missing<'a>(name: &'a str, label: &'a str) -> Row<'a> {
         left: name,
         right: Some(label),
         alert: true,
+        dim: false,
     }
 }
 
