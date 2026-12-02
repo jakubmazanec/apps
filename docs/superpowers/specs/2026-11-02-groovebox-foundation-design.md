@@ -160,7 +160,8 @@ and gave the picker a refusal; the EP-133 has one library, one limit and one pla
 - The provisional sample RAM is **64 MB for the whole library**, about 5.6 minutes of stereo or 11
   minutes of mono at 48 kHz and 16 bits (owner's choice). The working-memory limit follows from the
   pool sizes in the other specs, the frame buffer in the Look spec and the list of the library's
-  files; it is 2 MB **(owner's choice)**.
+  files; it was 2 MB **(owner's choice)** and is now 2,162,688 bytes, 2 MB plus 64 KB for the 999
+  patterns **(owner's choice, 2026-12-02)**.
 - **The library's tables and the storage reserve (owner's choice).** The library holds at most 4,096
   files in at most 1,024 folders, so with real samples the meter is the limit you meet. Storage
   keeps a reserve of 9 MB, the note pool's 8 MB plus 1 MB, so that a project with every note slot

@@ -308,7 +308,7 @@ patterns should work, so everything here is a starting point and expected to cha
   under the non-goals. Quantizing on playback, parameter locks and pad mappings per pattern are not
   done **(decided)**.
 - **A pattern is its notes and its length;** the tempo, the time signature, the effects and the mix
-  belong to the project **(decided)**. Patterns are unlimited, and 1 to 16 always exist
+  belong to the project **(decided)**. A project lists up to 999 patterns, and 1 to 16 always exist
   **(decided)**. A pattern is 1, 2, 4, 8, 16, 32 or 64 bars long, chosen in LENGTH's picker
   **(decided)**.
 - **Time signatures** from 1 to 16 over 4 or 8, per project; lengths in whole bars; tempo in quarter
@@ -445,8 +445,8 @@ Spec: [Look and panel](./2026-11-07-groovebox-look-design.md). In short:
   sample picker or the SAMPLES screen, from RAM, mixed after the tracks.
 - **Fingerprint:** a 128-bit value computed from a sample's audio, written into the file and into
   the sounds that use it.
-- **Block:** a fixed half-kilobyte piece of note memory; notes, their index, pressure curves and
-  pattern records are all made of blocks.
+- **Block:** a fixed half-kilobyte piece of note memory; notes, their index and pressure curves are
+  all made of blocks.
 - **Version:** the state of one track's notes as the sound side plays it; an edit publishes a new
   version from a given moment.
 - **SAMPLES screen:** the library by folder, with DELETE for a file.

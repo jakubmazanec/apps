@@ -55,7 +55,7 @@ The sections below mark which points the owner chose.
 | -------------- | -------------------------------------------------------------------------------------------------------- |
 | Version 1      | One shared length and a fixed loop; many features come later (see "Scope")                               |
 | Pattern        | Its notes and its length; everything else belongs to the project                                         |
-| Patterns       | Unlimited; 1–16 always exist and switch with SHIFT + step; a switch waits for the end of the pattern     |
+| Patterns       | Up to 999; 1–16 always exist and switch with SHIFT + step; a switch waits for the end of the pattern     |
 | Time signature | 1 to 16 over 4 or 8, per project; a pattern is a whole number of bars                                    |
 | Step buttons   | One bar of sixteenths for the selected sound; a long bar continues on a short second page                |
 | Grid           | One setting for step entry, quantize and later note repeat and the arpeggiator; 1/16 in version 1        |
@@ -1218,7 +1218,7 @@ Applied to the overview together with this spec:
 - The non-goal of editing notes in the piano roll is gone; the features this spec puts after the
   first version join the non-goals.
 - The Workflow A part notes the octave's new binding and that the strip is never a cursor target.
-- The Project model part gains: unlimited patterns with 1 to 16 always there, the signature read per
+- The Project model part gains: up to 999 patterns with 1 to 16 always there, the signature read per
   pattern, notes as plain data, one level of undo, and the new device settings (the metronome, its
   level and the count-in).
 - The Look part gains the COPY button.
@@ -1288,7 +1288,7 @@ from a bullet below, the target spec's current text holds.
     level and before the soft clipper like the sample preview.
 - **Workflow A:** see "Changes to Workflow A".
 - **Project model:**
-  - stores unlimited patterns, with 1 to 16 always present and cheap while empty, each with its
+  - stores up to 999 patterns, with 1 to 16 always present and cheap while empty, each with its
     notes, its length and whether it has ever been changed;
   - stores the tempo, the time signature, GRID, SWING and QUANTIZE with the project, and reads the
     signature as "this pattern's signature";
