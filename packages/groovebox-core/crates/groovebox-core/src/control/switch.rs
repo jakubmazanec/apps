@@ -86,7 +86,8 @@ impl Control {
     }
 
     /// Whether the waiting pattern took over in the control part's own sequencer, at its advance
-    /// to `sample` or at STOP (answer 1). It becomes the playing pattern and none waits. Each
+    /// to `sample` or at STOP (answer 1). It becomes the playing pattern and none waits, and the
+    /// one that played is kept with the switch's tick as the one that ended (`ended`, S11). Each
     /// track's tree is published again, and the tree it replaced is let go of with that version's
     /// number, as only its report comes once the audio part is past the switch (`unreported`,
     /// S15). The running erases end at the switch's sample, their removal in the pattern that
@@ -110,6 +111,7 @@ impl Control {
             self.end_erases(None, at, true, messages);
             self.erase_on(erases, at);
         }
+        self.ended = Some((self.playing, switch.tick));
         self.playing = self
             .queued
             .take()
@@ -129,6 +131,16 @@ impl Control {
             self.send_meter(sample, messages, store);
         }
         true
+    }
+
+    /// The pattern a take starting at `tick` goes into: the waiting one from its switch's tick on,
+    /// the one the last switch ended before its tick, else the playing one (answer 2, S11).
+    pub(super) fn pattern_at(&self, tick: u64) -> u8 {
+        match (self.queued, self.player.switch_tick(), self.ended) {
+            (Some(queued), Some(switch), _) if tick >= switch => queued,
+            (_, _, Some((ended, end))) if tick < end => ended,
+            _ => self.playing,
+        }
     }
 
     /// Unless a step is held or the NOTE panel is open, the playing pattern becomes the current

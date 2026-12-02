@@ -69,9 +69,10 @@ impl Control {
         over
     }
 
-    /// The take of a hit at `sample` that plays `sound` at `velocity`, on the current track and
-    /// pattern, while REC is on or armed during the count-in (S9): its tick less the output delay,
-    /// its start snapped with QUANTIZE on (S10) and the sample of the start in its pass (S12).
+    /// The take of a hit at `sample` that plays `sound` at `velocity`, on the current track, while
+    /// REC is on or armed during the count-in (S9): its tick less the output delay, its start
+    /// snapped with QUANTIZE on (S10), the pattern that start lands in (`pattern_at`) and the
+    /// sample of the start in its pass (S12).
     /// None for a start before the pattern's start, and while the pass is full, which shows "Full"
     /// again (S14).
     pub(super) fn take(&mut self, sound: SoundNumber, velocity: u8, sample: u64) -> Option<Take> {
@@ -92,7 +93,7 @@ impl Control {
         };
         let (bar, place) = self.player.place(start)?;
         Some(Take {
-            pattern: self.project.pattern,
+            pattern: self.pattern_at(start),
             sound,
             velocity,
             tick,

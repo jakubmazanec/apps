@@ -22,6 +22,8 @@ impl Control {
     /// (S11), and so every erase's removal goes up to the press (`end_erases`), while the erase
     /// goes on in the new run, removing at its end only what went silent there (`erase_on`, S9).
     /// A waiting pattern keeps waiting, its switch timed again from the new run (`requeue`, S5).
+    /// The pattern the last switch ended is forgotten, as the sequencers forget the meter that
+    /// ended (`ended`, S11).
     pub(super) fn play(
         &mut self,
         sample: u64,
@@ -54,6 +56,7 @@ impl Control {
         self.end_erases(None, sample, true, messages);
         self.send(sample, MessageKind::Play { run, count_in }, messages);
         self.player.play(run, count_in, &store.reader());
+        self.ended = None;
         if self.queued.is_some() {
             self.requeue(sample, messages);
         }

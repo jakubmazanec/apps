@@ -929,3 +929,113 @@ fn an_undo_of_the_waiting_patterns_length_waits_for_a_set_switch() {
         [message(21, 96_300, meter(15_360, 0, 1, FOUR_FOUR))]
     );
 }
+
+/// `waiting_at_200_000` on T4 with a synth on pad 1 and REC on from 250,000.
+fn recording_into_the_switch(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
+    let mut rig = waiting_at_200_000(queue);
+    rig.control.project.track = 3;
+    rig.synth_on(0);
+    rig.tap(250_000, Button::Rec);
+    rig
+}
+
+/// The notes on T4 of pattern `pattern`, from 0.
+fn on_t4(rig: &Rig<'_>, pattern: usize) -> Vec<Note> {
+    notes_in(rig, rig.control.project.patterns[pattern].tracks[3])
+}
+
+#[test]
+fn a_hit_just_early_for_the_switch_lands_on_the_new_patterns_first_step() {
+    // Answer 2: recording, pattern 2 waits at tick 30,720 (sample 384,100): a hit at 383,000
+    // (tick 30,632, snapped to 30,720) goes into pattern 2 at bar 1, place 0, not pattern 1.
+    let queue = Queue::new();
+    let mut rig = recording_into_the_switch(&queue);
+
+    rig.hit(383_000, 0, 100);
+    rig.release(386_000, 0);
+    rig.step(386_128);
+
+    let [note] = on_t4(&rig, 1)[..] else {
+        panic!("one note in pattern 2");
+    };
+    assert_eq!((note.bar, note.place), (0, 0));
+    assert_eq!(on_t4(&rig, 0), []);
+}
+
+#[test]
+fn a_hit_heard_before_the_switch_goes_into_the_pattern_that_played() {
+    // S11: output delay 1,200, quantize off, a hit at 384,700 handled after the takeover: its tick
+    // 30,672 lies before the switch, so it goes into pattern 1, bar 4, place 7,632.
+    let queue = Queue::new();
+    let mut rig = recording_into_the_switch(&queue);
+    rig.control.project.quantize = false;
+    rig.queue(250_010, Input::OutputDelay { samples: 1_200 });
+
+    rig.hit(384_700, 0, 100);
+    rig.release(386_000, 0);
+    rig.step(386_128);
+
+    let [note] = on_t4(&rig, 0)[..] else {
+        panic!("one note in pattern 1");
+    };
+    assert_eq!((note.bar, note.place), (3, 7_632));
+    assert_eq!(on_t4(&rig, 1), []);
+}
+
+#[test]
+fn recording_carries_on_into_the_new_pattern() {
+    // A hit in pattern 2's bar 1 after the takeover goes into pattern 2.
+    let queue = Queue::new();
+    let mut rig = recording_into_the_switch(&queue);
+
+    // Tick 31,992, snapped to 32,160 from the switch's 30,720.
+    rig.hit(400_000, 0, 100);
+    rig.release(401_000, 0);
+    rig.step(401_128);
+
+    let [note] = on_t4(&rig, 1)[..] else {
+        panic!("one note in pattern 2");
+    };
+    assert_eq!((note.bar, note.place), (0, 1_440));
+    assert_eq!(on_t4(&rig, 0), []);
+}
+
+#[test]
+fn a_note_held_across_a_switch_stays_in_the_pattern_it_was_pressed_in() {
+    // S10: pressed in pattern 1's bar 4, released in pattern 2's bar 1: in pattern 1, as long as
+    // held.
+    let queue = Queue::new();
+    let mut rig = recording_into_the_switch(&queue);
+
+    // Ticks 30,392, snapped to 30,240, and 31,192.
+    rig.hit(380_000, 0, 100);
+    rig.release(390_000, 0);
+    rig.step(390_128);
+
+    let [note] = on_t4(&rig, 0)[..] else {
+        panic!("one note in pattern 1");
+    };
+    assert_eq!((note.bar, note.place, note.length), (3, 7_200, 800));
+    assert_eq!(on_t4(&rig, 1), []);
+}
+
+#[test]
+fn a_jump_forgets_the_pattern_that_ended() {
+    // SHIFT + PLAY in pattern 2's bar 1 runs from tick 0 again, before the switch's 30,720.
+    let queue = Queue::new();
+    let mut rig = recording_into_the_switch(&queue);
+    rig.press(390_000, Button::Shift);
+    rig.tap(390_000, Button::Play);
+    rig.let_go(390_002, Button::Shift);
+
+    // Tick 800, snapped to 960.
+    rig.hit(400_000, 0, 100);
+    rig.release(401_000, 0);
+    rig.step(401_128);
+
+    let [note] = on_t4(&rig, 1)[..] else {
+        panic!("one note in pattern 2");
+    };
+    assert_eq!((note.bar, note.place), (0, 960));
+    assert_eq!(on_t4(&rig, 0), []);
+}

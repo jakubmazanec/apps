@@ -256,6 +256,9 @@ pub struct Control {
     playing: u8,
     /// The pattern waiting to take over while playing.
     queued: Option<u8>,
+    /// The pattern the last switch ended and the tick it ended at: a take starting before it goes
+    /// there (S11).
+    ended: Option<(u8, u64)>,
     /// The moment of the latest version, before which no later version's comes (S18).
     moment: u64,
     /// A bit for each step of the page the step buttons show whose sixteenth a note of the
@@ -348,6 +351,7 @@ impl Control {
             player: Sequencer::new(),
             playing: 0,
             queued: None,
+            ended: None,
             moment: 0,
             step_notes: 0,
             shown_notes: ShownNotes::Step([[None; GRID_CELLS]; LANES_SHOWN], [None; LANES_SHOWN]),

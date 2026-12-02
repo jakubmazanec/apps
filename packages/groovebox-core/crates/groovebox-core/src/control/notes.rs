@@ -13,7 +13,7 @@ pub enum Source {
 /// What a hit while recording will put in its track's tree once it ends (S9, S10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Take {
-    /// The pattern current at the hit.
+    /// The pattern its start lands in (`Control::pattern_at`).
     pub pattern: u8,
     pub sound: SoundNumber,
     pub velocity: u8,
