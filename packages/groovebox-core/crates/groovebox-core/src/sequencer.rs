@@ -118,6 +118,9 @@ pub struct Sequencer {
     waiting_meter: Option<Meter>,
     /// Waits in the waiting meter's place when that one takes over: none unless one waits.
     queued_meter: Option<Meter>,
+    /// The meter in force before the last switch or meter took over, which places the ticks from
+    /// its own tick up to the one in force (S11): none after PLAY and STOP.
+    previous: Option<Meter>,
     tracks: [Track; 4],
     /// The tick of the next beat.
     beat: u64,
@@ -146,6 +149,7 @@ impl Sequencer {
             },
             waiting_meter: None,
             queued_meter: None,
+            previous: None,
             tracks: [Track {
                 tree: Tree(None),
                 cursor: Cursor::END,
@@ -189,6 +193,7 @@ impl Sequencer {
             ..latest
         };
         self.take(meter, run.tick.max(meter.tick), notes);
+        self.previous = None;
         if count_in {
             self.beat = run.tick;
         }
@@ -203,6 +208,7 @@ impl Sequencer {
         self.run = None;
         self.waiting_run = None;
         self.erases = [None; 2 * ERASES];
+        self.previous = None;
         self.meter = Meter {
             tick: 0,
             bar: 0,
@@ -502,10 +508,10 @@ impl Sequencer {
         }
     }
 
-    /// The bar and the place of `tick` in the pattern, counting the waiting meters, on across
-    /// passes: none before the pattern's start (S10).
+    /// The bar and the place of `tick` in the pattern, counting the waiting meters and the one that
+    /// ended last, on across passes: none before the pattern's start or that one's tick (S10, S11).
     pub fn place(&self, tick: u64) -> Option<(u16, u32)> {
-        (tick >= self.meter.tick).then(|| {
+        (tick >= self.previous.unwrap_or(self.meter).tick).then(|| {
             let (_, bar, place) = self.meter_at(tick).locate(tick);
             (bar, place)
         })
@@ -518,13 +524,19 @@ impl Sequencer {
         self.tick_at(sample) + self.meter.beat() / 2 < self.beat
     }
 
-    /// The meter that holds `tick`, the meter in force's tick or later, counting the waiting ones.
+    /// The meter that holds `tick`, counting the waiting ones and the one that ended last; the
+    /// meter in force for a tick before them all.
     fn meter_at(&self, tick: u64) -> Meter {
-        [self.queued_meter, self.waiting_meter]
-            .into_iter()
-            .flatten()
-            .find(|meter| meter.tick <= tick)
-            .unwrap_or(self.meter)
+        [
+            self.queued_meter,
+            self.waiting_meter,
+            Some(self.meter),
+            self.previous,
+        ]
+        .into_iter()
+        .flatten()
+        .find(|meter| meter.tick <= tick)
+        .unwrap_or(self.meter)
     }
 
     /// The sample of `tick`, `run`'s tick or later, with a waiting run from its tick on.
@@ -557,6 +569,7 @@ impl Sequencer {
     /// `meter` takes over and the queued meter waits in place of the waiting one; the tracks and
     /// the beats go on from tick `from`, the meter's tick or later.
     fn take(&mut self, meter: Meter, from: u64, notes: &NoteReader<'_>) {
+        self.previous = Some(self.meter);
         self.meter = meter;
         self.waiting_meter = self.queued_meter.take();
         self.beat = meter.tick + (from - meter.tick).div_ceil(meter.beat()) * meter.beat();
@@ -1753,6 +1766,42 @@ mod tests {
         let rig = Rig::new(&ram, []).counting_in(0);
         assert_eq!(rig.sequencer.place(100), None);
         assert_eq!(rig.sequencer.place(7_680), Some((0, 0)));
+    }
+
+    #[test]
+    fn a_tick_before_a_new_meter_is_placed_by_the_one_before() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(&ram, FOUR_BARS, [step(0)]);
+        rig.sequencer.meter(THREE_FOUR, &rig.notes);
+        rig.heard(100_000);
+
+        assert_eq!(rig.sequencer.place(7_679), Some((0, 7_679)));
+        assert_eq!(rig.sequencer.place(7_680), Some((1, 0)));
+        assert_eq!(rig.sequencer.snap(7_500), 7_680);
+    }
+
+    #[test]
+    fn only_the_last_meter_that_ended_is_kept_and_play_forgets_it() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(&ram, FOUR_BARS, [step(0)]);
+        rig.sequencer.meter(THREE_FOUR, &rig.notes);
+        rig.heard(100_000);
+        // Bar 2 of 3/4 starts at tick 7,680 + 5,760.
+        rig.sequencer.meter(
+            Meter {
+                tick: 13_440,
+                bar: 2,
+                ..FOUR_BARS
+            },
+            &rig.notes,
+        );
+        rig.heard(170_000);
+
+        assert_eq!(rig.sequencer.place(7_679), None);
+        assert_eq!(rig.sequencer.place(13_439), Some((1, 5_759)));
+        rig.sequencer
+            .play(Run { tick: 7_680, ..RUN }, false, &rig.notes);
+        assert_eq!(rig.sequencer.place(7_679), None);
     }
 
     #[test]

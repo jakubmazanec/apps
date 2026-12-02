@@ -569,6 +569,29 @@ fn a_hit_just_before_the_loop_restarts_lands_on_bar_1() {
 }
 
 #[test]
+#[allow(unsafe_code)]
+fn a_hit_heard_before_a_length_change_keeps_its_bar() {
+    let queue = Queue::new();
+    let (mut rig, synth) = recording(&queue, 2);
+    rig.control.project.quantize = false;
+    rig.step(50_000);
+    // SAFETY: the store lives while no step runs. Bar 2 becomes bar 1 again at sample 96,000.
+    rig.control.reshape(
+        Change::Length(1),
+        true,
+        50_000,
+        &mut rig.producer,
+        &mut unsafe { rig.notes.store() },
+    );
+    rig.queue(50_010, Input::OutputDelay { samples: 1_200 });
+    // Heard at 95,400, tick 7,632 of bar 1, handled after the change took hold; let go at 98,800,
+    // tick 7,904.
+    hit_and_release(&mut rig, 96_600, 100_000);
+
+    assert_eq!(on_t4(&rig), [played(7_632, 272, synth)]);
+}
+
+#[test]
 fn a_note_snapped_forward_is_not_played_again_in_its_pass() {
     let queue = Queue::new();
     let (mut rig, synth) = recording(&queue, 1);
