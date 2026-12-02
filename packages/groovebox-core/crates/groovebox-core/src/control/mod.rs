@@ -226,7 +226,7 @@ pub struct Control {
     erases: [Option<Erasing>; ERASES],
     /// Each ended erase's removal, the sample it is stamped with and the pattern it erased, oldest
     /// first: `step` starts each once no removal runs, before any later event (S11).
-    removals: Ring<(Cut, u64, u8), ERASES>,
+    removals: Ring<(Cut, u64, u16), ERASES>,
     library: Library,
     project: Project,
     settings: DeviceSettings,
@@ -253,12 +253,12 @@ pub struct Control {
     player: Sequencer,
     /// The pattern the sequencers play, or start at PLAY: the current one, except while a held step
     /// or the NOTE panel keeps the current one after a switch (S8).
-    playing: u8,
+    playing: u16,
     /// The pattern waiting to take over while playing.
-    queued: Option<u8>,
+    queued: Option<u16>,
     /// The pattern the last switch ended and the tick it ended at: a take starting before it goes
     /// there (S11).
-    ended: Option<(u8, u64)>,
+    ended: Option<(u16, u64)>,
     /// The moment of the latest version, before which no later version's comes (S18).
     moment: u64,
     /// A bit for each step of the page the step buttons show whose sixteenth a note of the
@@ -278,10 +278,10 @@ pub struct Control {
     held_values: Option<Held>,
     /// The current pattern and the cell the cursor showed when CANCEL last went down, on which its
     /// tap acts (S11).
-    cancel_at: (u8, StepCursor),
+    cancel_at: (u16, StepCursor),
     /// The current pattern and the cursor as shown when COPY last went down, in whose bar its tap
     /// copies (S1).
-    copy_at: (u8, StepCursor),
+    copy_at: (u16, StepCursor),
     /// What COPY decides while it is held, from the first arrow, pad or T used under it until its
     /// release (S4).
     copying: Option<Copying>,
@@ -1064,16 +1064,20 @@ impl Control {
             }
         } else if self.buttons.is_held(Button::Shift) {
             for (step, _) in (0..)
-                .zip(&self.project.patterns)
-                .filter(|&(step, pattern)| {
-                    if Some(step) == self.queued {
+                .zip(self.project.list.slots().take(16))
+                .filter(|&(_, slot)| {
+                    if Some(slot) == self.queued {
                         self.player.run().is_some_and(|run| self.beat_blink(run))
                     } else {
-                        step == self.playing || pattern.tracks.iter().any(|tree| tree.0.is_some())
+                        slot == self.playing
+                            || self.project.patterns[usize::from(slot)]
+                                .tracks
+                                .iter()
+                                .any(|tree| tree.0.is_some())
                     }
                 })
             {
-                lights.light(Lights::STEP + u32::from(step));
+                lights.light(Lights::STEP + step);
             }
         } else {
             lights.0 |= u64::from(
@@ -1772,7 +1776,13 @@ impl Control {
             Button::Step(step) if self.buttons.is_held(Button::Shift) => {
                 self.buttons.take(button);
                 if self.holder().is_none() && !self.switch_set(sample) {
-                    self.switch_pattern(step, sample, messages, versions, store);
+                    self.switch_pattern(
+                        self.project.list.slot(u16::from(step)),
+                        sample,
+                        messages,
+                        versions,
+                        store,
+                    );
                 }
             }
             Button::Step(_) if matches!(self.holder(), Some(Holder::Cancel | Holder::Copy)) => {

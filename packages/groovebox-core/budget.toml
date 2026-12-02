@@ -1,5 +1,7 @@
 # These numbers are provisional until part 3 picks the hardware.
-working_memory = 2_097_152
+working_memory = 2_162_688
+# The most patterns a project lists (owner's choice, 2026-12-02).
+patterns = 999
 pool_sounds = 1_024
 voices = 32
 # The busiest 128-sample render batch of scenes/worst-case.scene in operations: the fuel wasmtime

@@ -14,7 +14,7 @@ pub enum Source {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Take {
     /// The pattern its start lands in (`Control::pattern_at`).
-    pub pattern: u8,
+    pub pattern: u16,
     pub sound: SoundNumber,
     pub velocity: u8,
     /// The run's tick of the hit's sample less the output delay.

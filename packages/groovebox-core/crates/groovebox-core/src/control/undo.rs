@@ -3,18 +3,20 @@
 
 use super::Control;
 use super::record::Rec;
+use crate::budget;
 use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
 use crate::palette::{ACCENT, RECORD};
-use crate::project::{Pattern, Signature};
+use crate::project::{Pattern, PatternList, Signature};
 use crate::queue::Producer;
 use crate::store::Store;
 use crate::store::note::Key;
 
-/// The kept notes, each tree held by it, each pattern's length, the signature and whether the next
-/// press redoes (S2): the version from before the last action, or after an undo the one it took
-/// back.
+/// The kept notes, each tree held by it, each pattern's length, the list, the signature and whether
+/// the next press redoes (S2): the version from before the last action, or after an undo the one
+/// it took back.
 pub(super) struct Kept {
-    pub patterns: [Pattern; 16],
+    pub patterns: [Pattern; budget::PATTERNS],
+    pub list: PatternList,
     pub signature: Signature,
     pub redo: bool,
 }
@@ -85,12 +87,13 @@ impl Control {
     /// SHIFT + CANCEL (S4 to S7): with no kept version it says "Nothing to undo" in the accent.
     /// Otherwise each track whose tree the kept version holds another of takes that one back
     /// (`replace`), its own notes counted off their sounds and the kept tree's on (`counted`), each
-    /// pattern takes back its kept length and the project the kept signature, with a new meter when
-    /// the playing pattern's length or the signature changed (`send_meter`, S6), or the waiting
-    /// pattern's switch again when only its length changed (`requeue`, S18), neither while the
-    /// switch is set (`switch_set`), and the notes it let go of become the kept version, which the
-    /// next press puts back. The action ends, so the next change begins another, and a full pass
-    /// records again (S5). "Undo" or "Redo" shows in the accent.
+    /// pattern of the kept list takes back its kept length, then the project takes back the kept
+    /// list and the kept signature, with a new meter when the playing pattern's length or the
+    /// signature changed (`send_meter`, S6), or the waiting pattern's switch again when only its
+    /// length changed (`requeue`, S18), neither while the switch is set (`switch_set`), and the
+    /// notes it let go of become the kept version, which the next press puts back. The action ends,
+    /// so the next change begins another, and a full pass records again (S5). "Undo" or "Redo"
+    /// shows in the accent.
     pub(super) fn undo(
         &mut self,
         sample: u64,
@@ -100,6 +103,7 @@ impl Control {
     ) {
         let Some(Kept {
             patterns,
+            list,
             signature,
             redo,
         }) = self.kept
@@ -108,7 +112,8 @@ impl Control {
             return;
         };
         let live = self.hold_notes(!redo, store);
-        for (pattern, kept) in (0..).zip(patterns) {
+        for pattern in list.slots() {
+            let kept = &patterns[usize::from(pattern)];
             self.project.patterns[usize::from(pattern)].bars = kept.bars;
             for (track, tree) in (0..).zip(kept.tracks) {
                 let old = live.patterns[usize::from(pattern)].tracks[usize::from(track)];
@@ -125,6 +130,7 @@ impl Control {
                 self.replace(pattern, track, tree, sample, versions, store);
             }
         }
+        self.project.list = list;
         self.project.signature = signature;
         let playing = usize::from(self.playing);
         if (live.patterns[playing].bars, live.signature) != (patterns[playing].bars, signature) {
@@ -151,6 +157,7 @@ impl Control {
         }
         Kept {
             patterns: self.project.patterns,
+            list: self.project.list,
             signature: self.project.signature,
             redo,
         }

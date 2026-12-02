@@ -92,7 +92,7 @@ impl Control {
     /// the reserve (S19).
     pub(super) fn remove_notes(
         &mut self,
-        pattern: u8,
+        pattern: u16,
         place: StepCursor,
         pitch: Option<u8>,
         sample: u64,
@@ -160,7 +160,7 @@ impl Control {
     /// `edit` and then lets go of it.
     pub(super) fn cleared(
         &mut self,
-        pattern: u8,
+        pattern: u16,
         tree: Tree,
         place: StepCursor,
         sound: SoundNumber,
@@ -210,7 +210,7 @@ impl Control {
 
     /// Holds `made`, which `old` was edited into, and lets go of `old` unless it is the track's in
     /// pattern `pattern`: the track keeps its own tree until `edit`.
-    pub(super) fn hold_over(&self, pattern: u8, old: Tree, made: Tree, store: &mut Store<'_>) {
+    pub(super) fn hold_over(&self, pattern: u16, old: Tree, made: Tree, store: &mut Store<'_>) {
         store.hold(made);
         if old != self.tree_in(pattern) {
             store.release(old, None);
@@ -223,7 +223,7 @@ impl Control {
     }
 
     /// The current track's tree in pattern `pattern`.
-    fn tree_in(&self, pattern: u8) -> Tree {
+    fn tree_in(&self, pattern: u16) -> Tree {
         self.project.patterns[usize::from(pattern)].tracks[usize::from(self.project.track)]
     }
 
@@ -231,7 +231,7 @@ impl Control {
     /// pattern `pattern` takes `tree` (`replace`).
     pub(super) fn edit(
         &mut self,
-        pattern: u8,
+        pattern: u16,
         track: u8,
         tree: Tree,
         sample: u64,
@@ -251,7 +251,7 @@ impl Control {
     /// then.
     pub(super) fn replace(
         &mut self,
-        pattern: u8,
+        pattern: u16,
         track: u8,
         tree: Tree,
         sample: u64,

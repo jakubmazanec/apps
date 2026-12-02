@@ -934,9 +934,17 @@ impl Control {
     /// ("120.0").
     fn transport(&self, out: &mut [Label<16>; 3]) {
         let [pattern, bar, tempo] = out;
-        write!(pattern, "P{}", self.project.pattern + 1).expect("writing to a label never fails");
+        let number = |slot| {
+            self.project
+                .list
+                .position(slot)
+                .expect("the current and the waiting pattern are listed")
+                + 1
+        };
+        write!(pattern, "P{}", number(self.project.pattern))
+            .expect("writing to a label never fails");
         if let Some(queued) = self.queued {
-            write!(pattern, "→{}", queued + 1).expect("writing to a label never fails");
+            write!(pattern, "→{}", number(queued)).expect("writing to a label never fails");
         }
         write!(
             bar,

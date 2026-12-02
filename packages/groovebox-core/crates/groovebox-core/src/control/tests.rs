@@ -28,6 +28,7 @@ mod library;
 mod mix;
 mod panel;
 mod pattern;
+mod patterns;
 mod pool;
 mod record;
 mod region;

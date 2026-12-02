@@ -20,7 +20,7 @@ impl Control {
     /// switch goes out (`requeue`).
     pub(super) fn switch_pattern(
         &mut self,
-        pattern: u8,
+        pattern: u16,
         sample: u64,
         messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
@@ -146,7 +146,7 @@ impl Control {
 
     /// The pattern a take starting at `tick` goes into: the waiting one from its switch's tick on,
     /// the one the last switch ended before its tick, else the playing one (answer 2, S11).
-    pub(super) fn pattern_at(&self, tick: u64) -> u8 {
+    pub(super) fn pattern_at(&self, tick: u64) -> u16 {
         match (self.queued, self.player.switch_tick(), self.ended) {
             (Some(queued), Some(switch), _) if tick >= switch => queued,
             (_, _, Some((ended, end))) if tick < end => ended,

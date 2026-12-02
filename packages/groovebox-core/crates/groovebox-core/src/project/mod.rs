@@ -1,3 +1,4 @@
+use crate::budget;
 use crate::param::{
     ATTACK, BP, CHOKE_GROUP, CUTOFF, DECAY, ENVELOPE_AMOUNT, Entry, FILTER_DECAY, FINE_TUNE, GLIDE,
     GLIDE_TIME, LEGATO, LEVEL, LP_12, MASTER_LEVEL, MODE, MONO, NOISE_LEVEL, ONE_SHOT,
@@ -24,20 +25,85 @@ pub struct Pattern {
     pub tracks: [Tree; 4],
     /// Whether a length was chosen for it or a note added since it was new (S6).
     pub changed: bool,
+    /// Its internal number, from 1: never changed and never reused in the project (S3).
+    pub number: u16,
+    /// Its notes on all four tracks (S5).
+    pub notes: u32,
 }
 
-/// What a project holds in memory: the pool of sounds, the four tracks and the 16 patterns, which
-/// track and which pattern are current, the tempo, the signature, the master level and whether
-/// recording quantizes.
+/// The listed patterns' slots in list order (S1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PatternList {
+    slots: [u16; budget::PATTERNS],
+    len: u16,
+}
+
+impl PatternList {
+    #[expect(
+        clippy::len_without_is_empty,
+        reason = "a project always lists at least 16 patterns, so nothing asks"
+    )]
+    pub fn len(&self) -> u16 {
+        self.len
+    }
+
+    /// # Panics
+    ///
+    /// When `position` is not below `len`.
+    pub fn slot(&self, position: u16) -> u16 {
+        self.slots[..usize::from(self.len)][usize::from(position)]
+    }
+
+    pub fn position(&self, slot: u16) -> Option<u16> {
+        (0..)
+            .zip(self.slots())
+            .find_map(|(position, listed)| (listed == slot).then_some(position))
+    }
+
+    pub fn slots(&self) -> impl Iterator<Item = u16> + '_ {
+        self.slots[..usize::from(self.len)].iter().copied()
+    }
+
+    /// # Panics
+    ///
+    /// When the list holds `budget::PATTERNS`.
+    pub fn push(&mut self, slot: u16) {
+        self.slots[usize::from(self.len)] = slot;
+        self.len += 1;
+    }
+
+    /// Takes out the pattern at `position`; the ones after it move up.
+    ///
+    /// # Panics
+    ///
+    /// When `position` is not below `len`.
+    pub fn remove(&mut self, position: u16) -> u16 {
+        let listed = &mut self.slots[..usize::from(self.len)];
+        let position = usize::from(position);
+        let slot = listed[position];
+        listed.copy_within(position + 1.., position);
+        self.len -= 1;
+        slot
+    }
+}
+
+/// What a project holds in memory: the pool of sounds, the four tracks and the pattern slots with
+/// the list of the listed ones, which track and which pattern are current, the tempo, the
+/// signature, the master level and whether recording quantizes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Project {
     pub pool: Pool,
     pub tracks: [Track; 4],
     /// The current track, 0 to 3.
     pub track: u8,
-    pub patterns: [Pattern; 16],
-    /// The current pattern, 0 to 15, shown "P1" to "P16".
-    pub pattern: u8,
+    /// Every slot: the listed patterns, those a pattern still plays out of or a kept version
+    /// lists, and free ones (S1, S2).
+    pub patterns: [Pattern; budget::PATTERNS],
+    pub list: PatternList,
+    /// The internal number the next new pattern takes.
+    pub next_number: u16,
+    /// The current pattern's slot.
+    pub pattern: u16,
     /// In hundredths of a BPM.
     pub tempo: u32,
     pub signature: Signature,
@@ -49,17 +115,32 @@ pub struct Project {
 
 impl Project {
     /// A project with an empty pool, track 1 current and every track new, and patterns 1 to 16
-    /// empty and 1 bar long, pattern 1 current, at 120 BPM in 4/4 (S16).
+    /// listed in slots 0 to 15, empty and 1 bar long, pattern 1 current, at 120 BPM in 4/4 (S16).
     pub const fn new() -> Self {
+        let mut patterns = [Pattern {
+            bars: 1,
+            tracks: [Tree(None); 4],
+            changed: false,
+            number: 0,
+            notes: 0,
+        }; budget::PATTERNS];
+        let mut list = PatternList {
+            slots: [0; budget::PATTERNS],
+            len: 16,
+        };
+        let mut slot = 0;
+        while slot < 16 {
+            patterns[slot].number = slot as u16 + 1;
+            list.slots[slot] = slot as u16;
+            slot += 1;
+        }
         Self {
             pool: Pool::new(),
             tracks: [Track::new(); 4],
             track: 0,
-            patterns: [Pattern {
-                bars: 1,
-                tracks: [Tree(None); 4],
-                changed: false,
-            }; 16],
+            patterns,
+            list,
+            next_number: 17,
             pattern: 0,
             tempo: NEW_TEMPO,
             signature: FOUR_FOUR,
@@ -491,6 +572,35 @@ mod tests {
             assert_eq!(track.octave, 4);
             assert!(track.pads.iter().all(Option::is_none));
         }
+    }
+
+    #[test]
+    fn a_new_project_lists_16_patterns_numbered_1_to_16() {
+        let project = Box::new(NEW);
+
+        assert_eq!(project.list.len(), 16);
+        for n in 0..16 {
+            assert_eq!(project.list.slot(n), n);
+            assert_eq!(project.patterns[usize::from(n)].number, n + 1);
+        }
+        assert_eq!(project.next_number, 17);
+        assert!(project.patterns.iter().all(|pattern| {
+            (pattern.bars, pattern.tracks, pattern.changed, pattern.notes)
+                == (1, [Tree(None); 4], false, 0)
+        }));
+    }
+
+    #[test]
+    fn a_pattern_list_keeps_its_order_through_removes_and_pushes() {
+        let mut list = Box::new(NEW).list;
+
+        assert_eq!(list.remove(2), 2);
+        assert_eq!(list.slot(2), 3);
+        list.push(40);
+
+        assert_eq!(list.slot(15), 40);
+        assert_eq!(list.position(40), Some(15));
+        assert_eq!(list.position(2), None);
     }
 
     #[test]

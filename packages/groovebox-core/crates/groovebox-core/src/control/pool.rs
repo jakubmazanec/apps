@@ -2,6 +2,7 @@
 
 use super::Control;
 use super::view::{Cursor, Picker, Question, Screen, moved, scrolled};
+use crate::budget;
 use crate::input::Button;
 use crate::message::{VERSION_QUEUE, Version};
 use crate::palette::ACCENT;
@@ -63,10 +64,11 @@ impl Control {
 
     /// Deletes `sound` from the project (S14) and keeps its number, so that `step` sends its
     /// `DeleteSound`, stamped with `sample`, before any later event (S17). First it lets go of the
-    /// kept version, undo or redo (`forget`, S11), and every track of every pattern loses the
-    /// sound's notes, each changed track through `replace` (S21), which begins no action, and
-    /// whose versions play `EDIT_LEAD` later: the audio part forgets the sound before they apply
-    /// (S22). A clipboard that holds a note of the sound is emptied (`empty_clip_of`, S15).
+    /// kept version, undo or redo (`forget`, S11), and every track of every slot loses the sound's
+    /// notes, each listed pattern counting them off its own (S5), each changed track through
+    /// `replace` (S21), which begins no action, and whose versions play `EDIT_LEAD` later: the
+    /// audio part forgets the sound before they apply (S22). A clipboard that holds a note of the
+    /// sound is emptied (`empty_clip_of`, S15).
     pub(super) fn delete_sound(
         &mut self,
         sound: SoundNumber,
@@ -76,14 +78,24 @@ impl Control {
     ) {
         self.forget(store);
         self.empty_clip_of(sound, store);
-        for pattern in 0..16 {
+        for pattern in 0..budget::PATTERNS as u16 {
             for track in 0..4 {
                 let tree = self.project.patterns[usize::from(pattern)].tracks[usize::from(track)];
+                let mut removed = 0;
                 // shortcut: a delete whose copies need more blocks than are ready even once undo
                 // gave way panics; make it run in steps that wait for reports, as a length
                 // change's removal does, if a project can be that full
-                let kept = store.remove(tree, Key::at(0, 0), Key::MAX, |note| note.sound == sound);
+                let kept = store.remove(tree, Key::at(0, 0), Key::MAX, |note| {
+                    removed += u32::from(note.sound == sound);
+                    note.sound == sound
+                });
                 if kept != tree {
+                    if self.project.list.position(pattern).is_some() {
+                        let notes = &mut self.project.patterns[usize::from(pattern)].notes;
+                        *notes = notes
+                            .checked_sub(removed)
+                            .expect("a pattern has the notes of a sound that is deleted");
+                    }
                     self.replace(pattern, track, kept, sample, versions, store);
                 }
             }

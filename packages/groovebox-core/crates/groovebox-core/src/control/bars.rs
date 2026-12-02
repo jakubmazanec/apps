@@ -44,7 +44,7 @@ pub(super) enum Cut {
 pub(super) struct Trim {
     pub(super) cut: Cut,
     sample: u64,
-    pattern: u8,
+    pattern: u16,
     track: u8,
     /// The track's next removal: a length's is the bars past the end, a signature's the tail of
     /// this bar and a `Notes` cut's this bar.
@@ -81,7 +81,7 @@ impl Cut {
 impl Trim {
     /// The removal of `cut` from its first track's first bar, `pattern` the current one: a
     /// signature's runs over every pattern from the first, a `Notes` cut's on its own track.
-    pub(super) fn new(cut: Cut, sample: u64, pattern: u8) -> Self {
+    pub(super) fn new(cut: Cut, sample: u64, pattern: u16) -> Self {
         let (pattern, track) = match cut {
             Cut::Change(Change::Length(_)) => (pattern, 0),
             Cut::Change(Change::Signature(_)) => (0, 0),

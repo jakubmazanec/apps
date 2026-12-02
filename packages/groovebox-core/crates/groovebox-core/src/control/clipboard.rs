@@ -195,7 +195,7 @@ impl Control {
     /// and says "Nothing to copy".
     pub(super) fn copy(
         &mut self,
-        pattern: u8,
+        pattern: u16,
         track: u8,
         what: Clipped,
         sounds: Sounds,

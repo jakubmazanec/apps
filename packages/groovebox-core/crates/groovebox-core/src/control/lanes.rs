@@ -64,10 +64,18 @@ impl Control {
     /// `change` notes of `sound` were added, or removed below 0, on track `track` of pattern
     /// `pattern`: every note added or removed goes through here (S1), but those that `delete_sound`
     /// removes, as the sound's counts go with the sound. The sound's notes change always and its
-    /// notes on the track when the pattern is the current one. A note added changes the pattern
-    /// (S6).
-    pub(super) fn counted(&mut self, pattern: u8, track: u8, sound: SoundNumber, change: i32) {
-        self.project.patterns[usize::from(pattern)].changed |= change > 0;
+    /// notes on the track when the pattern is the current one, and the pattern's own notes. A note
+    /// added changes the pattern (S6). A slot that is not listed counts nothing (S5).
+    pub(super) fn counted(&mut self, pattern: u16, track: u8, sound: SoundNumber, change: i32) {
+        if self.project.list.position(pattern).is_none() {
+            return;
+        }
+        let counted = &mut self.project.patterns[usize::from(pattern)];
+        counted.changed |= change > 0;
+        counted.notes = counted
+            .notes
+            .checked_add_signed(change)
+            .expect("a pattern has the notes that are counted off it");
         let sound = self
             .project
             .pool

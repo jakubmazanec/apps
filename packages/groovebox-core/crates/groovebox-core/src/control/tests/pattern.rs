@@ -105,7 +105,7 @@ pub(super) fn put(rig: &mut Rig<'_>, pattern: usize, track: usize, notes: &[Note
     rig.control.project.patterns[pattern].tracks[track] = tree;
     for note in notes {
         rig.control
-            .counted(pattern as u8, track as u8, note.sound, 1);
+            .counted(pattern as u16, track as u8, note.sound, 1);
     }
 }
 
@@ -161,14 +161,18 @@ fn a_new_project_has_16_empty_one_bar_patterns_at_120_in_4_4() {
     let rig = Rig::new(&queue);
     let project = &rig.control.project;
 
-    assert_eq!(
-        project.patterns,
-        [Pattern {
-            bars: 1,
-            tracks: [Tree(None); 4],
-            changed: false
-        }; 16]
-    );
+    for (number, pattern) in (1..).zip(&project.patterns[..16]) {
+        assert_eq!(
+            *pattern,
+            Pattern {
+                bars: 1,
+                tracks: [Tree(None); 4],
+                changed: false,
+                number,
+                notes: 0
+            }
+        );
+    }
     assert_eq!(
         (project.pattern, project.tempo, project.signature),
         (0, 12_000, FOUR_FOUR)
