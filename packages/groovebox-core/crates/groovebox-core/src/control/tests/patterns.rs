@@ -79,6 +79,19 @@ fn shift_and_a_step_reach_the_pattern_at_that_place_in_the_list() {
     assert_eq!(rig.lit(), [pad(0), step(1), step(15), track(0)]);
 }
 
+#[test]
+fn shift_and_a_step_past_the_end_of_the_list_does_nothing() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.control.project.list.remove(15);
+
+    shift_step(&mut rig, 100, 15);
+
+    assert_eq!(rig.control.project.pattern, 0);
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+}
+
 /// MENU + 9, then PAGE + 3: the Patterns page, from `sample` to 13 samples later.
 pub(super) fn on_patterns(rig: &mut Rig<'_>, sample: u64) {
     rig.menu(sample, 8);
@@ -543,8 +556,14 @@ fn a_fresh_slot_skips_what_names_it_and_what_a_list_has() {
         |control| control.playing = 3,
         |control| control.queued = Some(3),
         |control| control.ended = Some((3, 0)),
-        |control| control.cancel_at.0 = 3,
-        |control| control.copy_at.0 = 3,
+        |control| {
+            control.buttons.press(Button::Cancel, 0);
+            control.cancel_at.0 = 3;
+        },
+        |control| {
+            control.buttons.press(Button::Copy, 0);
+            control.copy_at.0 = 3;
+        },
         |control| {
             control.trim = Some(Trim::new(Cut::Change(Change::Length(1)), 0, 3));
         },
@@ -1423,4 +1442,28 @@ fn a_delete_too_big_for_undo_asks_cant_undo() {
     assert_eq!(rig.control.project.list.slot(1), 2);
     shift_cancel(&mut rig, 300);
     assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
+}
+
+#[test]
+fn deleting_pattern_1_frees_its_blocks_once_the_undo_lets_go() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.synth_on(0);
+    for track in 0..4 {
+        put(&mut rig, 0, track, &[entered(0, synth, 60)]);
+    }
+    let before = ready(&rig);
+    on_patterns(&mut rig, 0);
+
+    // CANCEL and COPY last went down on Pattern 1 as far as the project knows, but neither is held.
+    pick(&mut rig, 100, 1, DELETE_ROW);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+    rig.tap(300, Button::Step(0));
+    rig.step(310);
+    for version in versions(&mut rig) {
+        rig.applied(version.number, 320);
+    }
+
+    assert_eq!(ready(&rig), before + 3);
 }

@@ -309,16 +309,12 @@ impl Control {
     }
 
     /// Whether something still names `slot` (S1): the current, playing, waiting or ended pattern,
-    /// the pattern of a take, a trim, a removal or a paste that waits, and the pattern CANCEL or
-    /// COPY went down on.
+    /// the pattern of a take, a trim, a removal or a paste that waits, and while CANCEL or COPY is
+    /// held the pattern it went down on.
     pub(super) fn names(&self, slot: u16) -> bool {
-        [
-            self.project.pattern,
-            self.playing,
-            self.cancel_at.0,
-            self.copy_at.0,
-        ]
-        .contains(&slot)
+        [self.project.pattern, self.playing].contains(&slot)
+            || self.buttons.is_held(Button::Cancel) && self.cancel_at.0 == slot
+            || self.buttons.is_held(Button::Copy) && self.copy_at.0 == slot
             || self.queued == Some(slot)
             || self.ended.is_some_and(|(ended, _)| ended == slot)
             || self.notes.patterns().any(|pattern| pattern == slot)

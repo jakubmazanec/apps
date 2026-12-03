@@ -1417,9 +1417,9 @@ impl Control {
     /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC and SHIFT + an encoder push do nothing. SHIFT + a
     ///   step switches to its pattern at the step's press, at once while stopped and at the end
     ///   of the playing pattern while playing (`switch_pattern`, S1, S2), and does nothing with a
-    ///   step held, while CANCEL or COPY decides what a pad does (`holder`) or once the waiting
-    ///   switch is set (`switch_set`), though a step under MENU or PAGE still shows its screen or
-    ///   page.
+    ///   step held, while CANCEL or COPY decides what a pad does (`holder`), once the waiting
+    ///   switch is set (`switch_set`) or past the list's end, though a step under MENU or PAGE
+    ///   still shows its screen or page.
     /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
     ///   press or its release either, though under MENU or PAGE it still shows its screen or page.
     ///   CANCEL or COPY pressed while another of them or a held step decides what a pad does never
@@ -1874,7 +1874,12 @@ impl Control {
             }
             Button::Step(step) if self.buttons.is_held(Button::Shift) => {
                 self.buttons.take(button);
-                if self.holder().is_none() && !self.switch_set(sample) {
+                // Under 16 listed once no number is left for a refill (S3), the last steps do
+                // nothing.
+                if self.holder().is_none()
+                    && !self.switch_set(sample)
+                    && u16::from(step) < self.project.list.len()
+                {
                     self.switch_pattern(
                         self.project.list.slot(u16::from(step)),
                         sample,
