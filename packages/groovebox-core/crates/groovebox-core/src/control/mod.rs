@@ -271,6 +271,8 @@ pub struct Control {
     /// The pattern the last switch ended and the tick it ended at: a take starting before it goes
     /// there (S11).
     ended: Option<(u16, u64)>,
+    /// Whether the waiting pattern only waits because the playing one left the list (S18).
+    stand_in: bool,
     /// The moment of the latest version, before which no later version's comes (S18).
     moment: u64,
     /// A bit for each step of the page the step buttons show whose sixteenth a note of the
@@ -367,6 +369,7 @@ impl Control {
             playing: 0,
             queued: None,
             ended: None,
+            stand_in: false,
             moment: 0,
             step_notes: 0,
             shown_notes: ShownNotes::Step([[None; GRID_CELLS]; LANES_SHOWN], [None; LANES_SHOWN]),
@@ -1707,6 +1710,7 @@ impl Control {
                     }
                     Entry::SwitchPattern(slot) => {
                         if self.may_switch(sample) {
+                            self.stand_in = false;
                             self.switch_pattern(slot, sample, messages, versions, store);
                         }
                         return;
@@ -1880,6 +1884,7 @@ impl Control {
                     && !self.switch_set(sample)
                     && u16::from(step) < self.project.list.len()
                 {
+                    self.stand_in = false;
                     self.switch_pattern(
                         self.project.list.slot(u16::from(step)),
                         sample,

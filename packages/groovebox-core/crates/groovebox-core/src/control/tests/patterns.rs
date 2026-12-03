@@ -9,7 +9,7 @@ use super::pattern::{count, entered, notes_in, put, ready, versions};
 use super::record::shows_header;
 use super::switch::{four, shift_step, waiting, waiting_at_200_000};
 use super::timing::{THREE_FOUR, meter, playing_4_bars};
-use super::undo::{on, put_each, recording, shift_cancel, two_synths};
+use super::undo::{on, put_each, recording, report, shift_cancel, two_synths};
 use super::*;
 use crate::budget;
 use crate::message::NoteId;
@@ -1466,4 +1466,212 @@ fn deleting_pattern_1_frees_its_blocks_once_the_undo_lets_go() {
     }
 
     assert_eq!(ready(&rig), before + 3);
+}
+
+/// A new project whose Pattern 3 (slot 2) has Kick on steps 1, 5, 9 and 13 of all four tracks,
+/// switched to and playing from 1,000, on the Patterns page with its messages and versions taken,
+/// and the trees it plays. Its end, at tick 7,680, is at 97,000.
+fn playing_3(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, [Tree; 4]) {
+    let mut rig = Rig::new(queue);
+    let kick = rig.control.project.pool.new_synth().unwrap();
+    for track in 0..4 {
+        put(
+            &mut rig,
+            2,
+            track,
+            &[0, 4, 8, 12].map(|sixteenth| entered(sixteenth, kick, 60)),
+        );
+    }
+    shift_step(&mut rig, 100, 2);
+    rig.tap(1_000, Button::Play);
+    on_patterns(&mut rig, 2_000);
+    rig.step(2_020);
+    rig.sent();
+    versions(&mut rig);
+    let played = rig.control.project.patterns[2].tracks;
+    (rig, played)
+}
+
+/// Pattern 3's Delete on the Patterns page, its question answered with OK at `sample`, stepped
+/// past.
+fn delete_3(rig: &mut Rig<'_>, sample: u64) {
+    pick(rig, sample - 1_000, 3, DELETE_ROW);
+    rig.tap(sample, Button::Ok);
+    rig.step(sample + 10);
+}
+
+#[test]
+fn deleting_the_playing_pattern_plays_it_out_then_the_next() {
+    let queue = Queue::new();
+    let (mut rig, played) = playing_3(&queue);
+    let before = ready(&rig);
+
+    delete_3(&mut rig, 20_000);
+
+    assert_eq!(rig.sent(), [message(10, 20_000, waiting(7_680, 1))]);
+    assert_eq!(
+        versions(&mut rig),
+        four(6, 20_000 + 1_024, [Tree(None); 4], true)
+    );
+    assert_eq!((rig.control.playing, rig.control.queued), (2, Some(3)));
+    assert!(header_shows(&rig, ["P3", "1/1 ▶1", "120.0"]));
+    let mut rights = [("empty", true); 16];
+    rights[2] = ("empty  queued", true);
+    assert!(rows_show(&rig, &rights));
+    rig.step(96_900);
+    assert_eq!(rig.control.player.tree(0), played[0]);
+
+    rig.step(97_100);
+
+    assert_eq!((rig.control.project.pattern, rig.control.playing), (3, 3));
+    report(&mut rig, 97_200);
+    assert_eq!(ready(&rig), before);
+    // SHIFT + PLAY forgets the pattern the takeover ended (S1), and a tap's change lets go of the
+    // undo: the four blocks come free, the tap takes one.
+    rig.press(100_000, Button::Shift);
+    rig.tap(100_000, Button::Play);
+    rig.let_go(100_002, Button::Shift);
+    rig.synth_on(0);
+    rig.tap(110_000, Button::Step(0));
+    rig.step(110_010);
+    report(&mut rig, 110_100);
+    assert_eq!(ready(&rig), before + 3);
+}
+
+#[test]
+fn a_pattern_already_waiting_takes_over_from_the_deleted_one() {
+    let queue = Queue::new();
+    let (mut rig, _) = playing_3(&queue);
+    shift_step(&mut rig, 10_000, 5);
+    rig.sent();
+    versions(&mut rig);
+
+    delete_3(&mut rig, 20_000);
+
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+    assert_eq!(
+        (rig.control.project.pattern, rig.control.queued),
+        (5, Some(5))
+    );
+    assert!(header_shows(&rig, ["P5", "1/1 ▶1", "120.0"]));
+}
+
+#[test]
+fn hits_into_the_deleted_pattern_go_with_it() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    shift_step(&mut rig, 100, 2);
+    rig.control.settings.set(COUNT_IN.id, 0);
+    rig.press(1_000, Button::Rec);
+    rig.press(1_000, Button::Play);
+    rig.let_go(1_001, Button::Rec);
+    rig.let_go(1_001, Button::Play);
+    on_patterns(&mut rig, 2_000);
+
+    delete_3(&mut rig, 20_000);
+    // One hit before Pattern 3's end at 97,000 and one held across it.
+    rig.hit(30_000, 0, 100);
+    rig.release(31_000, 0);
+    rig.hit(90_000, 0, 100);
+    rig.step(95_000);
+    picture(&rig.control);
+    rig.release(100_000, 0);
+    rig.hit(120_000, 0, 100);
+    rig.release(121_000, 0);
+    rig.step(130_000);
+    picture(&rig.control);
+
+    let project = &rig.control.project;
+    assert_eq!(project.list.position(2), None);
+    assert_eq!(notes_in(&rig, project.patterns[2].tracks[0]).len(), 2);
+    assert_eq!(notes_in(&rig, project.patterns[3].tracks[0]).len(), 1);
+    assert_eq!(count(&rig, syn_1), 1);
+}
+
+#[test]
+fn undo_before_the_end_keeps_the_deleted_pattern_playing() {
+    let queue = Queue::new();
+    let (mut rig, played) = playing_3(&queue);
+    delete_3(&mut rig, 20_000);
+    rig.sent();
+    versions(&mut rig);
+
+    shift_cancel(&mut rig, 30_000);
+
+    assert_eq!(
+        rig.sent(),
+        [message(15, 30_000, MessageKind::Queue { meter: None })]
+    );
+    // A press clears "Undo" from the header.
+    rig.tap(40_000, Button::Shift);
+    rig.step(40_010);
+    assert!(header_shows(&rig, ["P3", "1/1 ▶1", "120.0"]));
+    let mut rights = [("empty", true); 16];
+    rights[2] = ("1 bar  16 notes  playing", false);
+    assert!(rows_show(&rig, &rights));
+    rig.step(97_100);
+    assert_eq!(
+        (rig.control.playing, rig.control.player.tree(0)),
+        (2, played[0])
+    );
+}
+
+#[test]
+fn undo_after_the_end_only_brings_the_pattern_back() {
+    let queue = Queue::new();
+    let (mut rig, _) = playing_3(&queue);
+    delete_3(&mut rig, 20_000);
+    rig.step(97_100);
+    rig.sent();
+    versions(&mut rig);
+
+    shift_cancel(&mut rig, 100_000);
+
+    assert_eq!(rig.control.project.list.slot(2), 2);
+    assert_eq!(rig.sent(), []);
+    assert_eq!((rig.control.playing, rig.control.queued), (3, None));
+    rig.tap(110_000, Button::Shift);
+    rig.step(110_010);
+    assert!(header_shows(&rig, ["P4", "1/1 ▶1", "120.0"]));
+}
+
+#[test]
+fn deleting_the_waiting_one_while_the_deleted_one_plays_out_waits_on_the_next() {
+    let queue = Queue::new();
+    let (mut rig, _) = playing_3(&queue);
+    delete_3(&mut rig, 20_000);
+    rig.sent();
+    versions(&mut rig);
+
+    delete_3(&mut rig, 40_000);
+
+    assert_eq!(rig.sent(), [message(15, 40_000, waiting(7_680, 1))]);
+    assert_eq!(rig.control.queued, Some(4));
+    assert!(header_shows(&rig, ["P3", "1/1 ▶1", "120.0"]));
+}
+
+#[test]
+fn a_redo_that_takes_out_the_waiting_pattern_once_its_switch_is_set_plays_on() {
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    on_patterns(&mut rig, 150_000);
+    pick(&mut rig, 160_000, 2, DELETE_ROW);
+    rig.tap(170_000, Button::Ok);
+    rig.step(170_010);
+    shift_cancel(&mut rig, 180_000);
+    shift_step(&mut rig, 200_000, 1);
+    assert_eq!(rig.control.queued, Some(1));
+
+    // The switch at 384,100 is set from 383,045 on.
+    shift_cancel(&mut rig, 383_100);
+
+    assert_eq!(rig.control.project.list.position(1), None);
+    assert_eq!(rig.control.queued, Some(1));
+    rig.tap(383_200, Button::Shift);
+    rig.step(383_210);
+    assert!(header_shows(&rig, ["P1", "4/4 ▶4", "120.0"]));
+    rig.step(384_200);
+    assert_eq!((rig.control.playing, rig.control.project.pattern), (1, 0));
+    assert!(header_shows(&rig, ["P1", "1/4 ▶1", "120.0"]));
 }

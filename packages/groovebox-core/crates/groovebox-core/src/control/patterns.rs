@@ -94,6 +94,7 @@ impl Control {
             }
             kept.patterns[usize::from(slot)] = self.project.patterns[usize::from(slot)];
         }
+        self.stand_in = false;
         self.switch_pattern(slot, sample, messages, versions, store);
     }
 
@@ -247,9 +248,13 @@ impl Control {
         self.settle(before, sample, messages, versions, store);
     }
 
-    /// After the list changed from `before` (S16, S17): stopped, a current pattern that left it
-    /// gives way to the pattern now at its number, or the last, as in a switch (`switch_pattern`);
-    /// playing, a waiting pattern that left it drops its switch, unless the switch is set (S19).
+    /// After the list changed from `before` (S16 to S19), as in a switch (`switch_pattern`):
+    /// stopped, a current pattern that left it gives way to the pattern now at its number, or the
+    /// last. Playing, unless the switch is set: a playing pattern that left it with none waiting
+    /// plays to its end, the pattern now at its number waiting as its stand-in (`stand_in`, S18);
+    /// a waiting pattern that left it drops its switch, or while the playing one is not listed
+    /// the pattern now at its number waits instead (S17); a playing pattern listed again drops
+    /// its stand-in's switch (S19).
     pub(super) fn settle(
         &mut self,
         before: PatternList,
@@ -259,24 +264,41 @@ impl Control {
         store: &mut Store<'_>,
     ) {
         let list = &self.project.list;
-        if self.player.run().is_none() {
-            if list.position(self.project.pattern).is_none() {
-                let at_its_number = list.slot(
-                    before
-                        .position(self.project.pattern)
-                        .expect("the current pattern was listed")
-                        .min(list.len() - 1),
-                );
-                self.switch_pattern(at_its_number, sample, messages, versions, store);
+        let listed = |slot| list.position(slot).is_some();
+        let at_its_number = |slot| {
+            list.slot(
+                before
+                    .position(slot)
+                    .expect("a pattern that left the list was listed")
+                    .min(list.len() - 1),
+            )
+        };
+        let pattern = if self.player.run().is_none() {
+            if listed(self.project.pattern) {
+                return;
             }
-        } else if self.queued.is_some_and(|queued| list.position(queued).is_none())
+            at_its_number(self.project.pattern)
+        } else if self.switch_set(sample) {
             // shortcut: an undo or redo within ~21 ms of a switch that takes the waiting pattern
             // out of the list lets it take over and play on unlisted until the next switch; settle
             // it at the takeover if anyone meets it
-            && !self.switch_set(sample)
-        {
-            self.switch_pattern(self.playing, sample, messages, versions, store);
-        }
+            return;
+        } else {
+            match self.queued {
+                // After the shortcut above a pattern can play that was not listed before either.
+                None if !listed(self.playing) && before.position(self.playing).is_some() => {
+                    self.stand_in = true;
+                    at_its_number(self.playing)
+                }
+                Some(queued) if !listed(queued) && !listed(self.playing) => at_its_number(queued),
+                Some(queued) if !listed(queued) || self.stand_in && listed(self.playing) => {
+                    self.stand_in = false;
+                    self.playing
+                }
+                _ => return,
+            }
+        };
+        self.switch_pattern(pattern, sample, messages, versions, store);
     }
 
     /// Lets go of the trees of each slot that is not listed and that nothing names (`names`, S2),

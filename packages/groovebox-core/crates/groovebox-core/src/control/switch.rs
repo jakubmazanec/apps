@@ -93,14 +93,15 @@ impl Control {
     }
 
     /// Whether the waiting pattern took over in the control part's own sequencer, at its advance
-    /// to `sample` or at STOP (answer 1). It becomes the playing pattern and none waits, and the
-    /// one that played is kept with the switch's tick as the one that ended (`ended`, S11). Each
-    /// track's tree is published again, and the tree it replaced is let go of with that version's
-    /// number, as only its report comes once the audio part is past the switch (`unreported`,
-    /// S15). The running erases end at the switch's sample, their removal in the pattern that
-    /// played, and go on in the new one (`end_erases`, `erase_on`, S9). Then the current pattern
-    /// follows (`follow_pattern`), and when the new playing pattern's length or the signature
-    /// changed while the switch was set, both sequencers get its meter (`send_meter`).
+    /// to `sample` or at STOP (answer 1). It becomes the playing pattern, none waits and none
+    /// stands in (`stand_in`, S18), and the one that played is kept with the switch's tick as the
+    /// one that ended (`ended`, S11). Each track's tree is published again, and the tree it
+    /// replaced is let go of with that version's number, as only its report comes once the audio
+    /// part is past the switch (`unreported`, S15). The running erases end at the switch's sample,
+    /// their removal in the pattern that played, and go on in the new one (`end_erases`,
+    /// `erase_on`, S9). Then the current pattern follows (`follow_pattern`), and when the new
+    /// playing pattern's length or the signature changed while the switch was set, both sequencers
+    /// get its meter (`send_meter`).
     pub(super) fn switched(
         &mut self,
         sample: u64,
@@ -123,6 +124,7 @@ impl Control {
             .queued
             .take()
             .expect("only a waiting pattern takes over");
+        self.stand_in = false;
         for (track, (tree, old)) in (0..).zip(
             self.project.patterns[usize::from(self.playing)]
                 .tracks
@@ -155,20 +157,28 @@ impl Control {
     }
 
     /// Unless a step is held or the NOTE panel is open, the playing pattern becomes the current
-    /// one, the cursor's bar stays inside its length (S7) and each sound's notes on each of its
-    /// tracks are counted again (S8, S17).
+    /// one while it is listed, else the waiting one while that is (S20), the cursor's bar stays
+    /// inside its length (S7) and each sound's notes on each of its tracks are counted again (S8,
+    /// S17).
     pub(super) fn follow_pattern(&mut self, store: &Store<'_>) {
-        if self.project.pattern == self.playing
+        let Some(followed) = [Some(self.playing), self.queued]
+            .into_iter()
+            .flatten()
+            .find(|&slot| self.project.list.position(slot).is_some())
+        else {
+            return;
+        };
+        if self.project.pattern == followed
             || self.held_steps().next().is_some()
             || self.view.note_panel.is_some()
         {
             return;
         }
-        self.project.pattern = self.playing;
+        self.project.pattern = followed;
         let steps = &mut self.view.steps;
         steps.bar = steps
             .bar
-            .min(self.project.patterns[usize::from(self.playing)].bars - 1);
+            .min(self.project.patterns[usize::from(followed)].bars - 1);
         for index in 0..self.project.pool.sounds().len() {
             let number = self.project.pool.sounds()[index].number;
             self.project
@@ -179,7 +189,7 @@ impl Control {
         }
         // shortcut: a walk of every note of the pattern at each switch; keep counts per pattern if
         // a device measures it too slow
-        for (track, tree) in self.project.patterns[usize::from(self.playing)]
+        for (track, tree) in self.project.patterns[usize::from(followed)]
             .tracks
             .into_iter()
             .enumerate()

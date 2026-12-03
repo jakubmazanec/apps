@@ -1040,22 +1040,29 @@ impl Control {
     }
 
     /// The header's transport (S11): the current pattern ("P1") and the waiting one ("P1→2",
-    /// S13), the bar the step buttons show (`shown_bar`) over the pattern's length ("1/1"), with
-    /// "▶" and the bar the music is in while playing ("1/1 ▶1") and the tempo with one decimal
-    /// ("120.0").
+    /// S13) while it is listed and not the current one (S21), the bar the step buttons show
+    /// (`shown_bar`) over the pattern's length ("1/1"), with "▶" and the bar the music is in while
+    /// playing ("1/1 ▶1") and the tempo with one decimal ("120.0").
     fn transport(&self, out: &mut [Label<16>; 3]) {
         let [pattern, bar, tempo] = out;
         let number = |slot| {
             self.project
                 .list
                 .position(slot)
-                .expect("the current and the waiting pattern are listed")
-                + 1
+                .map(|position| position + 1)
         };
-        write!(pattern, "P{}", number(self.project.pattern))
-            .expect("writing to a label never fails");
-        if let Some(queued) = self.queued {
-            write!(pattern, "→{}", number(queued)).expect("writing to a label never fails");
+        write!(
+            pattern,
+            "P{}",
+            number(self.project.pattern).expect("the current pattern is listed")
+        )
+        .expect("writing to a label never fails");
+        if let Some(waiting) = self
+            .queued
+            .filter(|&queued| queued != self.project.pattern)
+            .and_then(number)
+        {
+            write!(pattern, "→{waiting}").expect("writing to a label never fails");
         }
         write!(
             bar,
