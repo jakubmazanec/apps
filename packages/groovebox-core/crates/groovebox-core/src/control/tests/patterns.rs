@@ -1526,11 +1526,11 @@ fn deleting_the_playing_pattern_plays_it_out_then_the_next() {
     assert_eq!((rig.control.project.pattern, rig.control.playing), (3, 3));
     report(&mut rig, 97_200);
     assert_eq!(ready(&rig), before);
-    // SHIFT + PLAY forgets the pattern the takeover ended (S1), and a tap's change lets go of the
-    // undo: the four blocks come free, the tap takes one.
+    // The ended pattern names slot 2 for late takes (S1) until SHIFT + PLAY forgets it.
     rig.press(100_000, Button::Shift);
     rig.tap(100_000, Button::Play);
     rig.let_go(100_002, Button::Shift);
+    // A tap's change lets go of the undo: the four blocks come free, the tap takes one.
     rig.synth_on(0);
     rig.tap(110_000, Button::Step(0));
     rig.step(110_010);
@@ -1674,4 +1674,42 @@ fn a_redo_that_takes_out_the_waiting_pattern_once_its_switch_is_set_plays_on() {
     rig.step(384_200);
     assert_eq!((rig.control.playing, rig.control.project.pattern), (1, 0));
     assert!(header_shows(&rig, ["P1", "1/4 ▶1", "120.0"]));
+}
+
+#[test]
+fn a_current_pattern_out_of_the_list_shows_p_alone() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.control.settings.set(COUNT_IN.id, 0);
+    rig.press(0, Button::Rec);
+    rig.press(0, Button::Play);
+    rig.let_go(1, Button::Rec);
+    rig.let_go(1, Button::Play);
+    on_patterns(&mut rig, 1_000);
+    // In the pass's one action Pattern 1, which plays, and slot 5 leave the list; the undo brings
+    // both back and slot 5 then waits for the end at 96,000.
+    pick(&mut rig, 2_000, 1, DELETE_ROW);
+    rig.tap(3_000, Button::Ok);
+    rig.step(3_010);
+    pick(&mut rig, 4_000, 5, DELETE_ROW);
+    rig.tap(5_000, Button::Ok);
+    shift_cancel(&mut rig, 10_000);
+    shift_step(&mut rig, 20_000, 5);
+    assert_eq!(rig.control.queued, Some(5));
+
+    // Once the switch is set the redo takes both out again, the current pattern with them.
+    shift_cancel(&mut rig, 95_500);
+    // REC off, so the header shows no record dot.
+    rig.tap(95_600, Button::Rec);
+    rig.step(95_610);
+
+    let control = &rig.control;
+    assert_eq!(control.project.list.position(control.project.pattern), None);
+    assert!(header_shows(&rig, ["P", "1/1 ▶1", "120.0"]));
+    rig.step(96_100);
+    assert_eq!(rig.control.playing, 5);
+    assert!(header_shows(&rig, ["P", "1/1 ▶1", "120.0"]));
+    // A switch makes a listed pattern current again.
+    shift_step(&mut rig, 100_000, 0);
+    assert!(header_shows(&rig, ["P1", "1/1 ▶1", "120.0"]));
 }
