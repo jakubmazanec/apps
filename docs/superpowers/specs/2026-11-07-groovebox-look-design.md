@@ -446,16 +446,16 @@ shows the filter's curve with a faint line at the cutoff. Richer graphics come l
   the 2 px bar), the same number as on SAMPLES and in the picker; the strip empty.
 - **PROJECT**: New first, then the projects, the open one marked "open", an old-format one marked
   "old format" in red; the strip empty.
-- **PATTERN**: Timing and Bars as pages (headers "Pattern Timing" and "Pattern Bars"); Timing,
-  PAGE + 1, holds Tempo on encoder 1, Grid on 2 and Quantize on 4, a switch that OK flips, with
-  encoder 3 holding nothing until Swing is built, so the timing strip's third cell stays empty;
-  Bars, PAGE + 2, holds Length on 1 and Signature on 2; the Patterns page, PAGE + 3, header "Pattern
-  Patterns", has no items and an empty strip. It lists New, then "Pattern 1" and so on, each with a
+- **PATTERN**: three pages, Timing, Bars and Patterns (headers "Pattern Timing", "Pattern Bars" and
+  "Pattern Patterns"); Timing, PAGE + 1, holds Tempo on encoder 1, Grid on 2 and Quantize on 4, a
+  switch that OK flips, with encoder 3 holding nothing until Swing is built, so the timing strip's
+  third cell stays empty; Bars, PAGE + 2, holds Length on 1 and Signature on 2; the Patterns page,
+  PAGE + 3, has no items and an empty strip. It lists New, then "Pattern 1" and so on, each with a
   dim label at the right, its parts two spaces apart (`4 bars  120 notes  playing`,
   `1 bar  1 note  queued`, `empty`): the bars and note count, or "empty" for a pattern with no
   notes, whose whole row is dim; then "playing" for the playing pattern while playing, "queued" for
-  the waiting one or "current" for the current one while stopped **(owner's choice)**. It has as
-  many rows and the same scrolling as POOL (`pattern-patterns.png`).
+  the waiting one or "current" for the current one while stopped **(owner's choice)**. It shows 16
+  rows at a time, New and 15 patterns at the top, and scrolls as POOL does (`pattern-patterns.png`).
 - **SAMPLES**: the library by folder, in the sample picker's order, with a folder as its name and
   "/" and a file as its stored name with ".wav", its length and size dim at the right; a file
   start-up could not load in red with "not loaded". Inside a folder a dim line names the folder and

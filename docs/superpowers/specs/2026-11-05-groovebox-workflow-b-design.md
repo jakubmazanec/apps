@@ -1026,11 +1026,13 @@ MENU + 9. Its pages, picked with PAGE + step as on every screen:
 | 3           | PATTERNS | The pattern list; the encoders hold nothing and the strip is empty; SWITCH, COPY, PASTE, CLEAR and DELETE are in a pattern's picker |
 
 - **The list** starts with NEW, as PROJECT's does, then every pattern. Empty patterns are marked,
-  and so is the one playing.
+  and so are the one playing, the one waiting and, while stopped, the current one (Look).
 - **OK on NEW** adds an empty 1-bar pattern, never changed, at the end and switches to it, with the
-  usual timing; it does nothing in the last moment before the playing pattern ends, when the waiting
-  switch can no longer change **(my call)**. With 999 patterns it changes nothing and says "999
-  patterns at most" in red.
+  usual timing. With 999 patterns it changes nothing and says "999 patterns at most" in red, and so
+  it does with fewer when no place is left, as the device keeps a deleted pattern that an undo can
+  bring back **(my call)**. NEW, SHIFT + step, SWITCH and OK on DELETE's question do nothing in the
+  last moment, about 21 ms, before a waiting pattern takes over, when its switch can no longer
+  change **(my call)**.
 - **OK on a pattern** opens a picker:
   - **SWITCH** switches to it, with the usual timing.
   - **COPY** puts the whole pattern into the clipboard.
@@ -1047,11 +1049,15 @@ MENU + 9. Its pages, picked with PAGE + step as on every screen:
     **(owner's choice)**. The question is always asked: "Delete pattern 17?", counting its notes
     (left out when it has none), over "OK deletes, Cancel keeps", or "Can't undo. Delete pattern
     17?" when its notes are over the undo budget. Deleting the playing pattern lets it play to its
-    end, then the pattern that took its number plays, as after a switch; notes recorded into it
-    meanwhile go with it. Deleting the waiting pattern cancels its switch; while stopped, the
-    pattern now at the current one's number becomes current **(owner's choice)**. The number shown
-    is a pattern's position; each pattern also carries an internal number that never changes and is
-    never reused (Project model).
+    end, then the pattern that took its number plays, unless another pattern already waits, which
+    then plays, as after a switch; notes recorded into it meanwhile go with it. Deleting the waiting
+    pattern cancels its switch; while stopped, the pattern now at the current one's number becomes
+    current **(owner's choice)**. A deleted pattern that played out keeps its notes in memory until
+    the next switch or PLAY, as a late hit can still land in it **(my call)**. While a deleted
+    pattern plays out, deleting the pattern that waits to take over from it lets the pattern now at
+    that one's number wait instead; an undo that brings the deleted pattern back drops that switch
+    and the deleted pattern plays on **(my call)**. The number shown is a pattern's position; each
+    pattern also carries an internal number that never changes and is never reused (Project model).
 - **LENGTH** belongs to the current pattern; TEMPO, SIGNATURE, GRID, SWING and QUANTIZE to the
   project **(my call for GRID, SWING and QUANTIZE)**. Screens are grouped by use, not by where a
   value is saved, as on MIX.
