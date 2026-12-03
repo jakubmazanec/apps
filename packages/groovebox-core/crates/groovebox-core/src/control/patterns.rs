@@ -250,11 +250,12 @@ impl Control {
 
     /// After the list changed from `before` (S16 to S19), as in a switch (`switch_pattern`):
     /// stopped, a current pattern that left it gives way to the pattern now at its number, or the
-    /// last. Playing, unless the switch is set: a playing pattern that left it with none waiting
-    /// plays to its end, the pattern now at its number waiting as its stand-in (`stand_in`, S18);
-    /// a waiting pattern that left it drops its switch, or while the playing one is not listed
-    /// the pattern now at its number waits instead (S17); a playing pattern listed again drops
-    /// its stand-in's switch (S19).
+    /// last, while one out of it before stays until a switch (S19). Playing, unless the switch is
+    /// set: a playing pattern that left it with none waiting plays to its end, the pattern now at
+    /// its number waiting as its stand-in (`stand_in`, S18); a waiting pattern that left it drops
+    /// its switch, or while the playing one is not listed the pattern now at its number waits
+    /// instead as a stand-in (S17); a playing pattern listed again drops its stand-in's switch
+    /// (S19).
     pub(super) fn settle(
         &mut self,
         before: PatternList,
@@ -265,6 +266,7 @@ impl Control {
     ) {
         let list = &self.project.list;
         let listed = |slot| list.position(slot).is_some();
+        let left = |slot| !listed(slot) && before.position(slot).is_some();
         let at_its_number = |slot| {
             list.slot(
                 before
@@ -274,7 +276,7 @@ impl Control {
             )
         };
         let pattern = if self.player.run().is_none() {
-            if listed(self.project.pattern) {
+            if !left(self.project.pattern) {
                 return;
             }
             at_its_number(self.project.pattern)
@@ -286,11 +288,14 @@ impl Control {
         } else {
             match self.queued {
                 // After the shortcut above a pattern can play that was not listed before either.
-                None if !listed(self.playing) && before.position(self.playing).is_some() => {
+                None if left(self.playing) => {
                     self.stand_in = true;
                     at_its_number(self.playing)
                 }
-                Some(queued) if !listed(queued) && !listed(self.playing) => at_its_number(queued),
+                Some(queued) if !listed(queued) && !listed(self.playing) => {
+                    self.stand_in = true;
+                    at_its_number(queued)
+                }
                 Some(queued) if !listed(queued) || self.stand_in && listed(self.playing) => {
                     self.stand_in = false;
                     self.playing

@@ -1676,10 +1676,10 @@ fn a_redo_that_takes_out_the_waiting_pattern_once_its_switch_is_set_plays_on() {
     assert!(header_shows(&rig, ["P1", "1/4 ▶1", "120.0"]));
 }
 
-#[test]
-fn a_current_pattern_out_of_the_list_shows_p_alone() {
-    let queue = Queue::new();
-    let mut rig = Rig::new(&queue);
+/// A pass recording from 0 on the Patterns page whose redo took the current pattern out of the
+/// list, stepped to 95,610: slot 5 waits for the end at 96,000, no listed pattern plays or waits.
+fn current_out_of_the_list(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
+    let mut rig = Rig::new(queue);
     rig.control.settings.set(COUNT_IN.id, 0);
     rig.press(0, Button::Rec);
     rig.press(0, Button::Play);
@@ -1702,6 +1702,13 @@ fn a_current_pattern_out_of_the_list_shows_p_alone() {
     // REC off, so the header shows no record dot.
     rig.tap(95_600, Button::Rec);
     rig.step(95_610);
+    rig
+}
+
+#[test]
+fn a_current_pattern_out_of_the_list_shows_p_alone() {
+    let queue = Queue::new();
+    let mut rig = current_out_of_the_list(&queue);
 
     let control = &rig.control;
     assert_eq!(control.project.list.position(control.project.pattern), None);
@@ -1712,4 +1719,46 @@ fn a_current_pattern_out_of_the_list_shows_p_alone() {
     // A switch makes a listed pattern current again.
     shift_step(&mut rig, 100_000, 0);
     assert!(header_shows(&rig, ["P1", "1/1 ▶1", "120.0"]));
+}
+
+#[test]
+fn stopped_a_delete_leaves_a_current_pattern_already_out_of_the_list_alone() {
+    let queue = Queue::new();
+    let mut rig = current_out_of_the_list(&queue);
+    rig.step(96_100);
+    // STOP has nothing to take over, so slot 0 stays current.
+    rig.tap(100_000, Button::Stop);
+    rig.step(100_010);
+
+    pick(&mut rig, 110_000, 1, DELETE_ROW);
+    rig.tap(111_000, Button::Ok);
+    rig.step(111_010);
+
+    assert_eq!(rig.control.project.list.position(1), None);
+    assert_eq!(rig.control.project.pattern, 0);
+    assert!(header_shows(&rig, ["P", "1/1", "120.0"]));
+}
+
+#[test]
+fn a_stand_in_for_a_deleted_waiting_pattern_goes_when_the_playing_one_comes_back() {
+    let queue = Queue::new();
+    let (mut rig, _, _) = recording(&queue);
+    on_patterns(&mut rig, 1_000);
+    shift_step(&mut rig, 2_000, 3);
+    // In the pass's one action Pattern 1, which plays, leaves the list with slot 3 waiting, then
+    // slot 3, now Pattern 3, leaves it too: slot 4, at its number, waits for Pattern 1's end.
+    pick(&mut rig, 3_000, 1, DELETE_ROW);
+    rig.tap(4_000, Button::Ok);
+    rig.step(4_010);
+    assert_eq!(rig.control.queued, Some(3));
+    pick(&mut rig, 5_000, 3, DELETE_ROW);
+    rig.tap(6_000, Button::Ok);
+    rig.step(6_010);
+    assert_eq!(rig.control.queued, Some(4));
+
+    shift_cancel(&mut rig, 10_000);
+
+    assert_eq!((rig.control.playing, rig.control.queued), (0, None));
+    rig.step(96_100);
+    assert_eq!(rig.control.playing, 0);
 }
