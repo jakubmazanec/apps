@@ -95,8 +95,9 @@ impl Control {
     /// length changed (`requeue`, S18), neither while the switch is set (`switch_set`), and the
     /// notes it let go of become the kept version, which the next press puts back. A pattern that
     /// leaves the list or joins it again has its notes counted off or on (`count_notes`, S5), the
-    /// Patterns page's cursor stays on the list's last row or above (S7) and the current and the
-    /// waiting pattern settle (`settle`, S19). The action ends, so the next change begins another,
+    /// Patterns page's cursor stays on the list's last row or above (S7), the step cursor's bar
+    /// inside the current pattern's length (`keep_bar`) and the current and the waiting pattern
+    /// settle (`settle`, S19). The action ends, so the next change begins another,
     /// and a full pass records again (S5). "Undo" or "Redo" shows in the accent.
     pub(super) fn undo(
         &mut self,
@@ -116,6 +117,9 @@ impl Control {
             return;
         };
         let live = self.hold_notes(!redo, store);
+        // shortcut: each slot is looked up in the other list, about 2 million comparisons at 999
+        // patterns; mark the listed slots in an array as `let_go` does if a device measures undo
+        // too slow
         for slot in live.list.slots() {
             if list.position(slot).is_none() {
                 self.count_notes(slot, -1, store);
@@ -153,6 +157,7 @@ impl Control {
             scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
         };
         self.project.signature = signature;
+        self.keep_bar();
         let playing = usize::from(self.playing);
         if (live.patterns[playing].bars, live.signature) != (patterns[playing].bars, signature) {
             self.send_meter(sample, messages, store);

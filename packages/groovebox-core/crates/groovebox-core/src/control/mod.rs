@@ -501,13 +501,13 @@ impl Control {
     /// only the jobs they drive change the library; from the reply that opens the project on, so
     /// that start-up, which lists the library page by page in another order, leaves it on the
     /// first row. While POOL shows, its cursor follows the current track's selection
-    /// (`follow_selection`), unless a step is held or the NOTE panel is open the current pattern is
-    /// the playing one (`follow_pattern`, S8) and each slot that is not listed and that nothing
-    /// names lets go of its trees (`let_go`, S2). STEP's view is kept on the cursor's cell
-    /// and lane (`keep_step_view`) and ROLL's on the cursor's row (`keep_roll_view`), also at the
-    /// end of the step, where following has moved the cursor's bar with no event. When the cursor
-    /// has then landed on something new (`Focus`), the text under it scrolls from that event's
-    /// sample.
+    /// (`follow_selection`). Unless a step is held or the NOTE panel is open the current pattern
+    /// follows the playing one while that is listed, else the waiting one (`follow_pattern`, S8,
+    /// S20). Each slot that is not listed and that nothing names lets go of its trees after every
+    /// event (`let_go`, S2). STEP's view is kept on the cursor's cell and lane (`keep_step_view`)
+    /// and ROLL's on the cursor's row (`keep_roll_view`), also at the end of the step, where
+    /// following has moved the cursor's bar with no event. When the cursor has then landed on
+    /// something new (`Focus`), the text under it scrolls from that event's sample.
     ///
     /// Last, while the screen's page shows the waveform and the audio part may read the selected
     /// sound's file (`sample_file`), it reads that file's peaks through `tables` from `ram` unless
@@ -968,11 +968,12 @@ impl Control {
     /// arrow no pad blinks (`copying`, S5). T1 to T4 light the current track, a muted one's
     /// blinking instead (`BLINK_SLOW`, S6), PADS/KEYS lights in KEYS mode and ROLL while ROLL
     /// shows. While MENU or PAGE is held, the steps of the screens or pages that exist light: the
-    /// steps whose tiles are not empty. While SHIFT is held without them, steps 1 to 16 light the
-    /// patterns with a note on any track and the playing one, while the waiting one blinks with
-    /// the beat instead (S12). Otherwise the steps of the page the step buttons show light where a
-    /// note of the selected sound starts (`step_notes`), and while playing the step the music is
-    /// in, on that page of the bar the buttons show (`shown_bar`), is flipped (S6).
+    /// steps whose tiles are not empty. While SHIFT is held without them, steps 1 to 16 light those
+    /// of the first 16 listed patterns with a note on any track and the playing one, while the
+    /// waiting one blinks with the beat instead (S12). Otherwise the steps of the page the step
+    /// buttons show light where a note of the selected sound starts (`step_notes`), and while
+    /// playing the step the music is in, on that page of the bar the buttons show (`shown_bar`), is
+    /// flipped (S6).
     /// REC lights while on and, while armed, for the first half of each beat: during the count-in
     /// the clicks' beats and while stopped those of the run from the press that armed it (S7).
     /// PLAY lights while playing (S10), and TEMPO while the metronome is on (S9).
@@ -1460,37 +1461,36 @@ impl Control {
     /// copies the pattern (`copy_pattern`, S11), also with a step held; Paste pastes onto it
     /// (`paste_pattern`, S12), Clear asks to clear it and Delete to delete it (`ask_pattern`, S13,
     /// S14), none of which acts with a step held (S10); Clear asks nothing of a pattern with no
-    /// notes. In the Type picker the slot's own effect
-    /// changes nothing, and another clears the slot and starts it at its defaults (S15). While a
-    /// question is open only OK and a tap of CANCEL answer it. OK on SAMPLES' DELETE deletes the file (`delete_file`) unless the import replaces a
-    /// file; on POOL's DELETE it deletes the sound (`delete_sound`) and moves the cursor to the row
-    /// above (S16); on Remove unused it lets go of the kept version (`forget`, S11) and deletes
-    /// every sound unused at that moment, each emptying a clipboard that holds its notes
-    /// (`empty_clip_of`, S15); on Delete notes it applies the change (`reshape`), on
-    /// Clear it clears (`clear`, or `clear_pattern` for a pattern's) and on a track's or a
-    /// pattern's Paste the paste waits for `step` (`next_paste`), and on a pattern's Delete it
-    /// deletes the pattern (`delete_pattern`) and moves the Patterns page's cursor to the row above
-    /// (S7), unless the waiting switch is set (S9), each
-    /// keeping its undo unless it asked "Can't undo.". The
-    /// arrows, - and + are taken too, and the
-    /// other controls act as with a picker open. While the NOTE panel is open the controls act as
-    /// with a picker open, but the arrows, - and + move its cursor and change its item (`nudge`).
-    /// They do so with SHIFT held too, though not under PADS/KEYS, which takes them. OK is taken.
-    /// SHIFT + CANCEL does nothing. SHIFT + PLAY acts. A tap of CANCEL closes the panel (`release`,
-    /// S12). Opening and closing it take the held arrows, - and + (`end_held_repeats`).
+    /// notes and Delete nothing while one pattern alone is listed. In the Type picker the slot's
+    /// own effect changes nothing, and another clears the slot and starts it at its defaults (S15).
+    /// While a question is open only OK and a tap of CANCEL answer it. OK on SAMPLES' DELETE
+    /// deletes the file (`delete_file`) unless the import replaces a file; on POOL's DELETE it
+    /// deletes the sound (`delete_sound`) and moves the cursor to the row above (S16); on Remove
+    /// unused it lets go of the kept version (`forget`, S11) and deletes every sound unused at that
+    /// moment, each emptying a clipboard that holds its notes (`empty_clip_of`, S15); on Delete
+    /// notes it applies the change (`reshape`), on Clear it clears (`clear`, or `clear_pattern` for
+    /// a pattern's) and on a track's or a pattern's Paste the paste waits for `step`
+    /// (`next_paste`), and on a pattern's Delete it deletes the pattern (`delete_pattern`) and
+    /// moves the Patterns page's cursor to the row above (S7), unless the waiting switch is set
+    /// (S9) or one pattern alone is listed, each keeping its undo unless it asked "Can't undo.".
+    /// The arrows, - and + are taken too, and the other controls act as with a picker open. While
+    /// the NOTE panel is open the controls act as with a picker open, but the arrows, - and + move
+    /// its cursor and change its item (`nudge`). They do so with SHIFT held too, though not under
+    /// PADS/KEYS, which takes them. OK is taken. SHIFT + CANCEL does nothing. SHIFT + PLAY acts. A
+    /// tap of CANCEL closes the panel (`release`, S12). Opening and closing it take the held
+    /// arrows, - and + (`end_held_repeats`).
     ///
     /// Otherwise the arrows, - and + nudge (`nudge`), OK uses the item under the cursor, or acts on
     /// SAMPLES' row (`ok_in_samples`), POOL's (`ok_in_pool`) or the Patterns page's
-    /// (`ok_in_patterns`), or on STEP and ROLL enters a note
-    /// in the cursor's cell where none starts and opens the NOTE panel where some do (`ok_on_cell`,
-    /// S10, S11), and an encoder push the item its encoder holds. The ROLL button shows ROLL
-    /// (`show`), as MENU + 2 does. PLAY and SHIFT + PLAY start or jump (`play`), STOP stops
-    /// (`stop`) and REC arms, disarms or drops in and out (`press_rec`), also while MENU or PAGE is
-    /// held. A step and TEMPO act when they are let go
-    /// (`release`), a step on the bar and sixteenth it showed at its press (`pressed`, S16), and so
-    /// does CANCEL on STEP and ROLL, on the cell the cursor showed at its press (`cancel_at`, S11),
-    /// unless SHIFT is held at its press, which takes it. A tap of COPY copies the selected sound's
-    /// notes in the bar the cursor showed at its press (`copy_at`, S1).
+    /// (`ok_in_patterns`), or on STEP and ROLL enters a note in the cursor's cell where none starts
+    /// and opens the NOTE panel where some do (`ok_on_cell`, S10, S11), and an encoder push the
+    /// item its encoder holds. The ROLL button shows ROLL (`show`), as MENU + 2 does. PLAY and
+    /// SHIFT + PLAY start or jump (`play`), STOP stops (`stop`) and REC arms, disarms or drops in
+    /// and out (`press_rec`), also while MENU or PAGE is held. A step and TEMPO act when they are
+    /// let go (`release`), a step on the bar and sixteenth it showed at its press (`pressed`, S16),
+    /// and so does CANCEL on STEP and ROLL, on the cell the cursor showed at its press
+    /// (`cancel_at`, S11), unless SHIFT is held at its press, which takes it. A tap of COPY copies
+    /// the selected sound's notes in the bar the cursor showed at its press (`copy_at`, S1).
     fn press(
         &mut self,
         button: Button,
@@ -1686,7 +1686,7 @@ impl Control {
                     ..
                 }) = self.view.question =>
             {
-                if !self.switch_set(sample) {
+                if !self.switch_set(sample) && self.project.list.len() > 1 {
                     self.view.question = None;
                     self.delete_pattern(slot, undoable, sample, messages, versions, store);
                     // The cursor goes from the deleted pattern's row to the row above (S7).
@@ -1734,7 +1734,7 @@ impl Control {
                         return;
                     }
                     Entry::DeletePattern(slot) => {
-                        if self.held_steps().next().is_none() {
+                        if self.held_steps().next().is_none() && self.project.list.len() > 1 {
                             self.ask_pattern(PatternAction::Delete, slot, store);
                         }
                         return;

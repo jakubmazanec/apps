@@ -11,13 +11,13 @@ use crate::store::note::Key;
 use crate::store::{Store, Tree};
 
 impl Control {
-    /// SHIFT + step `pattern` (S1, S2), unless it asks for what is asked already: the playing
-    /// pattern with none waiting, or the waiting one. A pattern never changed first takes the
-    /// playing one's length (S6). Stopped, it then becomes the playing and the current pattern
-    /// (`follow_pattern`), both sequencers take its meter at once (`send_meter`) and its four trees
-    /// are published. Playing, the count-in included, its four trees are published as the waiting
-    /// pattern's, or with the playing pattern's step four empty trees drop the one waiting, and the
-    /// switch goes out (`requeue`).
+    /// SHIFT + step on the pattern in slot `pattern` (S1, S2), unless it asks for what is asked
+    /// already: the playing pattern with none waiting, or the waiting one. A pattern never changed
+    /// first takes the playing one's length (S6). Stopped, it then becomes the playing and the
+    /// current pattern (`follow_pattern`), both sequencers take its meter at once (`send_meter`)
+    /// and its four trees are published. Playing, the count-in included, its four trees are
+    /// published as the waiting pattern's, or with the playing pattern's step four empty trees drop
+    /// the one waiting, and the switch goes out (`requeue`).
     pub(super) fn switch_pattern(
         &mut self,
         pattern: u16,

@@ -292,7 +292,7 @@ impl Control {
                     self.stand_in = true;
                     at_its_number(self.playing)
                 }
-                Some(queued) if !listed(queued) && !listed(self.playing) => {
+                Some(queued) if left(queued) && !listed(self.playing) => {
                     self.stand_in = true;
                     at_its_number(queued)
                 }
@@ -343,6 +343,9 @@ impl Control {
             || self.buttons.is_held(Button::Cancel) && self.cancel_at.0 == slot
             || self.buttons.is_held(Button::Copy) && self.copy_at.0 == slot
             || self.queued == Some(slot)
+            // shortcut: a played-out deleted pattern's blocks stay until the next switch or PLAY,
+            // as `ended` names its slot for late hits; stop naming it once the output delay has
+            // passed if note memory runs short
             || self.ended.is_some_and(|(ended, _)| ended == slot)
             || self.notes.patterns().any(|pattern| pattern == slot)
             || self.trim.is_some_and(|trim| trim.pattern == slot)

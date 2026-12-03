@@ -694,7 +694,8 @@ impl Control {
     /// changed when they differ, each track's old notes are counted off and the new ones on, and
     /// the track takes its tree (`replace`). Then it lets go of the undo unless the paste `keep`s
     /// it, and a new length of the playing pattern goes to both sequencers (`send_meter`), of the
-    /// waiting one into its switch (`requeue`), neither once the switch is set (`switch_set`).
+    /// waiting one into its switch (`requeue`), neither once the switch is set (`switch_set`); the
+    /// step cursor's bar stays inside the current pattern's length (`keep_bar`).
     fn next_pattern_paste(
         &mut self,
         paste: Paste,
@@ -738,6 +739,7 @@ impl Control {
             self.forget(store);
         }
         if old_bars != bars {
+            self.keep_bar();
             if slot == self.playing {
                 self.send_meter(paste.sample, messages, store);
             } else if Some(slot) == self.queued && !self.switch_set(paste.sample) {

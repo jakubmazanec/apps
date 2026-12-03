@@ -211,10 +211,8 @@ impl Control {
             self.project.patterns[usize::from(self.playing)].bars,
             self.project.signature,
         );
+        self.keep_bar();
         let steps = &mut self.view.steps;
-        steps.bar = steps
-            .bar
-            .min(self.project.patterns[usize::from(self.project.pattern)].bars - 1);
         // A bar has 64 sixteenths at most, which fits.
         steps.step = steps.step.min(signature.sixteenths() as u8 - 1);
         if self.switch_set(sample) {
@@ -241,6 +239,14 @@ impl Control {
         if self.queued.is_some() {
             self.requeue(sample, messages);
         }
+    }
+
+    /// Keeps the cursor's bar inside the current pattern's length (S7).
+    pub(super) fn keep_bar(&mut self) {
+        let steps = &mut self.view.steps;
+        steps.bar = steps
+            .bar
+            .min(self.project.patterns[usize::from(self.project.pattern)].bars - 1);
     }
 
     /// The removal's next move (S15), or `Break` with nothing done when a removal is due while

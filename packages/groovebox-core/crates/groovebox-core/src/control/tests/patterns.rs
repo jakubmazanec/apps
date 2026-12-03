@@ -5,7 +5,7 @@ use super::super::clipboard::{Clipboard, Paste};
 use super::copy::{delete_syn_2, shift_copy};
 use super::erase::asks;
 use super::library::row;
-use super::pattern::{count, entered, notes_in, put, ready, versions};
+use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
 use super::record::shows_header;
 use super::switch::{four, shift_step, waiting, waiting_at_200_000};
 use super::timing::{THREE_FOUR, meter, playing_4_bars};
@@ -953,6 +953,59 @@ fn a_paste_too_big_for_undo_asks_cant_undo() {
     assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
 }
 
+#[test]
+#[allow(unsafe_code)]
+fn a_pattern_paste_short_of_room_changes_nothing() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    // Beats 1 and 4 on each track of Pattern 2, copied; in 3/4 each track's paste drops beat 4.
+    let beats = [entered(0, synth, 60), entered(12, synth, 60)];
+    for track in 0..4 {
+        put(&mut rig, 1, track, &beats);
+    }
+    on_patterns(&mut rig, 0);
+    pick(&mut rig, 100, 2, COPY_ROW);
+    rig.control.project.signature = THREE_FOUR;
+    // The paste onto Pattern 3 is the action before: its undo keeps Pattern 3 empty, which frees
+    // nothing.
+    pick(&mut rig, 200, 3, PASTE_ROW);
+    assert_ne!(rig.control.project.patterns[2].tracks, [Tree(None); 4]);
+    // Room for one track's paste, not for four.
+    fill_until(&rig, {
+        // SAFETY: the store lives while no step runs.
+        let store = unsafe { rig.notes.store() };
+        store.cut_cost(
+            rig.control.project.patterns[1].tracks[0],
+            Key::at(0, 0),
+            Key::MAX,
+            |note| note.place >= 5_760,
+        )
+    });
+    let before = ready(&rig);
+
+    // Pattern 1 plays while stopped, so its paste would send versions.
+    pick(&mut rig, 300, 1, PASTE_ROW);
+
+    assert_eq!(said(&rig), Some(("Not enough memory", RECORD)));
+    assert_eq!(rig.control.project.patterns[0].tracks, [Tree(None); 4]);
+    assert_eq!(ready(&rig), before);
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+    shift_cancel(&mut rig, 400);
+    assert_eq!(rig.control.project.patterns[2].tracks, [Tree(None); 4]);
+
+    // Now the undo's redo alone holds Pattern 3's pasted notes: it gives way without a word, and
+    // the paste goes in at the next step.
+    pick(&mut rig, 500, 1, PASTE_ROW);
+    assert_eq!(rig.control.project.patterns[0].tracks, [Tree(None); 4]);
+    rig.step(600);
+    assert_eq!(said(&rig), None);
+    for tree in rig.control.project.patterns[0].tracks {
+        assert_eq!(notes_in(&rig, tree), [entered(0, synth, 60)]);
+    }
+}
+
 /// Clear's row of a pattern's picker.
 const CLEAR_ROW: u64 = 3;
 
@@ -1228,6 +1281,38 @@ fn deleting_an_empty_pattern_asks_without_a_count() {
             ("OK deletes, Cancel keeps", DIM)
         ]
     ));
+}
+
+#[test]
+fn delete_does_nothing_while_a_step_is_held() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    on_patterns(&mut rig, 0);
+    rig.press(50, Button::Step(4));
+
+    pick(&mut rig, 100, 2, DELETE_ROW);
+
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(rig.control.project.list.slot(1), 1);
+}
+
+#[test]
+fn ok_on_delete_does_nothing_once_the_waiting_switch_is_set() {
+    let queue = Queue::new();
+    let mut rig = waiting_at_200_000(&queue);
+    on_patterns(&mut rig, 250_000);
+    pick(&mut rig, 260_000, 2, DELETE_ROW);
+    rig.sent();
+    versions(&mut rig);
+
+    // The switch at 384,100 is set from 383,045 on.
+    rig.tap(383_100, Button::Ok);
+    rig.step(383_110);
+
+    assert_eq!(rig.control.project.list.position(1), Some(1));
+    assert!(rig.control.view.question.is_some());
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
 }
 
 #[test]
@@ -1652,6 +1737,32 @@ fn deleting_the_waiting_one_while_the_deleted_one_plays_out_waits_on_the_next() 
 }
 
 #[test]
+fn deleting_a_sound_while_a_deleted_pattern_plays_out_counts_only_listed_patterns() {
+    let queue = Queue::new();
+    let (mut rig, _) = playing_3(&queue);
+    let kick = rig.control.project.pool.sounds()[0].number;
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    put(
+        &mut rig,
+        4,
+        0,
+        &[entered(0, kick, 60), entered(4, synth, 60)],
+    );
+    delete_3(&mut rig, 20_000);
+    rig.control.view.question = Some(Question::DeleteSound(kick));
+
+    rig.tap(30_000, Button::Ok);
+    rig.step(30_010);
+
+    assert!(rig.control.project.pool.get(kick).is_none());
+    // The pattern playing out loses Kick's notes too, but its count left with it.
+    let played_out = rig.control.project.patterns[2];
+    assert_eq!((played_out.tracks, played_out.notes), ([Tree(None); 4], 0));
+    assert_eq!(rig.control.project.patterns[4].notes, 1);
+    assert_eq!(count(&rig, synth), 1);
+}
+
+#[test]
 fn a_redo_that_takes_out_the_waiting_pattern_once_its_switch_is_set_plays_on() {
     let queue = Queue::new();
     let mut rig = playing_4_bars(&queue);
@@ -1761,4 +1872,166 @@ fn a_stand_in_for_a_deleted_waiting_pattern_goes_when_the_playing_one_comes_back
     assert_eq!((rig.control.playing, rig.control.queued), (0, None));
     rig.step(96_100);
     assert_eq!(rig.control.playing, 0);
+}
+
+#[test]
+#[allow(unsafe_code)]
+fn an_undo_that_drops_a_stand_in_fits_in_the_room_an_event_keeps() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = recording(&queue);
+    for slot in 0..2 {
+        for track in 0..4 {
+            put(&mut rig, slot, track, &[entered(0, syn_1, 60)]);
+        }
+    }
+    on_patterns(&mut rig, 10_000);
+    // In the pass's one action Pattern 2 and Pattern 1, which plays, are cleared, then Pattern 1
+    // is deleted: slot 1 waits as its stand-in.
+    pick(&mut rig, 20_000, 2, CLEAR_ROW);
+    rig.tap(21_000, Button::Ok);
+    rig.step(21_010);
+    pick(&mut rig, 30_000, 1, CLEAR_ROW);
+    rig.tap(31_000, Button::Ok);
+    rig.step(31_010);
+    pick(&mut rig, 40_000, 1, DELETE_ROW);
+    rig.tap(41_000, Button::Ok);
+    rig.step(41_010);
+    assert_eq!(
+        (
+            rig.control.playing,
+            rig.control.queued,
+            rig.control.stand_in
+        ),
+        (0, Some(1), true)
+    );
+    versions(&mut rig);
+    // SAFETY: the producer lives while no step runs, and the rig takes its own only for a step.
+    let mut producer = unsafe { rig.versions.producer() };
+    while producer.free() > MAX_VERSIONS_PER_EVENT {
+        producer
+            .push(Version {
+                number: u32::MAX,
+                moment: 0,
+                track: 0,
+                tree: Tree(None),
+                queued: false,
+            })
+            .unwrap();
+    }
+
+    shift_cancel(&mut rig, 50_000);
+
+    // Both patterns' four tracks take their notes back, and four empty trees drop the stand-in.
+    let sent = versions(&mut rig);
+    assert_eq!(
+        sent.iter()
+            .filter(|version| version.number != u32::MAX)
+            .count(),
+        12
+    );
+    assert_eq!((rig.control.playing, rig.control.queued), (0, None));
+}
+
+/// A playing project whose Pattern 1 was deleted at 11,000, so slot 1 waits as its stand-in and is
+/// the current pattern, with Pattern 3 (slot 2) of `bars_3` bars copied at 100. Slots 1 and 2 have
+/// a note, slot 1 in `bars_2` bars.
+fn current_stand_in(queue: &Queue<Message, MESSAGE_QUEUE>, bars_2: u16, bars_3: u16) -> Rig<'_> {
+    let mut rig = Rig::new(queue);
+    let synth = rig.control.project.pool.new_synth().unwrap();
+    for (slot, bars) in [(1, bars_2), (2, bars_3)] {
+        rig.control.project.patterns[slot].bars = bars;
+        put(&mut rig, slot, 0, &[entered(0, synth, 60)]);
+    }
+    on_patterns(&mut rig, 0);
+    pick(&mut rig, 100, 3, COPY_ROW);
+    rig.tap(1_000, Button::Play);
+    rig.step(1_010);
+    pick(&mut rig, 10_000, 1, DELETE_ROW);
+    rig.tap(11_000, Button::Ok);
+    rig.step(11_010);
+    assert_eq!(
+        (rig.control.project.pattern, rig.control.queued),
+        (1, Some(1))
+    );
+    rig
+}
+
+#[test]
+fn a_paste_that_shortens_the_current_pattern_keeps_the_cursor_inside_it() {
+    let queue = Queue::new();
+    let mut rig = current_stand_in(&queue, 4, 1);
+    rig.control.view.following = false;
+    rig.control.view.steps.bar = 3;
+
+    pick(&mut rig, 20_000, 1, PASTE_ROW);
+    rig.tap(21_000, Button::Ok);
+    rig.step(21_010);
+
+    assert_eq!(rig.control.project.patterns[1].bars, 1);
+    assert_eq!(rig.control.view.steps.bar, 0);
+}
+
+#[test]
+fn an_undo_that_shortens_the_current_pattern_keeps_the_cursor_inside_it() {
+    let queue = Queue::new();
+    let mut rig = current_stand_in(&queue, 1, 4);
+    pick(&mut rig, 20_000, 1, PASTE_ROW);
+    rig.tap(21_000, Button::Ok);
+    rig.step(21_010);
+    assert_eq!(rig.control.project.patterns[1].bars, 4);
+    rig.control.view.following = false;
+    rig.control.view.steps.bar = 3;
+
+    shift_cancel(&mut rig, 30_000);
+
+    assert_eq!(rig.control.project.patterns[1].bars, 1);
+    assert_eq!(rig.control.view.steps.bar, 0);
+}
+
+#[test]
+fn delete_does_nothing_while_one_pattern_is_listed() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    // With every internal number used no empty pattern refills the list.
+    rig.control.project.next_number = u16::MAX;
+    on_patterns(&mut rig, 0);
+    for at in (1..=15).map(|n| n * 1_000) {
+        pick(&mut rig, at, 1, DELETE_ROW);
+        rig.tap(at + 500, Button::Ok);
+        rig.step(at + 510);
+        versions(&mut rig);
+    }
+    assert_eq!(rig.control.project.list.len(), 1);
+    let question = Some(Question::Pattern {
+        action: PatternAction::Delete,
+        slot: 15,
+        count: 0,
+        undoable: true,
+    });
+    rig.control.view.question = question;
+
+    rig.tap(20_000, Button::Ok);
+    rig.step(20_010);
+
+    assert_eq!(rig.control.project.list.len(), 1);
+    assert_eq!(rig.control.view.question, question);
+    rig.tap(20_100, Button::Cancel);
+    pick(&mut rig, 21_000, 1, DELETE_ROW);
+    assert_eq!(rig.control.view.question, None);
+}
+
+#[test]
+fn a_delete_drops_a_waiting_pattern_already_out_of_the_list() {
+    let queue = Queue::new();
+    let (mut rig, _) = playing_3(&queue);
+    delete_3(&mut rig, 20_000);
+    assert_eq!(rig.control.queued, Some(3));
+    // No event leaves the waiting pattern out of the list while its switch can change: by hand.
+    rig.control.project.list.remove(2);
+
+    pick(&mut rig, 30_000, 5, DELETE_ROW);
+    rig.tap(31_000, Button::Ok);
+    rig.step(31_010);
+
+    assert_eq!((rig.control.playing, rig.control.queued), (2, None));
 }
