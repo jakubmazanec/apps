@@ -251,6 +251,15 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
   {title: 'Pattern 2 while stopped', frame: 'switching/frame-20864.png'},
   {title: 'The steps under SHIFT with pattern 2 waiting', frame: 'switching/frame-104832.png'},
   {title: 'Pattern 1 after switching back', frame: 'switching/frame-393216.png'},
+  {title: 'The Patterns page while stopped', frame: 'pattern-list/frame-27264.png'},
+  {title: "A pattern's picker", frame: 'pattern-list/frame-35200.png'},
+  {
+    title: 'The Patterns page with pattern 4 queued',
+    frame: 'pattern-list/frame-160000.png',
+    approved: 'pattern-patterns.png',
+  },
+  {title: 'The question deleting pattern 1', frame: 'pattern-list/frame-230016.png'},
+  {title: 'The list after deleting pattern 1', frame: 'pattern-list/frame-306432.png'},
   {title: 'Every glyph of the font', frame: 'gallery/font.png', approved: 'font.png'},
   {
     title: 'Every named colour of the palette',

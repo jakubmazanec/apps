@@ -38,6 +38,7 @@ describe('the gallery', () => {
           'metronome/',
           'mix/',
           'new-synth/',
+          'pattern-list/',
           'picker-while-playing/',
           'record/',
           'record-loose/',
