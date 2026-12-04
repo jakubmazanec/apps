@@ -34,10 +34,11 @@ enum File {
         writing: Option<([Tree; 4], PatternWriter)>,
     },
     /// The project file: the chunk its next page starts with, none once it is whole, the pool's
-    /// length at its first page and the fingerprint of the bytes appended.
+    /// length, its next sound and the next pattern number at its first page, and the fingerprint
+    /// of the bytes appended.
     Project {
         next: Option<u32>,
-        sounds: usize,
+        counts: (usize, u32, u16),
         fingerprint: Fingerprint,
     },
     Sweep(Sweep),
@@ -128,20 +129,32 @@ impl Control {
     /// with the `Rename` of its old file to `.prev` when storage holds a good one, then its `Commit`
     /// (S4). A pattern file takes its slot's trees at its `Begin`'s reply and holds them until its
     /// `Commit`'s reply, as an edit may replace them meanwhile; storage holds the slot's notes from
-    /// then on, unless an edit replaces them (S6). A project file whose pool changed in length
-    /// between two pages is dropped without its `Rename` or `Commit`, as its chunks no longer match
-    /// its header; the change saves it again. After a project file the folder is swept (S7). A
-    /// failure says "Storage full. Not saved" or "Not saved" in red and ends the save, once a
-    /// failed `Commit` has brought the old file back from its `.prev` (S9).
+    /// then on, unless an edit replaces them (S6). A project file whose pool's length, next sound
+    /// or next pattern number changed between two pages is dropped without its `Rename` or
+    /// `Commit`, as its pages no longer match; the change saves it again. After a project file the
+    /// folder is swept, and an undo may list a swept file's pattern again, so storage no longer
+    /// holds its notes (S6, S7). A failure says "Storage full. Not saved" or "Not saved" in red and
+    /// ends the save, once a failed `Commit` has brought the old file back from its `.prev` (S9).
     pub(super) fn save_reply(&mut self, reply: Reply, io: &mut [u8], store: &mut Store<'_>) {
         let mut save = self.save.take().expect("a save runs");
         let done = reply.status == Status::Done;
         let first = matches!(save.stage, Stage::Beginning);
         match (&mut save.file, save.stage) {
-            (File::Sweep(sweep), _) => match self.sweep(*sweep, reply, io) {
-                Some(next) => *sweep = next,
-                None => return self.next_file(save, u16::MAX),
-            },
+            (File::Sweep(sweep), _) => {
+                if let Sweep::Deleting { number, .. } = *sweep
+                    && let Some(slot) = self
+                        .project
+                        .patterns
+                        .iter()
+                        .position(|pattern| pattern.number == number)
+                {
+                    self.written[slot] = false;
+                }
+                match self.sweep(*sweep, reply, io) {
+                    Some(next) => *sweep = next,
+                    None => return self.next_file(save, u16::MAX),
+                }
+            }
             (file, Stage::Beginning | Stage::Appending(_)) if done => {
                 let length = match file {
                     File::Pattern { slot, writing, .. } => {
@@ -157,27 +170,34 @@ impl Control {
                     }
                     File::Project {
                         next,
-                        sounds,
+                        counts,
                         fingerprint,
-                    } => match *next {
-                        Some(chunk) if chunk > 0 && *sounds != self.project.pool.sounds().len() => {
-                            return self.next_file(save, u16::MAX);
+                    } => {
+                        let now = (
+                            self.project.pool.sounds().len(),
+                            self.project.pool.next(),
+                            self.project.next_number,
+                        );
+                        match *next {
+                            Some(chunk) if chunk > 0 && *counts != now => {
+                                return self.next_file(save, u16::MAX);
+                            }
+                            Some(chunk) => {
+                                let size;
+                                (*next, size) = write_project(
+                                    &self.project,
+                                    self.project_number,
+                                    &self.library,
+                                    chunk,
+                                    io,
+                                );
+                                fingerprint.bytes(&io[..size]);
+                                *counts = now;
+                                size
+                            }
+                            None => 0,
                         }
-                        Some(chunk) => {
-                            let size;
-                            (*next, size) = write_project(
-                                &self.project,
-                                self.project_number,
-                                &self.library,
-                                chunk,
-                                io,
-                            );
-                            fingerprint.bytes(&io[..size]);
-                            *sounds = self.project.pool.sounds().len();
-                            size
-                        }
-                        None => 0,
-                    },
+                    }
                     File::View(fingerprint) if first => {
                         let size = self.view.write_to(&self.project, &self.library, io);
                         *fingerprint = Fingerprint::of(&io[..size]);
@@ -279,7 +299,7 @@ impl Control {
         } else if core::mem::take(&mut save.project) {
             File::Project {
                 next: Some(0),
-                sounds: 0,
+                counts: (0, 0, 0),
                 fingerprint: Fingerprint::new(),
             }
         } else if core::mem::take(&mut save.view) {

@@ -325,28 +325,31 @@ fn edits_during_a_save_go_in_the_next() {
     assert_eq!(notes_of(&rig, 0, 0).len(), 3);
 }
 
-#[test]
-fn a_project_file_whose_pool_changes_between_pages_waits_for_the_next_save() {
-    let queue = Queue::new();
-    let mut rig = Rig::new(&queue);
+/// Changes the project with `change` once the first page of its project file went out, 4 synths
+/// filling several pages of an I/O buffer cut to 1,024 bytes, on the Patterns page: the file is
+/// dropped without its `Rename` or `Commit`, and the next save writes it whole. Gives the rig
+/// reopened on its storage after that save, which holds what `rig` holds.
+fn changed_between_pages<'a>(
+    rig: &mut Rig<'_>,
+    queue: &'a Queue<Message, MESSAGE_QUEUE>,
+    change: impl FnOnce(&mut Rig<'_>),
+) -> Rig<'a> {
     for _ in 0..4 {
         rig.control.project.pool.new_synth().unwrap();
     }
     rig.io.truncate(1_024);
-    rig.menu(1_000, 0);
-    rig.step(97_004);
-    assert_eq!(names(&[rig.serve(97_004)]), ["Begin projects/1/project"]);
-    rig.step(97_005);
-    assert_eq!(names(&[rig.serve(97_005)]), ["Append"]);
+    on_patterns(rig, 1_000);
+    rig.step(97_014);
+    assert_eq!(names(&[rig.serve(97_014)]), ["Begin projects/1/project"]);
+    rig.step(97_015);
+    assert_eq!(names(&[rig.serve(97_015)]), ["Append"]);
 
-    // A new synth between the first page and the second.
-    rig.control.project.pool.new_synth().unwrap();
-    rig.menu(97_010, 0);
+    change(rig);
 
-    assert_eq!(names(&rig.settle(97_020)), Vec::<String>::new());
-    assert_eq!(stored_at(&rig, "projects/1/project.prev"), None);
-    assert_eq!(names(&rig.settle(193_012)), Vec::<String>::new());
-    let requests = names(&rig.settle(193_013));
+    let rest = names(&rig.settle(97_100));
+    assert!(rest.iter().all(|name| name == "Append"), "{rest:?}");
+    assert_eq!(stored_at(rig, "projects/1/project.prev"), None);
+    let requests = names(&rig.settle(300_000));
     assert_eq!(requests[0], "Begin projects/1/project");
     assert_eq!(
         requests[requests.len() - 3..],
@@ -356,10 +359,91 @@ fn a_project_file_whose_pool_changes_between_pages_waits_for_the_next_save() {
             "List projects/1"
         ]
     );
+    let reopened = reopened(queue, rig);
+    assert_eq!(said(&reopened), None);
+    assert!(reopened.control.project.pool == rig.control.project.pool);
+    assert_eq!(
+        reopened.control.project.next_number,
+        rig.control.project.next_number
+    );
+    assert_eq!(reopened.control.project.list, rig.control.project.list);
+    reopened
+}
+
+#[test]
+fn a_project_file_whose_pool_changes_between_pages_waits_for_the_next_save() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let reopened_queue = Queue::new();
+
+    let reopened = changed_between_pages(&mut rig, &reopened_queue, |rig| {
+        rig.control.project.pool.new_synth().unwrap();
+        rig.menu(97_020, 8);
+    });
+
+    assert_eq!(reopened.control.project.pool.sounds().len(), 5);
+}
+
+#[test]
+fn a_sound_deleted_and_another_added_between_pages_wait_for_the_next_save() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let reopened_queue = Queue::new();
+
+    let reopened = changed_between_pages(&mut rig, &reopened_queue, |rig| {
+        let pool = &mut rig.control.project.pool;
+        pool.delete(pool.sounds()[0].number);
+        pool.new_synth().unwrap();
+        rig.menu(97_020, 8);
+    });
+
+    assert_eq!(reopened.control.project.pool.next(), 6);
+}
+
+#[test]
+fn a_pattern_new_between_pages_waits_for_the_next_save() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let reopened_queue = Queue::new();
+
+    // OK on New, the Patterns page's first row.
+    let reopened = changed_between_pages(&mut rig, &reopened_queue, |rig| {
+        rig.tap(97_020, Button::Ok);
+    });
+
+    assert_eq!(reopened.control.project.list.len(), 17);
+    assert_eq!(reopened.control.project.next_number, 18);
+}
+
+#[test]
+fn a_pattern_swept_during_a_save_and_brought_back_is_written_again() {
+    let queue = Queue::new();
+    let (mut rig, synth) = with_a_synth(&queue);
+    put(&mut rig, 0, 0, &[entered(0, synth, 60)]);
+    rig.tap(1_000, Button::Play);
+    on_patterns(&mut rig, 2_000);
+    rig.step(98_014);
+    while !matches!(rig.control.request, Some(Request::List { .. })) {
+        rig.serve(98_014);
+        rig.step(98_015);
+    }
+    assert!(stored_at(&rig, "projects/1/pattern-1").is_some());
+
+    // The playing pattern plays out, so it keeps its trees.
+    pick(&mut rig, 98_100, 1, DELETE_ROW);
+    rig.tap(98_200, Button::Ok);
+    let requests = names(&rig.settle(98_300));
+    assert!(
+        requests.contains(&String::from("Delete projects/1/pattern-1")),
+        "{requests:?}"
+    );
+    shift_cancel(&mut rig, 99_000);
+
+    assert_eq!(names(&rig.settle(200_000))[0], "Begin projects/1/pattern-1");
     let queue = Queue::new();
     let reopened = reopened(&queue, &rig);
     assert_eq!(said(&reopened), None);
-    assert_eq!(reopened.control.project.pool.sounds().len(), 5);
+    assert_eq!(notes_of(&reopened, 0, 0), [entered(0, synth, 60)]);
 }
 
 #[test]
