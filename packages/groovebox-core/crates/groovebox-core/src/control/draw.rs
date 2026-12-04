@@ -842,7 +842,24 @@ impl Control {
                 }
             }
         }
-        if let Some(open) = self.view.question {
+        if self.view.question == Some(Question::Problems) {
+            // A line for each kind of problem and "OK closes". 464 pixels of text make a box 4
+            // pixels from each edge of the screen.
+            let mut fitted = [(Label::<128>::new(), DIM); 10];
+            let mut rows = 0;
+            for (shown, (line, color)) in fitted
+                .iter_mut()
+                .zip(self.problems.lines().chain([(Label::of("OK closes"), DIM)]))
+            {
+                write!(shown.0, "{}", text::fit(line.as_str(), 464))
+                    .expect("writing to a label never fails");
+                shown.1 = color;
+                rows += 1;
+            }
+            let lines: [_; 10] =
+                core::array::from_fn(|row| (fitted[row].0.as_str(), fitted[row].1));
+            draw_question(canvas, &lines[..rows]);
+        } else if let Some(open) = self.view.question {
             let mut question = Label::<
                 { "Can't undo. Clear ".len() + NAME_BYTES + " C#\u{2212}1 on T1?".len() },
             >::new();
@@ -1007,6 +1024,7 @@ impl Control {
                     }
                     answers
                 }
+                Question::Problems => unreachable!("the problems are drawn above"),
             };
             let lines = [
                 (question.as_str(), TEXT),

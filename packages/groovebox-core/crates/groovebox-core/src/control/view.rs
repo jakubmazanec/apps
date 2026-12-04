@@ -206,6 +206,8 @@ pub enum Question {
         count: u32,
         undoable: bool,
     },
+    /// What the opening found wrong, two problems or more: one line each (`Control::problems`).
+    Problems,
 }
 
 /// What a pattern's question asks to do.

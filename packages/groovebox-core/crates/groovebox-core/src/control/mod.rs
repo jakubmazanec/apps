@@ -1548,7 +1548,8 @@ impl Control {
     /// a pattern's) and on a track's or a pattern's Paste the paste waits for `step`
     /// (`next_paste`), and on a pattern's Delete it deletes the pattern (`delete_pattern`) and
     /// moves the Patterns page's cursor to the row above (S7), unless the waiting switch is set
-    /// (S9) or one pattern alone is listed, each keeping its undo unless it asked "Can't undo.".
+    /// (S9) or one pattern alone is listed, each keeping its undo unless it asked "Can't undo.". On
+    /// the problems of an opening it only closes the box.
     /// The arrows, - and + are taken too, and the other controls act as with a picker open. While
     /// the NOTE panel is open the controls act as with a picker open, but the arrows, - and + move
     /// its cursor and change its item (`nudge`). They do so with SHIFT held too, though not under
@@ -1677,6 +1678,9 @@ impl Control {
                 self.delete_sound(sound, sample, versions, store);
                 // The cursor is still on the deleted sound's row, and goes to the row above (S16).
                 self.move_in_pool(Button::Up);
+            }
+            Button::Ok if self.view.question == Some(Question::Problems) => {
+                self.view.question = None;
             }
             Button::Ok if self.view.question == Some(Question::RemoveUnused) => {
                 self.view.question = None;
@@ -2756,9 +2760,10 @@ impl Control {
         });
     }
 
-    /// The project is open: the header's message is the first line of what the opening found wrong
-    /// (`Problems::lines`), and the import takes the files dropped meanwhile. A project or settings
-    /// file without a good copy in storage is saved at once (S12, S17).
+    /// The project is open: the header's message is the only line of what the opening found wrong
+    /// (`Problems::lines`), with two or more the question box shows them all, and the import takes
+    /// the files dropped meanwhile. A project or settings file without a good copy in storage is
+    /// saved at once (S12, S17).
     fn opened(&mut self, sample: u64, messages: &mut Producer<'_, Message, MESSAGE_QUEUE>) {
         if self.files.project.is_none() || self.files.settings.is_none() {
             self.unsaved = Some((sample, sample));
@@ -2772,6 +2777,10 @@ impl Control {
                 color,
                 name: (0, 0),
             });
+        if self.problems.lines().nth(1).is_some() {
+            self.message = None;
+            self.view.question = Some(Question::Problems);
+        }
         self.start_import(sample, messages);
     }
 

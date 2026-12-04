@@ -1,6 +1,7 @@
 //! Opening the last project at start-up: the settings, the project, its view and its pattern files,
 //! each repaired or reported (S10 to S17).
 
+use super::erase::asks;
 use super::pattern::{count, entered, notes_in, put, ready, versions};
 use super::sample_sounds::{KICK, library, sample_on};
 use super::step_view::on_tracks;
@@ -747,7 +748,7 @@ fn a_sound_of_a_file_the_start_up_did_not_load_stays_missing() {
         Engine::Sample(Sample::Missing(Path::of("samples/plain.wav")))
     );
     assert_eq!(sound.value(END.id), 9_000);
-    // The start-up's line comes first (S16), so the header says it.
+    // The start-up's line comes first (S16), and with the sample's it makes two, so the box says them.
     let lines: Vec<_> = rig
         .control
         .problems
@@ -761,7 +762,8 @@ fn a_sound_of_a_file_the_start_up_did_not_load_stays_missing() {
             (String::from("1 sample missing"), ACCENT)
         ]
     );
-    assert_eq!(said(&rig), Some(("1 file not loaded", RECORD)));
+    assert_eq!(said(&rig), None);
+    assert_eq!(rig.control.view.question, Some(Question::Problems));
 }
 
 #[test]
@@ -778,6 +780,97 @@ fn a_sample_found_by_another_case_plays() {
     // Fitted to the file as a relink fits it: End at most its last frame.
     assert_eq!(sound.value(END.id), 4_799);
     assert_eq!(said(&rig), None);
+}
+
+/// The files of `two_patterns_files` without pattern 2's file and with Syn 1 playing a sample that
+/// is gone: two problems.
+fn two_problems() -> Files {
+    let queue = Queue::new();
+    let mut source = two_patterns(&queue);
+    source
+        .control
+        .project
+        .pool
+        .get_mut(SoundNumber(1))
+        .unwrap()
+        .engine = Engine::Sample(Sample::Missing(Path::of("samples/gone.wav")));
+    let mut files = saved(&source, 3);
+    files.retain(|(path, _)| path != "projects/3/pattern-2");
+    files.push(settings_at("settings", 3, 4));
+    files
+}
+
+#[test]
+fn one_problem_shows_in_the_header() {
+    let mut files = two_patterns_files();
+    files.retain(|(path, _)| path != "projects/3/pattern-2");
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+
+    assert_eq!(said(&rig), Some(("Pattern 2 missing", RECORD)));
+    assert_eq!(rig.control.view.question, None);
+}
+
+#[test]
+fn two_problems_open_the_box() {
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &two_problems());
+
+    rig.open();
+
+    assert_eq!(rig.control.view.question, Some(Question::Problems));
+    assert_eq!(said(&rig), None);
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Pattern 2 missing", RECORD),
+            ("1 sample missing", ACCENT),
+            ("OK closes", DIM)
+        ]
+    ));
+}
+
+#[test]
+fn ok_or_cancel_closes_the_box() {
+    for button in [Button::Ok, Button::Cancel] {
+        let queue = Queue::new();
+        let mut rig = holding(&queue, &two_problems());
+        rig.open();
+
+        rig.tap(1_000, button);
+        rig.step(1_010);
+
+        assert_eq!(rig.control.view.question, None);
+        assert_eq!(said(&rig), None);
+        // OK on the cell of a note would open the NOTE panel, and CANCEL would remove the note.
+        assert!(rig.control.view.note_panel.is_none());
+        assert_eq!(rig.control.project.patterns[0].notes, 1);
+    }
+}
+
+#[test]
+fn a_long_list_of_patterns_is_cut() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    for position in 0..99 {
+        rig.control.problems.damaged.add(position);
+    }
+    rig.control.problems.samples_missing = 1;
+    rig.control.view.question = Some(Question::Problems);
+
+    assert!(asks(
+        &mut rig,
+        &[
+            (
+                "Patterns 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, …",
+                RECORD
+            ),
+            ("1 sample missing", ACCENT),
+            ("OK closes", DIM)
+        ]
+    ));
 }
 
 #[test]

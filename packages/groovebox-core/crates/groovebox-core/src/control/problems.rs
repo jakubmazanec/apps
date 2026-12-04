@@ -138,3 +138,76 @@ fn counted(count: u32, thing: &str, rest: &str) -> Option<Label<128>> {
         ))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::string::String;
+    use std::vec::Vec;
+
+    fn said(problems: &Problems) -> Vec<(String, Color)> {
+        problems
+            .lines()
+            .map(|(text, color)| (String::from(text.as_str()), color))
+            .collect()
+    }
+
+    #[test]
+    fn lines_follow_their_order() {
+        let mut problems = Problems::new();
+        problems.samples_missing = 2;
+        problems.library = Some(HeaderMessage {
+            text: Label::of("Library too big. 1 file not loaded"),
+            color: RECORD,
+            name: (0, 0),
+        });
+        problems.past_end_notes = 4;
+        problems.missing_sound_notes = 1;
+        problems.missing.add(4);
+        problems.damaged.add(2);
+        problems.settings = Some(SettingsProblem::Restored);
+        problems.restored = true;
+        problems.cant_open = Some(3);
+
+        assert_eq!(
+            said(&problems),
+            [
+                ("Project 3 can't be opened", RECORD),
+                ("Restored from last save", RECORD),
+                ("Settings restored from last save", RECORD),
+                ("Pattern 3 damaged", RECORD),
+                ("Pattern 5 missing", RECORD),
+                ("1 note of a missing sound dropped", RECORD),
+                ("4 notes past a pattern's end dropped", RECORD),
+                ("Library too big. 1 file not loaded", RECORD),
+                ("2 samples missing", ACCENT),
+            ]
+            .map(|(text, color)| (String::from(text), color))
+        );
+        problems.settings = Some(SettingsProblem::Unreadable);
+        assert_eq!(said(&problems)[2].0, "Settings can't be read");
+        assert_eq!(said(&Problems::new()), []);
+    }
+
+    #[test]
+    fn patterns_share_a_line() {
+        let mut problems = Problems::new();
+        problems.damaged.add(2);
+        assert_eq!(said(&problems)[0].0, "Pattern 3 damaged");
+        problems.damaged.add(4);
+        assert_eq!(said(&problems)[0].0, "Patterns 3 and 5 damaged");
+        problems.damaged.add(8);
+        assert_eq!(said(&problems)[0].0, "Patterns 3, 5 and 9 damaged");
+    }
+
+    #[test]
+    fn counts_say_one_or_many() {
+        let mut problems = Problems::new();
+        problems.missing_sound_notes = 1;
+        problems.samples_missing = 1;
+        assert_eq!(said(&problems)[0].0, "1 note of a missing sound dropped");
+        assert_eq!(said(&problems)[1].0, "1 sample missing");
+        problems.missing_sound_notes = 4;
+        assert_eq!(said(&problems)[0].0, "4 notes of a missing sound dropped");
+    }
+}
