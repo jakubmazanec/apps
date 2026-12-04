@@ -6,6 +6,7 @@ use crate::budget;
 use crate::library::wav::{self, Encoding, Format, Ours};
 use crate::library::{Entry, FileId, FolderId};
 use crate::message::SampleFile;
+use crate::project::file::{write_project, write_settings};
 use crate::storage::{Memory, Path};
 use crate::ui::layout::HEADER_LINE;
 use crate::ui::list::{Row, draw_rows};
@@ -24,10 +25,45 @@ struct Fresh(Control);
 unsafe impl Sync for Fresh {}
 
 impl<'a> Rig<'a> {
-    /// A rig before its first step, whose storage holds `files`, each at its path, and whose
-    /// project is empty, as the rule tests start from.
-    #[allow(unsafe_code)]
+    /// A rig before its first step, whose storage holds `files`, each at its path, and settings
+    /// naming project 1 and the project file of an empty project 1 where `files` names neither, so
+    /// that it opens an empty saved project, as the rule tests start from (S19).
     pub(super) fn with_files(
+        messages: &'a Queue<Message, MESSAGE_QUEUE>,
+        files: &[(&str, Vec<u8>)],
+    ) -> Self {
+        let mut rig = Self::unseeded(messages, files);
+        let named = |seeded| files.iter().any(|&(path, _)| path == seeded);
+        if !named("settings") {
+            let mut settings = DeviceSettings::new();
+            settings.last_project = 1;
+            settings.next_project = 2;
+            let size = write_settings(&settings, &mut rig.io);
+            rig.storage.put("settings", rig.io[..size].to_vec());
+        }
+        if !named("projects/1/project") {
+            rig.save_project_1();
+        }
+        rig
+    }
+
+    /// Puts the project the control part holds into storage as project 1's file.
+    fn save_project_1(&mut self) {
+        let (_, size) = write_project(
+            &self.control.project,
+            1,
+            &self.control.library,
+            0,
+            &mut self.io,
+        );
+        self.storage
+            .put("projects/1/project", self.io[..size].to_vec());
+    }
+
+    /// A rig before its first step whose storage holds `files` and nothing else, and whose project
+    /// is empty.
+    #[allow(unsafe_code)]
+    pub(super) fn unseeded(
         messages: &'a Queue<Message, MESSAGE_QUEUE>,
         files: &[(&str, Vec<u8>)],
     ) -> Self {
@@ -102,13 +138,13 @@ impl<'a> Rig<'a> {
         request
     }
 
-    /// Serves every request of the start-up at the sample where the latest step ended, until the
-    /// project opens. Gives the requests.
+    /// Serves every request of the start-up and the opening at the sample where the latest step
+    /// ended, until the project opens. Gives the requests.
     pub(super) fn open(&mut self) -> Vec<Request> {
         let sample = self.control.now;
         self.step(sample + 1);
         let mut requests = Vec::new();
-        while self.control.startup.is_some() {
+        while self.control.startup.is_some() || self.control.opening.is_some() {
             requests.push(self.serve(sample));
             self.step(sample + 1);
         }
@@ -202,9 +238,32 @@ fn fingerprint(channels: u8, audio: &[u8]) -> [u8; 16] {
     fingerprint
 }
 
-/// The paths of the storage's files.
+/// The paths of the storage's files but the seeded ones (S19).
 fn stored<'a>(rig: &'a Rig<'_>) -> Vec<&'a str> {
-    rig.storage.files().keys().map(String::as_str).collect()
+    rig.storage
+        .files()
+        .keys()
+        .map(String::as_str)
+        .filter(|path| !["settings", "projects/1/project"].contains(path))
+        .collect()
+}
+
+/// The requests of the opening of the seeded project 1 (S10, S19).
+fn opening_project_1() -> [Request; 4] {
+    let read = |file| Request::Read {
+        file: path(file),
+        at: 0,
+        length: budget::IO_BUFFER as u32,
+    };
+    [
+        read("settings"),
+        read("projects/1/project"),
+        read("projects/1/view"),
+        Request::List {
+            folder: path("projects/1"),
+            from: 0,
+        },
+    ]
 }
 
 /// The paths that the requests begin to write.
@@ -264,13 +323,11 @@ fn start_up_empties_tmp_then_loads_every_file_in_order() {
             read("samples/zap.wav"),
             load("samples/zap.wav", 200, 9),
         ]
+        .into_iter()
+        .chain(opening_project_1())
+        .collect::<Vec<_>>()
     );
-    assert!(
-        rig.storage
-            .files()
-            .keys()
-            .all(|file| file.starts_with("samples/"))
-    );
+    assert!(stored(&rig).iter().all(|file| file.starts_with("samples/")));
     assert_eq!(rig.control.library.used(), 10 * 2_048);
     assert!(shows_step(&rig.control, &STEP_HEADER));
 }
@@ -297,7 +354,7 @@ fn the_list_comes_page_by_page() {
         folder: path("samples"),
         from,
     };
-    assert_eq!(lists, [list(0), list(42), list(84)]);
+    assert_eq!(lists, [list(0), list(42), list(84), opening_project_1()[3]]);
     assert_eq!(rig.control.library.used(), 100 * 2_048);
 }
 
@@ -331,6 +388,8 @@ fn before_the_project_opens_only_the_volume_acts() {
     let queue = Queue::new();
     let mut rig = Rig::with_files(&queue, &[]);
     rig.synth_on(0);
+    // The project that opens holds the synth too.
+    rig.save_project_1();
     rig.menu(0, 2);
     rig.hit(10, 0, 100);
     rig.release(20, 0);
@@ -439,6 +498,7 @@ fn a_failed_list_ends_the_listing_and_says_the_library_cant_be_read() {
 
     assert!(rig.control.startup.is_none());
     assert!(entries(&rig).is_empty());
+    rig.open();
     assert!(shows_frame(
         &rig.control,
         &step_with(("Library can't be read", RECORD))
@@ -532,9 +592,11 @@ fn a_failed_delete_of_tmp_says_the_library_cant_be_read() {
     assert_eq!(rig.fail(0), Request::Delete { path: path("tmp") });
     rig.step(1);
 
-    assert_eq!(rig.control.take_request(), None);
+    // No `List`: the opening follows at once.
+    assert_eq!(rig.control.request, Some(opening_project_1()[0]));
     assert!(rig.control.startup.is_none());
     assert!(entries(&rig).is_empty());
+    rig.open();
     assert!(shows_frame(
         &rig.control,
         &step_with(("Library can't be read", RECORD))
@@ -1212,6 +1274,9 @@ fn a_drop_during_loading_waits_for_the_project() {
                 into: 0
             },
         ]
+        .into_iter()
+        .chain(opening_project_1())
+        .collect::<Vec<_>>()
     );
     assert_eq!(
         rig.control.request,
@@ -1784,7 +1849,8 @@ fn samples_opens_on_its_first_row_after_a_listing_of_several_pages() {
     let lists = requests
         .iter()
         .filter(|request| matches!(request, Request::List { .. }));
-    assert_eq!(lists.count(), 2);
+    // Two pages of `samples/` and the opening's of `projects/1/`.
+    assert_eq!(lists.count(), 3);
     assert_eq!(
         rig.control.view.samples,
         SamplesView {

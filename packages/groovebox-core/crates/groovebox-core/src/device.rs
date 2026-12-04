@@ -394,6 +394,7 @@ mod tests {
         // SAFETY: this test takes the only control side of its own device.
         let mut control = unsafe { DEVICE.control_side(&ram, &notes) };
         open(&mut control, &ram);
+        let opened = DEVICE.front.load(Ordering::Acquire);
         // KEYS mode draws the longer "Keys C4" into the screen that is drawn again last.
         assert_eq!(control.queue_input(press(1, Button::PadsKeys)), Ok(()));
         assert_eq!(control.queue_input(release(2, Button::PadsKeys)), Ok(()));
@@ -405,7 +406,7 @@ mod tests {
 
         control.step(6);
 
-        assert_eq!(DEVICE.front.load(Ordering::Acquire), 0);
+        assert_eq!(DEVICE.front.load(Ordering::Acquire), 1 - opened);
         let mut fresh = Screen::new();
         control.control.draw(&mut fresh);
         assert!(control.front_screen().pixels() == fresh.pixels());

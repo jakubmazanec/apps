@@ -26,6 +26,7 @@ mod fx;
 mod holds;
 mod library;
 mod mix;
+mod opening;
 mod panel;
 mod pattern;
 mod patterns;
@@ -1866,19 +1867,19 @@ fn a_request_is_given_once_and_the_next_waits_for_its_reply() {
     let mut rig = Rig::new(&queue);
     rig.control.request = Some(Request::Free);
 
-    // The start-up sent requests 0 and 1.
-    assert_eq!(rig.control.take_request(), Some((2, Request::Free)));
+    // The start-up sent requests 0 and 1, the opening 2 to 5.
+    assert_eq!(rig.control.take_request(), Some((6, Request::Free)));
     assert_eq!(rig.control.take_request(), None);
 
     rig.control.request = Some(Request::Commit);
     assert_eq!(rig.control.take_request(), None);
     // A reply to another request changes nothing.
-    assert_eq!(rig.control.queue_reply(100, done(3)), Ok(()));
-    assert_eq!(rig.control.queue_reply(200, done(2)), Ok(()));
+    assert_eq!(rig.control.queue_reply(100, done(7)), Ok(()));
+    assert_eq!(rig.control.queue_reply(200, done(6)), Ok(()));
     rig.step(200);
     assert_eq!(rig.control.take_request(), None);
     rig.step(201);
-    assert_eq!(rig.control.take_request(), Some((3, Request::Commit)));
+    assert_eq!(rig.control.take_request(), Some((7, Request::Commit)));
     assert_eq!(rig.control.take_request(), None);
 }
 
@@ -1888,18 +1889,18 @@ fn a_reply_goes_before_an_input_of_the_same_sample() {
     let mut rig = Rig::new(&queue);
     let sound = rig.synth_on(0);
     rig.control.request = Some(Request::Free);
-    // The start-up sent requests 0 and 1.
-    assert_eq!(rig.control.take_request(), Some((2, Request::Free)));
+    // The start-up sent requests 0 and 1, the opening 2 to 5.
+    assert_eq!(rig.control.take_request(), Some((6, Request::Free)));
     rig.control.request = Some(Request::Commit);
     rig.fill_the_message_queue();
     // Room for one event only: an event after the hit waits.
     rig.consumer.pop();
     rig.hit(1_000, 0, 80);
-    assert_eq!(rig.control.queue_reply(1_000, done(2)), Ok(()));
+    assert_eq!(rig.control.queue_reply(1_000, done(6)), Ok(()));
 
     rig.step(u64::MAX);
 
-    assert_eq!(rig.control.take_request(), Some((3, Request::Commit)));
+    assert_eq!(rig.control.take_request(), Some((7, Request::Commit)));
     assert_eq!(
         rig.sent().last(),
         Some(&message(0, 1_000, note_on(0, 0, sound, 60, 80)))

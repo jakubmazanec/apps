@@ -6,9 +6,11 @@ mod erase;
 mod held;
 mod lanes;
 pub mod notes;
+mod open;
 pub mod pages;
 mod patterns;
 mod pool;
+mod problems;
 mod record;
 pub(crate) mod roll;
 pub mod samples;
@@ -60,7 +62,9 @@ use erase::Erasing;
 use held::{Held, Holder};
 use lanes::Lane;
 use notes::{Notes, Source};
+use open::{Opening, SavedFiles};
 use pages::{ItemDef, ItemKind, MENU, NOTE, PageDef, Pages, Picture, TIMING, pages};
+use problems::Problems;
 use record::Rec;
 use roll::{HIGHEST, ROLL_COLUMNS, ROLL_PIXELS};
 use samples::Deleting;
@@ -216,8 +220,21 @@ pub struct Control {
     /// The (number, sample) reports of awaited messages, each an event at its sample.
     heard: Ring<(u32, u64), AWAITED>,
     started: bool,
-    /// The start-up's job until it ends and the project opens.
+    /// The start-up's job until it ends and the opening starts.
     startup: Option<StartUp>,
+    /// The opening's job until the project is open (S10).
+    opening: Option<Opening>,
+    /// The open project's number, its folder `projects/<n>`.
+    project_number: u32,
+    /// What the opening found wrong (S16).
+    problems: Problems,
+    /// Whether storage holds each slot's current notes under its number (S6).
+    written: [bool; budget::PATTERNS],
+    /// The CRC of the whole `project`, `view` and `settings` files as last read or written good;
+    /// none when storage holds no good copy. A good copy is the one renamed to `.prev` (S4); a
+    /// project or settings file with none is saved at once (S12, S17), a view file at its lazy
+    /// save.
+    files: SavedFiles,
     /// The import's job, which takes the dropped files once the project is open.
     import: Import,
     /// The delete's job while it runs: the file it deletes and what it waits for. Deletes run one
@@ -345,6 +362,15 @@ impl Control {
             heard: Ring::new(),
             started: false,
             startup: Some(StartUp::new()),
+            opening: None,
+            project_number: 0,
+            problems: Problems::new(),
+            written: [false; budget::PATTERNS],
+            files: SavedFiles {
+                project: None,
+                view: None,
+                settings: None,
+            },
             import: Import::new(),
             delete: None,
             relinking: None,
@@ -487,9 +513,11 @@ impl Control {
     /// again.
     ///
     /// The first step starts the start-up's job, and a reply goes to it with `io`, the I/O buffer,
-    /// as its request left it. When the job ends the project opens, with the job's result as the
-    /// header's message. Until then every input is dropped but a turn of the volume encoder, an
-    /// output delay (which the control part keeps) and a drop, whose files wait for the project.
+    /// as its request left it. When the job ends the opening's job starts, and the replies go to it
+    /// the same way (`opening_reply`); when that ends the project is open, with the first line of
+    /// what it found wrong as the header's message (`Problems::lines`). Until then every input is
+    /// dropped but a turn of the volume encoder, an output delay (which the control part keeps)
+    /// and a drop, whose files wait for the project.
     /// Then the import's job takes them, and the replies go to it with `io` and `ram`, the sample
     /// RAM; when it ends, its result is the header's message.
     /// A delete's job sends its `Delete` between two of the import's requests (`put_request`), and
@@ -645,14 +673,26 @@ impl Control {
                                     self.request = Some(startup.request(&self.library));
                                 }
                                 ControlFlow::Break(()) => {
-                                    self.message = startup.result().map(|text| HeaderMessage {
-                                        text,
-                                        color: RECORD,
-                                        name: (0, 0),
-                                    });
+                                    self.problems.library =
+                                        startup.result().map(|text| HeaderMessage {
+                                            text,
+                                            color: RECORD,
+                                            name: (0, 0),
+                                        });
                                     self.startup = None;
-                                    self.start_import(sample, messages);
+                                    self.start_opening(io);
                                 }
+                            }
+                        } else if self.opening.is_some() {
+                            if self.opening_reply(reply, io, store).is_break() {
+                                self.message = self.problems.lines().next().map(|(text, color)| {
+                                    HeaderMessage {
+                                        text,
+                                        color,
+                                        name: (0, 0),
+                                    }
+                                });
+                                self.start_import(sample, messages);
                             }
                         } else if let Some((file, Deleting::Reply)) = self.delete {
                             self.deleted(file, tables);
@@ -704,7 +744,7 @@ impl Control {
                 }
                 Event::Input(stamped) => {
                     self.inputs.pop();
-                    if self.startup.is_none()
+                    if self.startup.is_none() && self.opening.is_none()
                         || matches!(
                             stamped.input,
                             Input::EncoderTurn {
@@ -2683,7 +2723,7 @@ impl Control {
     /// Starts the import on the files waiting once the project is open, unless it runs already.
     /// Its progress replaces the message.
     fn start_import(&mut self, sample: u64, messages: &mut Producer<'_, Message, MESSAGE_QUEUE>) {
-        if self.startup.is_none() && self.import.start() {
+        if self.startup.is_none() && self.opening.is_none() && self.import.start() {
             self.message = None;
             self.follow_import(sample, messages);
         }

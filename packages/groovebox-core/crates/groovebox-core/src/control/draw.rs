@@ -113,11 +113,11 @@ impl Control {
     /// The text under the cursor, the current tile's name and the selected pad's name scroll when
     /// they do not fit, as far as the samples since the cursor landed say; the strip never scrolls.
     ///
-    /// Until the project opens the header holds only the message "Loading library" in the accent,
-    /// and the main area and the strip are empty.
+    /// Until the project opens, through the start-up and the opening, the header holds only the
+    /// message "Loading library" in the accent, and the main area and the strip are empty.
     pub fn draw(&self, canvas: &mut impl Canvas) {
         canvas.fill_rect(rect(0, 0, WIDTH as i32, HEIGHT as i32), BACKGROUND);
-        if self.startup.is_some() {
+        if self.startup.is_some() || self.opening.is_some() {
             draw_header(
                 canvas,
                 &[],
