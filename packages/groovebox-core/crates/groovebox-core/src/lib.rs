@@ -16,6 +16,7 @@ pub mod dsp;
 pub mod effect_ram;
 pub mod fingerprint;
 pub mod font;
+pub mod format;
 pub mod input;
 pub mod label;
 pub mod library;
