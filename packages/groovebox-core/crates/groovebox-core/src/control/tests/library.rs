@@ -111,7 +111,7 @@ impl<'a> Rig<'a> {
     }
 
     /// Queues a `Failed` reply at `sample` to the request that is out. Gives the request.
-    fn fail(&mut self, sample: u64) -> Request {
+    pub(super) fn fail(&mut self, sample: u64) -> Request {
         let (number, request) = self.control.take_request().expect("a request is out");
         let failed = Reply {
             number,

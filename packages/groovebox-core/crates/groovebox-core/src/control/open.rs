@@ -4,7 +4,8 @@
 
 use super::Control;
 use super::problems::SettingsProblem;
-use crate::format::{Bad, Crc, HEADER, crc_of, read_chunks, read_header, take_chunk};
+use crate::fingerprint::Fingerprint;
+use crate::format::{Bad, HEADER, read_chunks, read_header, take_chunk};
 use crate::library::name;
 use crate::message::{
     MAX_MESSAGES_PER_EVENT, MESSAGE_QUEUE, Message, MessageKind, NoteEngine, Target, VERSION_QUEUE,
@@ -24,12 +25,13 @@ use crate::store::{Store, Tree};
 use core::fmt::{self, Write};
 use core::ops::ControlFlow;
 
-/// The CRC of each whole file as last read or written good (`Control::files`).
+/// The fingerprint of each whole file as last read or written good (`Control::files`): a chunk's
+/// own CRC-32 right after its content cancels that content out of a CRC-32 over the whole file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SavedFiles {
-    pub project: Option<u32>,
-    pub view: Option<u32>,
-    pub settings: Option<u32>,
+    pub project: Option<u64>,
+    pub view: Option<u64>,
+    pub settings: Option<u64>,
 }
 
 /// What the opening waits for (S10).
@@ -45,12 +47,12 @@ pub(super) enum Opening {
         highest: u32,
     },
     /// The project file, or its `.prev` with `prev`, from byte `at`: the chunks left, none before
-    /// its header is read, and the CRC of the bytes before `at`.
+    /// its header is read, and the fingerprint of the bytes before `at`.
     Project {
         prev: bool,
         at: u64,
         chunks: Option<u32>,
-        crc: Crc,
+        fingerprint: u64,
     },
     View,
     Sweep(Sweep),
@@ -183,7 +185,7 @@ impl Control {
                         if prev {
                             self.problems.settings = Some(SettingsProblem::Restored);
                         } else {
-                            self.files.settings = Some(crc_of(page));
+                            self.files.settings = Some(Fingerprint::of(page));
                         }
                         self.open_last()
                     }
@@ -228,8 +230,9 @@ impl Control {
                 prev,
                 at,
                 chunks,
-                mut crc,
+                fingerprint,
             } => {
+                let mut fingerprint = Fingerprint(fingerprint);
                 let read = if reply.status == Status::Done {
                     take_project(&mut self.project, page, chunks)
                 } else {
@@ -237,17 +240,17 @@ impl Control {
                 };
                 match read {
                     Ok((taken, chunks)) if !ended && taken > 0 => {
-                        crc.add(&page[..taken]);
+                        fingerprint.bytes(&page[..taken]);
                         Some(Opening::Project {
                             prev,
                             at: at + taken as u64,
                             chunks: Some(chunks),
-                            crc,
+                            fingerprint: fingerprint.0,
                         })
                     }
                     Ok((taken, 0)) if taken == page.len() => {
-                        crc.add(page);
-                        self.files.project = (!prev).then(|| crc.value());
+                        fingerprint.bytes(page);
+                        self.files.project = (!prev).then(|| fingerprint.value());
                         self.problems.restored = prev;
                         self.link_samples();
                         Some(Opening::View)
@@ -259,7 +262,7 @@ impl Control {
                             prev: true,
                             at: 0,
                             chunks: None,
-                            crc: Crc::new(),
+                            fingerprint: Fingerprint::new().0,
                         })
                     }
                     _ => {
@@ -274,7 +277,7 @@ impl Control {
                     self.view.read_from(page, &mut self.project, &self.library);
                     self.files.view = read_chunks(page, |_, _| Ok(()))
                         .is_ok()
-                        .then(|| crc_of(page));
+                        .then(|| Fingerprint::of(page));
                 }
                 // Stopped, the current pattern is the one that plays (`follow_pattern`).
                 self.playing = self.project.pattern;
@@ -437,7 +440,7 @@ impl Control {
             prev: false,
             at: 0,
             chunks: None,
-            crc: Crc::new(),
+            fingerprint: Fingerprint::new().0,
         })
     }
 
@@ -631,7 +634,7 @@ impl Control {
     }
 
     /// The path of `name` in the open project's folder.
-    fn in_project(&self, name: fmt::Arguments<'_>) -> Path {
+    pub(super) fn in_project(&self, name: fmt::Arguments<'_>) -> Path {
         let mut path = Path::new();
         write!(path, "projects/{}/{name}", self.project_number)
             .expect("writing to a label never fails");

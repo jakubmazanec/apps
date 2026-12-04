@@ -182,6 +182,20 @@ impl Import {
         self.stage.is_some()
     }
 
+    /// Whether it is between a file's `Begin` and its `Commit`'s reply, while the storage begins no
+    /// other file (S8).
+    pub fn writing(&self) -> bool {
+        matches!(
+            self.stage,
+            Some(
+                Stage::Beginning
+                    | Stage::AppendingHead
+                    | Stage::Appending { .. }
+                    | Stage::Committing
+            )
+        )
+    }
+
     /// The request the job waits for now; none while it is idle or waits for the audio part or a
     /// delete.
     pub fn request(&self, library: &Library) -> Option<Request> {

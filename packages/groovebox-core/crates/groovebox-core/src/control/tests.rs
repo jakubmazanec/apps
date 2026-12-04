@@ -35,6 +35,7 @@ mod record;
 mod region;
 mod roll;
 mod sample_sounds;
+mod saving;
 mod sound;
 mod step_view;
 mod switch;
@@ -1900,7 +1901,16 @@ fn a_reply_goes_before_an_input_of_the_same_sample() {
 
     rig.step(u64::MAX);
 
-    assert_eq!(rig.control.take_request(), Some((7, Request::Commit)));
+    // By then the hit's change is due, and the save's request goes first (S8).
+    assert_eq!(
+        rig.control.take_request(),
+        Some((
+            7,
+            Request::Begin {
+                file: crate::storage::Path::of("projects/1/project")
+            }
+        ))
+    );
     assert_eq!(
         rig.sent().last(),
         Some(&message(0, 1_000, note_on(0, 0, sound, 60, 80)))

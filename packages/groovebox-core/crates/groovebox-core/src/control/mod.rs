@@ -14,6 +14,7 @@ mod problems;
 mod record;
 pub(crate) mod roll;
 pub mod samples;
+mod save;
 pub(crate) mod step_view;
 mod steps;
 mod switch;
@@ -68,6 +69,7 @@ use problems::Problems;
 use record::Rec;
 use roll::{HIGHEST, ROLL_COLUMNS, ROLL_PIXELS};
 use samples::Deleting;
+use save::Save;
 use step_view::{
     CELL, GRID_CELLS, LANES_SHOWN, PAGE, cell_of, cells, grid_left, note_end, place_of,
 };
@@ -224,6 +226,8 @@ pub struct Control {
     startup: Option<StartUp>,
     /// The opening's job until the project is open (S10).
     opening: Option<Opening>,
+    /// The save's job while it runs (S7).
+    save: Option<Save>,
     /// Whether the audio part held sounds when the opening began: the factory project's, which
     /// the opening's `ClearSounds` forgets (S18).
     audio_sounds: bool,
@@ -233,11 +237,15 @@ pub struct Control {
     problems: Problems,
     /// Whether storage holds each slot's current notes under its number (S6).
     written: [bool; budget::PATTERNS],
-    /// The CRC of the whole `project`, `view` and `settings` files as last read or written good;
-    /// none when storage holds no good copy. A good copy is the one renamed to `.prev` (S4); a
-    /// project or settings file with none is saved at once (S12, S17), a view file at its lazy
+    /// The fingerprint of the whole `project`, `view` and `settings` files as last read or written
+    /// good; none when storage holds no good copy. A good copy is the one renamed to `.prev` (S4);
+    /// a project or settings file with none is saved at once (S12, S17), a view file at its lazy
     /// save.
     files: SavedFiles,
+    /// The first and the last change since the project was last saved (S5).
+    unsaved: Option<(u64, u64)>,
+    /// The first change since the view and the settings were last saved.
+    unsaved_view: Option<u64>,
     /// The import's job, which takes the dropped files once the project is open.
     import: Import,
     /// The delete's job while it runs: the file it deletes and what it waits for. Deletes run one
@@ -366,6 +374,7 @@ impl Control {
             started: false,
             startup: Some(StartUp::new()),
             opening: None,
+            save: None,
             audio_sounds: false,
             project_number: 0,
             problems: Problems::new(),
@@ -375,6 +384,8 @@ impl Control {
                 view: None,
                 settings: None,
             },
+            unsaved: None,
+            unsaved_view: None,
             import: Import::new(),
             delete: None,
             relinking: None,
@@ -527,7 +538,8 @@ impl Control {
     /// Then the import's job takes them, and the replies go to it with `io` and `ram`, the sample
     /// RAM; when it ends, its result is the header's message.
     /// A delete's job sends its `Delete` between two of the import's requests (`put_request`), and
-    /// that request's reply goes to it (`deleted`).
+    /// that request's reply goes to it (`deleted`). At the step's end a save that is due starts
+    /// (`start_save`), and the replies go to it while it runs (`save_reply`).
     ///
     /// After each event every page's cursor is kept on an item that the page shows: a cursor whose
     /// item vanished moves to the nearest item above, where it stays when the item comes back.
@@ -709,6 +721,8 @@ impl Control {
                             {
                                 self.opened(sample, messages);
                             }
+                        } else if self.save.is_some() {
+                            self.save_reply(reply, io, store);
                         } else if let Some((file, Deleting::Reply)) = self.delete {
                             self.deleted(file, tables);
                         } else if self.import.running() {
@@ -759,7 +773,13 @@ impl Control {
                 }
                 Event::Input(stamped) => {
                     self.inputs.pop();
-                    if self.startup.is_none() && self.opening.is_none()
+                    let open = self.startup.is_none() && self.opening.is_none();
+                    if open && !matches!(stamped.input, Input::OutputDelay { .. }) {
+                        self.unsaved =
+                            Some((self.unsaved.map_or(sample, |(first, _)| first), sample));
+                        self.unsaved_view.get_or_insert(sample);
+                    }
+                    if open
                         || matches!(
                             stamped.input,
                             Input::EncoderTurn {
@@ -820,6 +840,7 @@ impl Control {
             }
             redraw = true;
         }
+        self.start_save(until, io);
         self.keep_step_view(until);
         self.keep_roll_view(store);
         if self.page(self.view.screen).and_then(|page| page.picture) == Some(Picture::Waveform)
@@ -2736,8 +2757,12 @@ impl Control {
     }
 
     /// The project is open: the header's message is the first line of what the opening found wrong
-    /// (`Problems::lines`), and the import takes the files dropped meanwhile.
+    /// (`Problems::lines`), and the import takes the files dropped meanwhile. A project or settings
+    /// file without a good copy in storage is saved at once (S12, S17).
     fn opened(&mut self, sample: u64, messages: &mut Producer<'_, Message, MESSAGE_QUEUE>) {
+        if self.files.project.is_none() || self.files.settings.is_none() {
+            self.unsaved = Some((sample, sample));
+        }
         self.message = self
             .problems
             .lines()
@@ -2837,12 +2862,13 @@ impl Control {
         );
     }
 
-    /// Puts out the next storage request unless one is out: the delete's `Delete` once its turn
-    /// has come, which is at the first gap between the import's requests, and otherwise the
-    /// import's request, unless the delete's waits to be taken. A converted file first settles
-    /// where it goes, unless it replaces a file while a delete runs (`Import::settle`).
+    /// Puts out the next storage request unless one is out or a save runs, whose requests go first
+    /// (S8): the delete's `Delete` once its turn has come, which is at the first gap between the
+    /// import's requests, and otherwise the import's request, unless the delete's waits to be
+    /// taken. A converted file first settles where it goes, unless it replaces a file while a
+    /// delete runs (`Import::settle`).
     fn put_request(&mut self) {
-        if self.out.is_some() {
+        if self.out.is_some() || self.save.is_some() {
             return;
         }
         match self.delete {

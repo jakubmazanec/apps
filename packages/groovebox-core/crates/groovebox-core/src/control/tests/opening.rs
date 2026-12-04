@@ -307,7 +307,7 @@ fn files_bigger_than_the_buffer_are_read_page_by_page() {
         .collect();
     put(&mut source, 0, 0, &notes);
     let mut files = saved(&source, 3);
-    let crc = crate::format::crc_of(&files[0].1);
+    let fingerprint = crate::fingerprint::Fingerprint::of(&files[0].1);
     files.push(settings_at("settings", 3, 4));
     let queue = Queue::new();
     let mut rig = holding(&queue, &files);
@@ -328,7 +328,7 @@ fn files_bigger_than_the_buffer_are_read_page_by_page() {
     assert!(rig.control.project.pool == source.control.project.pool);
     let tree = |rig: &Rig<'_>| rig.control.project.patterns[0].tracks[0];
     assert_eq!(notes_in(&rig, tree(&rig)), notes_in(&source, tree(&source)));
-    assert_eq!(rig.control.files.project, Some(crc));
+    assert_eq!(rig.control.files.project, Some(fingerprint));
     assert_eq!(said(&rig), None);
 }
 

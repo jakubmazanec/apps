@@ -101,7 +101,8 @@ impl Control {
     /// The lowest slot that no list has (the project's or the kept version's) and nothing names
     /// (`names`), so undo never finds its slot taken (S2). It lets go of the trees the slot still
     /// holds, and becomes an empty pattern of 1 bar, never changed, with the next internal number
-    /// (S3); none while no slot is free or no number is left.
+    /// (S3), whose notes storage does not hold (S6); none while no slot is free or no number is
+    /// left.
     pub(super) fn fresh_slot(&mut self, store: &mut Store<'_>) -> Option<u16> {
         let number = self.project.next_number;
         // shortcut: a project that made 65,534 patterns gets no more; widen `number` to `u32` if
@@ -127,6 +128,7 @@ impl Control {
             notes: 0,
         };
         self.project.next_number = next;
+        self.written[usize::from(slot)] = false;
         Some(slot)
     }
 

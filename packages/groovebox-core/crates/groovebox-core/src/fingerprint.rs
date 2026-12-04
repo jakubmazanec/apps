@@ -10,6 +10,13 @@ impl Fingerprint {
         Self(OFFSET)
     }
 
+    /// The hash of `bytes` alone.
+    pub fn of(bytes: &[u8]) -> u64 {
+        let mut fingerprint = Self::new();
+        fingerprint.bytes(bytes);
+        fingerprint.value()
+    }
+
     pub fn bytes(&mut self, bytes: &[u8]) {
         for byte in bytes {
             self.0 = (self.0 ^ u64::from(*byte)).wrapping_mul(PRIME);

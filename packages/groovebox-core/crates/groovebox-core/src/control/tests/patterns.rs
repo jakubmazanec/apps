@@ -644,7 +644,7 @@ const PASTE_ROW: u64 = 2;
 
 /// On the Patterns page from `sample` on, 10 samples apart: OK on Pattern `number`'s row, the
 /// arrow down to row `row` of its picker and OK there, stepped past.
-fn pick(rig: &mut Rig<'_>, sample: u64, number: usize, row: u64) {
+pub(super) fn pick(rig: &mut Rig<'_>, sample: u64, number: usize, row: u64) {
     rig.control.view.patterns.item = number;
     rig.tap(sample, Button::Ok);
     for at in 1..=row {
@@ -1007,7 +1007,7 @@ fn a_pattern_paste_short_of_room_changes_nothing() {
 }
 
 /// Clear's row of a pattern's picker.
-const CLEAR_ROW: u64 = 3;
+pub(super) const CLEAR_ROW: u64 = 3;
 
 #[test]
 fn clear_asks_and_empties_the_pattern() {
@@ -1185,7 +1185,7 @@ fn a_clear_while_recording_joins_the_pass() {
 }
 
 /// Delete's row of a pattern's picker.
-const DELETE_ROW: u64 = 4;
+pub(super) const DELETE_ROW: u64 = 4;
 
 #[test]
 fn delete_asks_and_the_ones_after_move_up() {
