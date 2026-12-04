@@ -1,6 +1,7 @@
 #![allow(unsafe_code)]
 
 pub mod curve;
+pub mod file;
 pub mod note;
 pub mod tree;
 

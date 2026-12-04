@@ -2,7 +2,7 @@ pub const VERSION: u32 = 1;
 pub const HEADER: usize = 16;
 const MAGIC: [u8; 4] = *b"GBOX";
 /// A chunk's tag and length.
-const CHUNK_HEAD: usize = 8;
+pub(crate) const CHUNK_HEAD: usize = 8;
 
 pub type Tag = [u8; 4];
 /// A chunk's tag, content and the bytes it takes.
@@ -75,9 +75,32 @@ fn crc_of(bytes: &[u8]) -> u32 {
 /// The bytes a chunk of `length` content bytes takes: its head, the content padded to 4 and its
 /// CRC. None when a damaged length overflows `usize`.
 fn chunk_size(length: usize) -> Option<usize> {
-    length
-        .checked_next_multiple_of(4)?
-        .checked_add(CHUNK_HEAD + 4)
+    length.checked_add(CHUNK_HEAD + tail_size(length))
+}
+
+/// A chunk's tag and the length of its content.
+pub(crate) fn chunk_head(tag: Tag, length: usize) -> [u8; CHUNK_HEAD] {
+    let mut head = [0; CHUNK_HEAD];
+    head[..4].copy_from_slice(&tag);
+    head[4..].copy_from_slice(&(length as u32).to_le_bytes());
+    head
+}
+
+/// The bytes that end a chunk of `length` content bytes: zero padding to 4 and the CRC.
+pub(crate) fn tail_size(length: usize) -> usize {
+    4 + (4 - length % 4) % 4
+}
+
+/// Writes the end of a chunk of `length` content bytes: its padding and the `crc` of its head and
+/// content.
+pub(crate) fn put_tail(out: &mut Writer<'_>, length: usize, crc: u32) {
+    out.put(&[0; 3][..tail_size(length) - 4]);
+    out.put(&crc.to_le_bytes());
+}
+
+/// Whether `tail`, the end of a chunk, holds the `crc` of its head and content.
+pub(crate) fn tail_matches(tail: &[u8], crc: u32) -> bool {
+    tail.ends_with(&crc.to_le_bytes())
 }
 
 pub fn write_header(out: &mut [u8], chunks: u32) {
@@ -109,12 +132,10 @@ pub fn put_chunk(
     let size = chunk_size(length)?;
     let chunk = out.get_mut(..size)?;
     let content_end = CHUNK_HEAD + length;
-    chunk[..4].copy_from_slice(&tag);
-    chunk[4..CHUNK_HEAD].copy_from_slice(&(length as u32).to_le_bytes());
+    chunk[..CHUNK_HEAD].copy_from_slice(&chunk_head(tag, length));
     content(&mut chunk[CHUNK_HEAD..content_end]);
-    chunk[content_end..size - 4].fill(0);
-    let crc = crc_of(&chunk[..content_end]);
-    chunk[size - 4..].copy_from_slice(&crc.to_le_bytes());
+    let (body, tail) = chunk.split_at_mut(content_end);
+    put_tail(&mut Writer(tail), length, crc_of(body));
     Some(size)
 }
 
@@ -124,7 +145,7 @@ pub fn take_chunk(bytes: &[u8]) -> Option<Result<Chunk<'_>, Bad>> {
     let length = u32_at(bytes.get(..CHUNK_HEAD)?, 4) as usize;
     let chunk = bytes.get(..chunk_size(length)?)?;
     let content_end = CHUNK_HEAD + length;
-    if u32_at(chunk, chunk.len() - 4) != crc_of(&chunk[..content_end]) {
+    if !tail_matches(&chunk[content_end..], crc_of(&chunk[..content_end])) {
         return Some(Err(Bad::Damaged));
     }
     Some(Ok((
