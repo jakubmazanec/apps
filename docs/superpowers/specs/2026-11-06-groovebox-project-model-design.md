@@ -61,7 +61,7 @@ are instant and cannot fail for room **(owner's choice)**.
 | Topic                    | Decision                                                                                                                                                                                           |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Deleting a used sound    | After a question that counts its pads and notes, the sound, its notes and its pads all go (owner's choice)                                                                                         |
-| What a project remembers | Where you were: current pattern, track and screen, each screen's page, the STEP and ROLL cursor and view, following (owner's choice)                                                               |
+| What a project remembers | Where you were: current pattern, track and screen, each screen's page, the STEP and ROLL cursor and view (owner's choice)                                                                          |
 | A missing sample         | The project opens; the sound keeps its settings, plays silence, is marked MISSING and is repaired from the sound (owner's choice)                                                                  |
 | Storage                  | Internal, nothing removable, as on the EP-133: the copy of one sample library shared by all projects, the projects beside it (owner's choice)                                                      |
 | Library in RAM           | The whole library is loaded into RAM at start-up and capped by the sample RAM, provisionally 64 MB; import is the only refusal; one library meter on POOL, SAMPLES and the picker (owner's choice) |
@@ -90,9 +90,10 @@ type and its parameters), its level and its mute.
 even after a delete **(my call)**, so a number in any file or on any screen only ever meant one
 sound. It carries its automatic name, its engine, and its parameters as "ID = number" pairs,
 addressed by layer and engine as Sound decided. A sample sound also carries which library file it
-plays: the file's path in the library plus the fingerprint of the file's audio (see "Sample files").
-A file replaced by a dropped file of the same name keeps being found by its path, so the sound plays
-the new audio; the fingerprint does not make it missing **(owner's choice)**.
+plays: the file's path in the library. The fingerprint of the file's audio (see "Sample files")
+joins it with the companion (see "Later, with the companion"). A file replaced by a dropped file of
+the same name keeps being found by its path, so the sound plays the new audio; the fingerprint will
+not make it missing **(owner's choice)**.
 
 **Pads, notes and the selected sound refer to sounds by number.** "Deleting a sound in use" means a
 number that appears anywhere always points at a sound that exists, undo, redo and the clipboard
