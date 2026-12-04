@@ -27,7 +27,7 @@
     "@changesets/cli": "^3.0.0",
     "@jakubmazanec/carson": "^4.0.0",
     "@jakubmazanec/carson-templates": "^10.0.0",
-    "@jakubmazanec/changesets-changelog": "^2.0.18",
+    "@jakubmazanec/changesets-changelog": "^3.0.0",
     "@types/node": "^26.0.0",
     "@types/semver": "^7.8.0",
     "del-cli": "^8.0.0",
