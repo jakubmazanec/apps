@@ -126,8 +126,8 @@ impl PatternWriter {
 pub struct PatternReader {
     /// The chunks yet to start, none before the header is read.
     chunks: Option<u32>,
-    /// The chunk being read.
-    track: u8,
+    /// The track of the chunk being read, none for a chunk of another tag, which is skipped.
+    track: Option<u8>,
     /// The content bytes left in the chunk.
     left: usize,
     /// The padding and CRC bytes that end the chunk, 0 between chunks.
@@ -140,7 +140,7 @@ impl PatternReader {
     pub const fn new() -> Self {
         Self {
             chunks: None,
-            track: 0,
+            track: None,
             left: 0,
             tail: 0,
             crc: Crc::new(),
@@ -149,7 +149,8 @@ impl PatternReader {
 
     /// Takes the header, then the whole records at the start of `bytes`, the file's next bytes,
     /// calling `note` with each note's track, the note (no curve) and its points. Gives the bytes
-    /// taken. A note comes before its chunk's CRC is read, so a damaged file gives some.
+    /// taken. A note comes before its chunk's CRC is read, so a damaged file gives some. A chunk of
+    /// another tag is skipped, its CRC read all the same (S2).
     pub fn take(
         &mut self,
         bytes: &[u8],
@@ -166,35 +167,46 @@ impl PatternReader {
                     self.chunks = Some(read_header(header)?);
                     HEADER
                 }
-                Some(_) if self.left > 0 => {
-                    let Some(head) = rest.first_chunk::<RECORD>() else {
-                        break;
-                    };
-                    // The 2 bytes that name a curve's block in a leaf count its points here.
-                    let counted = Note::from_bytes(head);
-                    let points = counted
-                        .curve
-                        .filter(|&points| usize::from(points) <= POINTS)
-                        .ok_or(Bad::Damaged)?;
-                    let size = RECORD + POINT * usize::from(points);
-                    if size > self.left {
-                        return Err(Bad::Damaged);
+                Some(_) if self.left > 0 => match self.track {
+                    None => {
+                        let skipped = &rest[..rest.len().min(self.left)];
+                        if skipped.is_empty() {
+                            break;
+                        }
+                        self.crc.add(skipped);
+                        self.left -= skipped.len();
+                        skipped.len()
                     }
-                    let Some(record) = rest.get(..size) else {
-                        break;
-                    };
-                    self.crc.add(record);
-                    self.left -= size;
-                    note(
-                        self.track,
-                        Note {
-                            curve: None,
-                            ..counted
-                        },
-                        record[RECORD..].as_chunks().0,
-                    );
-                    size
-                }
+                    Some(track) => {
+                        let Some(head) = rest.first_chunk::<RECORD>() else {
+                            break;
+                        };
+                        // The 2 bytes that name a curve's block in a leaf count its points here.
+                        let counted = Note::from_bytes(head);
+                        let points = counted
+                            .curve
+                            .filter(|&points| usize::from(points) <= POINTS)
+                            .ok_or(Bad::Damaged)?;
+                        let size = RECORD + POINT * usize::from(points);
+                        if size > self.left {
+                            return Err(Bad::Damaged);
+                        }
+                        let Some(record) = rest.get(..size) else {
+                            break;
+                        };
+                        self.crc.add(record);
+                        self.left -= size;
+                        note(
+                            track,
+                            Note {
+                                curve: None,
+                                ..counted
+                            },
+                            record[RECORD..].as_chunks().0,
+                        );
+                        size
+                    }
+                },
                 Some(_) if self.tail > 0 => {
                     let Some(tail) = rest.get(..self.tail) else {
                         break;
@@ -213,21 +225,26 @@ impl PatternReader {
                     };
                 }
                 Some(chunks) => {
-                    let Some(start) = rest.get(..START) else {
+                    let Some(head) = rest.get(..CHUNK_HEAD) else {
                         break;
                     };
-                    let mut fields = Reader(start);
+                    let mut fields = Reader(head);
                     let (tag, length) = (fields.bytes(4)?, fields.u32()? as usize);
-                    self.track = fields.u8()?;
-                    if tag != b"NOTE" || usize::from(self.track) >= TRACKS {
+                    // Only a chunk of the known tag starts with a track.
+                    let content_head = if tag == b"NOTE" { CONTENT_HEAD } else { 0 };
+                    let Some(start) = rest.get(..CHUNK_HEAD + content_head) else {
+                        break;
+                    };
+                    self.track = (content_head > 0).then(|| start[CHUNK_HEAD]);
+                    if self.track.is_some_and(|track| usize::from(track) >= TRACKS) {
                         return Err(Bad::Damaged);
                     }
-                    self.left = length.checked_sub(CONTENT_HEAD).ok_or(Bad::Damaged)?;
+                    self.left = length.checked_sub(content_head).ok_or(Bad::Damaged)?;
                     self.tail = tail_size(length);
                     self.crc = Crc::new();
                     self.crc.add(start);
                     self.chunks = Some(chunks - 1);
-                    START
+                    start.len()
                 }
             };
         }
@@ -372,6 +389,16 @@ mod tests {
         (given, ended)
     }
 
+    /// Where each chunk of `file` starts, then where the file ends.
+    fn chunk_starts(file: &[u8]) -> Vec<usize> {
+        let mut starts = std::vec![HEADER];
+        while starts[starts.len() - 1] < file.len() {
+            let at = starts[starts.len() - 1];
+            starts.push(at + take_chunk(&file[at..]).unwrap().unwrap().2);
+        }
+        starts
+    }
+
     #[test]
     fn a_pattern_comes_back_note_for_note() {
         let ram = NoteRam::boxed();
@@ -459,9 +486,8 @@ mod tests {
             build(&mut store, notes.chain([curved]))
         });
         let mut file = pages(&store, trees, 4_096).concat();
-        let sizes = |from: usize| take_chunk(&file[from..]).unwrap().unwrap().2;
-        let track_2 = HEADER + sizes(HEADER) + sizes(HEADER + sizes(HEADER));
-        let track_2_end = track_2 + sizes(track_2);
+        let starts = chunk_starts(&file);
+        let (track_2, track_2_end) = (starts[2], starts[3]);
         // The first note's pitch.
         file[track_2 + START + 12] ^= 1;
         let mut given = Vec::new();
@@ -482,6 +508,55 @@ mod tests {
         };
         assert_eq!(first_two(&given), first_two(&expected(&store, trees)));
         assert_eq!(given.last().map(|g| g.0), Some(2));
+    }
+
+    #[test]
+    fn an_unknown_chunk_is_skipped_but_its_crc_is_read() {
+        let ram = NoteRam::boxed();
+        // SAFETY: the test is the only store.
+        let mut store = unsafe { ram.store() };
+        let trees = [0, 1, 2, 3].map(|track| {
+            let notes = (0..5).map(|n| note(n, 0, 1, 60 + track));
+            build(&mut store, notes)
+        });
+        let file = pages(&store, trees, 4_096).concat();
+        let between_1_and_2 = chunk_starts(&file)[2];
+        let with_unknown = |length: usize| {
+            let mut unknown = std::vec![0; length + 16];
+            let size = put_chunk(&mut unknown, *b"TEXT", length, |content| {
+                for (n, byte) in content.iter_mut().enumerate() {
+                    *byte = n as u8;
+                }
+            })
+            .unwrap();
+            let mut file = file.clone();
+            file.splice(
+                between_1_and_2..between_1_and_2,
+                unknown[..size].iter().copied(),
+            );
+            // The unknown chunk counts as one of the header's chunks.
+            write_header(&mut file, 5);
+            file
+        };
+        let notes = expected(&store, trees);
+
+        for length in [0, 3, 1_000] {
+            let file = with_unknown(length);
+            for cut in [1, 100, 333, file.len()] {
+                assert_eq!(
+                    read(file.chunks(cut)),
+                    (notes.clone(), Ok(())),
+                    "length {length} cut {cut}"
+                );
+            }
+        }
+        let mut damaged = with_unknown(1_000);
+        damaged[between_1_and_2 + CHUNK_HEAD + 500] ^= 1;
+        let (given, ended) = read(damaged.chunks(100));
+        assert_eq!(ended, Err(Bad::Damaged));
+        // It fails at the unknown chunk's end: the notes of tracks 0 and 1 came, none after.
+        let first_two = notes.iter().filter(|(track, ..)| *track < 2).cloned();
+        assert_eq!(given, first_two.collect::<Vec<_>>());
     }
 
     #[test]
@@ -563,8 +638,6 @@ mod tests {
             file_of(&[note_chunk(&[&[4, 0, 0, 0]])]),
             // A chunk too short for its track.
             file_of(&[note_chunk(&[&[0, 0]])]),
-            // Another kind of chunk.
-            file_of(&[(*b"TEXT", std::vec![0, 0, 0, 0])]),
             // A record cut short by its chunk, and one with more points than a curve holds.
             file_of(&[note_chunk(&[&[0; 4], &record(0)[..15]])]),
             file_of(&[note_chunk(&[&[0; 4], &record(2), &points[..5]])]),
