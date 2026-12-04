@@ -32,9 +32,10 @@ struct Stack {
 }
 
 /// A storage request for the worker, little-endian: `number` at byte 0, `kind` at 4, `memory` at
-/// 8, `offset` at 12, `length` at 16, `from` at 20, `into` at 24, `at` at 32, `path_length` at 40
-/// and `path` at 44. `kind` numbers `Request`'s variants from 0 for `List` to 7 for `Free`, and
-/// `memory` is 0 for `Io` and 1 for `SampleRam`. A field the request does not have is 0.
+/// 8, `offset` at 12, `length` at 16, `from` at 20, `into` at 24, `at` at 32, `path_length` at 40,
+/// `path` at 44, `second_path_length` at 300 and `second_path` at 304. `kind` numbers `Request`'s
+/// variants from 0 for `List` to 8 for `Rename`, whose `from` is the path and `to` the second path,
+/// and `memory` is 0 for `Io` and 1 for `SampleRam`. A field the request does not have is 0.
 #[repr(C)]
 struct RequestRecord {
     number: u32,
@@ -47,14 +48,18 @@ struct RequestRecord {
     at: u64,
     path_length: u32,
     path: [u8; 255],
+    second_path_length: u32,
+    second_path: [u8; 255],
 }
 
 const _: () = assert!(
-    size_of::<RequestRecord>() == 304
+    size_of::<RequestRecord>() == 560
         && core::mem::offset_of!(RequestRecord, into) == 24
         && core::mem::offset_of!(RequestRecord, at) == 32
         && core::mem::offset_of!(RequestRecord, path_length) == 40
-        && core::mem::offset_of!(RequestRecord, path) == 44,
+        && core::mem::offset_of!(RequestRecord, path) == 44
+        && core::mem::offset_of!(RequestRecord, second_path_length) == 300
+        && core::mem::offset_of!(RequestRecord, second_path) == 304,
     "the request record moved from the offsets its doc gives the worker"
 );
 
@@ -69,6 +74,8 @@ const EMPTY_REQUEST: RequestRecord = RequestRecord {
     at: 0,
     path_length: 0,
     path: [0; 255],
+    second_path_length: 0,
+    second_path: [0; 255],
 };
 
 static DEVICE: Device = Device::new();
@@ -216,6 +223,13 @@ pub extern "C" fn control_take_request() -> u32 {
         Request::Commit => (5, Path::new(), EMPTY_REQUEST),
         Request::Delete { path } => (6, path, EMPTY_REQUEST),
         Request::Free => (7, Path::new(), EMPTY_REQUEST),
+        Request::Rename { from, to } => {
+            let to = to.as_str().as_bytes();
+            let mut record = EMPTY_REQUEST;
+            record.second_path_length = to.len() as u32;
+            record.second_path[..to.len()].copy_from_slice(to);
+            (8, from, record)
+        }
     };
     let path = path.as_str().as_bytes();
     let mut record = RequestRecord {

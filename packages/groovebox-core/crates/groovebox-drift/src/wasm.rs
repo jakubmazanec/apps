@@ -169,7 +169,7 @@ impl Runner for WasmRunner {
             return None;
         }
         // The browser crate's `RequestRecord`, without the padding at its end.
-        let mut record = [0; 299];
+        let mut record = [0; 559];
         let address = self.call(self.control, "request_pointer", ());
         self.read(address, &mut record);
         let word = |at: usize| u32::from_le_bytes(record[at..at + 4].try_into().expect("4 bytes"));
@@ -203,6 +203,14 @@ impl Runner for WasmRunner {
             5 => Request::Commit,
             6 => Request::Delete { path },
             7 => Request::Free,
+            8 => {
+                let mut to = storage::Path::new();
+                to.push_str(
+                    std::str::from_utf8(&record[304..][..word(300) as usize])
+                        .expect("a path is UTF-8"),
+                );
+                Request::Rename { from: path, to }
+            }
             kind => panic!("the build took a request of kind {kind}"),
         };
         Some((word(0), request))

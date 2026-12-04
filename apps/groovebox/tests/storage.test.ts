@@ -18,10 +18,12 @@ function written(fields: {
   into?: number;
   at?: bigint;
   path?: string;
+  to?: string;
 }) {
-  let memory = new SharedArrayBuffer(ADDRESS + 304 + 16);
+  let memory = new SharedArrayBuffer(ADDRESS + 560 + 16);
   let view = new DataView(memory, ADDRESS);
   let path = new TextEncoder().encode(fields.path ?? '');
+  let to = new TextEncoder().encode(fields.to ?? '');
 
   new Uint8Array(memory).fill(0xaa);
 
@@ -34,19 +36,21 @@ function written(fields: {
     [20, fields.from ?? 0],
     [24, fields.into ?? 0],
     [40, path.length],
+    [300, to.length],
   ] as const) {
     view.setUint32(at, value, true);
   }
 
   view.setBigUint64(32, fields.at ?? 0n, true);
   new Uint8Array(memory, ADDRESS + 44).set(path);
+  new Uint8Array(memory, ADDRESS + 304).set(to);
 
   return memory;
 }
 
 // A decoded request whose other fields are 0, as the core leaves the fields a request does not have
 function decoded(fields: Partial<StorageRequest> & Pick<StorageRequest, 'kind' | 'requestNumber'>) {
-  return {memory: 'io', offset: 0, length: 0, from: 0, into: 0, at: 0, path: '', ...fields};
+  return {memory: 'io', offset: 0, length: 0, from: 0, into: 0, at: 0, path: '', to: '', ...fields};
 }
 
 describe(readRequest, () => {
@@ -74,6 +78,12 @@ describe(readRequest, () => {
       written({requestNumber: 6, kind: 4, offset: 0, length: 300}),
       written({requestNumber: 7, kind: 4, memory: 1, offset: 2048, length: 65_536}),
       written({requestNumber: 8, kind: 5}),
+      written({
+        requestNumber: 9,
+        kind: 8,
+        path: 'projects/1/project',
+        to: 'projects/1/project.prev',
+      }),
     ];
 
     expect(records.map((memory) => readRequest(memory, ADDRESS))).toStrictEqual([
@@ -105,6 +115,12 @@ describe(readRequest, () => {
         length: 65_536,
       }),
       decoded({requestNumber: 8, kind: 'commit'}),
+      decoded({
+        requestNumber: 9,
+        kind: 'rename',
+        path: 'projects/1/project',
+        to: 'projects/1/project.prev',
+      }),
     ]);
   });
 });

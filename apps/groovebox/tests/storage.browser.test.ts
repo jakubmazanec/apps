@@ -20,6 +20,7 @@ async function run(fields: Partial<StorageRequest> & Pick<StorageRequest, 'kind'
       into: 0,
       at: 0,
       path: '',
+      to: '',
       ...fields,
     },
     root,
@@ -254,6 +255,52 @@ describe(carryOut, () => {
     ]);
     await expect(deleted('tmp')).resolves.toBe('done');
     await expect(tree()).resolves.toStrictEqual([['samples/', undefined]]);
+  });
+
+  test('rename moves a file over another', async () => {
+    await put('a/x', [1, 2]);
+    await put('a/y', [3]);
+
+    await expect(run({kind: 'rename', path: 'a/x', to: 'a/y'})).resolves.toStrictEqual({
+      status: 'done',
+      value: 0,
+    });
+    await expect(tree()).resolves.toStrictEqual([
+      ['a/', undefined],
+      ['a/y', [1, 2]],
+    ]);
+  });
+
+  test('rename of a missing file is missing and leaves the target', async () => {
+    await put('a/y', [3]);
+
+    await expect(run({kind: 'rename', path: 'a/x', to: 'a/y'})).resolves.toStrictEqual({
+      status: 'missing',
+      value: 0,
+    });
+    await expect(run({kind: 'rename', path: 'b/x', to: 'a/y'})).resolves.toStrictEqual({
+      status: 'missing',
+      value: 0,
+    });
+    await expect(tree()).resolves.toStrictEqual([
+      ['a/', undefined],
+      ['a/y', [3]],
+    ]);
+  });
+
+  test('rename makes the folders of its target', async () => {
+    await put('a/x', [1]);
+
+    await expect(run({kind: 'rename', path: 'a/x', to: 'b/c/x'})).resolves.toStrictEqual({
+      status: 'done',
+      value: 0,
+    });
+    await expect(tree()).resolves.toStrictEqual([
+      ['a/', undefined],
+      ['b/', undefined],
+      ['b/c/', undefined],
+      ['b/c/x', [1]],
+    ]);
   });
 
   test('load copies a slice straight into shared memory', async () => {

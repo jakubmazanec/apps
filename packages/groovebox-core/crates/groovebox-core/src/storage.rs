@@ -13,6 +13,10 @@ pub enum Memory {
 /// A request to the platform's storage. The control part sends one at a time; the platform
 /// carries it out and queues the reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the paths stay in the request, so it stays `Copy` and the control part never allocates"
+)]
 pub enum Request {
     /// Every file under `folder` at any depth, sorted by the bytes of their paths, from entry
     /// `from`, written into Io from 0 as one record after another: the path's length (`u8`), the
@@ -41,6 +45,8 @@ pub enum Request {
     /// Deletes a file, or a folder with everything in it, and then the folders it leaves empty,
     /// never `samples` or `tmp`.
     Delete { path: Path },
+    /// Moves `from` to `to`, replacing `to`. `Missing` when `from` is gone.
+    Rename { from: Path, to: Path },
     /// The free bytes.
     Free,
 }

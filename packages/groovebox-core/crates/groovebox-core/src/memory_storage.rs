@@ -104,6 +104,7 @@ impl MemoryStorage {
                 None => (Status::Failed, 0),
             },
             Request::Delete { path } => self.delete(path.as_str()),
+            Request::Rename { from, to } => self.rename(from.as_str(), to.as_str()),
             Request::Free => (Status::Done, self.size.saturating_sub(self.used())),
         };
         Reply {
@@ -171,6 +172,23 @@ impl MemoryStorage {
         let inside = format!("{path}/");
         self.files.retain(|file, _| !file.starts_with(&inside));
         self.folders.retain(|folder| !folder.starts_with(&inside));
+        self.remove_emptied_folders(path);
+        (Status::Done, 0)
+    }
+
+    /// Moves the file `from` to `to`, replacing it, making its folders and taking the ones it
+    /// empties as `delete` does.
+    fn rename(&mut self, from: &str, to: &str) -> (Status, u64) {
+        let Some(bytes) = self.files.remove(from) else {
+            return (Status::Missing, 0);
+        };
+        self.put(to, bytes);
+        self.remove_emptied_folders(from);
+        (Status::Done, 0)
+    }
+
+    /// Removes the folders above `path` that hold nothing, never `samples` or `tmp`.
+    fn remove_emptied_folders(&mut self, path: &str) {
         let mut emptied = path;
         while let Some((parent, _)) = emptied.rsplit_once('/')
             && !["samples", "tmp"].contains(&parent)
@@ -183,7 +201,6 @@ impl MemoryStorage {
             self.folders.remove(parent);
             emptied = parent;
         }
-        (Status::Done, 0)
     }
 }
 
@@ -365,6 +382,59 @@ mod tests {
         assert_eq!(folders(&storage), ["samples", "tmp"]);
         assert_eq!(delete(&mut storage, "tmp"), Status::Done);
         assert_eq!(folders(&storage), ["samples"]);
+    }
+
+    fn rename(storage: &mut MemoryStorage, from: &str, to: &str) -> Status {
+        let request = Request::Rename {
+            from: path(from),
+            to: path(to),
+        };
+        // SAFETY: a Rename touches no sample RAM.
+        unsafe { storage.carry_out(&request, &mut [], &SampleRam::boxed()) }.status
+    }
+
+    #[test]
+    fn rename_moves_a_file_over_another() {
+        let mut storage = MemoryStorage::new(1_000);
+        storage.put("a/x", vec![1, 2]);
+        storage.put("a/y", vec![3]);
+
+        assert_eq!(rename(&mut storage, "a/x", "a/y"), Status::Done);
+        assert_eq!(storage.files().len(), 1);
+        assert_eq!(storage.files()["a/y"], [1, 2]);
+    }
+
+    #[test]
+    fn rename_of_a_missing_file_is_missing() {
+        let mut storage = MemoryStorage::new(1_000);
+        storage.put("a/y", vec![3]);
+
+        assert_eq!(rename(&mut storage, "a/x", "a/y"), Status::Missing);
+        assert_eq!(storage.files().len(), 1);
+        assert_eq!(storage.files()["a/y"], [3]);
+        assert_eq!(folders(&storage), ["a"]);
+    }
+
+    #[test]
+    fn rename_makes_the_folders_of_its_target() {
+        let mut storage = MemoryStorage::new(1_000);
+        storage.put("a/x", vec![1]);
+
+        assert_eq!(rename(&mut storage, "a/x", "b/c/x"), Status::Done);
+        assert_eq!(storage.files()["b/c/x"], [1]);
+        assert_eq!(folders(&storage), ["b", "b/c"]);
+    }
+
+    #[test]
+    fn rename_takes_the_folders_it_empties_but_never_tmp() {
+        let mut storage = MemoryStorage::new(1_000);
+        storage.put("a/b/x", vec![1]);
+        storage.put("tmp/y", vec![2]);
+
+        assert_eq!(rename(&mut storage, "a/b/x", "c/x"), Status::Done);
+        assert_eq!(folders(&storage), ["c", "tmp"]);
+        assert_eq!(rename(&mut storage, "tmp/y", "c/y"), Status::Done);
+        assert_eq!(folders(&storage), ["c", "tmp"]);
     }
 
     #[test]

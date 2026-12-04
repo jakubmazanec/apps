@@ -1,6 +1,16 @@
 // The kinds of the core's storage requests and the statuses of its replies, numbered as the
 // request record and `control_queue_reply` number them
-const KINDS = ['list', 'read', 'load', 'begin', 'append', 'commit', 'delete', 'free'] as const;
+const KINDS = [
+  'list',
+  'read',
+  'load',
+  'begin',
+  'append',
+  'commit',
+  'delete',
+  'free',
+  'rename',
+] as const;
 
 export const STATUSES = ['done', 'more', 'missing', 'full', 'failed'] as const;
 
@@ -18,6 +28,7 @@ export type StorageRequest = {
   into: number;
   at: number;
   path: string;
+  to: string;
 };
 
 export type StorageReply = {status: (typeof STATUSES)[number]; value: number};
@@ -27,8 +38,8 @@ export type StorageReply = {status: (typeof STATUSES)[number]; value: number};
 let replacing: {path: string; parts: Array<Uint8Array<ArrayBuffer>>} | undefined;
 
 // The request record at `address`: little-endian, `number` at byte 0, `kind` at 4, `memory` at 8,
-// `offset` at 12, `length` at 16, `from` at 20, `into` at 24, `at` at 32, the path's length at 40
-// and the path at 44
+// `offset` at 12, `length` at 16, `from` at 20, `into` at 24, `at` at 32, the path's length at 40,
+// the path at 44, the second path's length at 300 and the second path at 304
 export function readRequest(memory: ArrayBufferLike, address: number): StorageRequest {
   let view = new DataView(memory, address);
   let word = (at: number) => view.getUint32(at, true);
@@ -44,6 +55,7 @@ export function readRequest(memory: ArrayBufferLike, address: number): StorageRe
     at: Number(view.getBigUint64(32, true)),
     // A copy, as a TextDecoder does not read shared memory
     path: new TextDecoder().decode(Uint8Array.from(new Uint8Array(memory, address + 44, word(40)))),
+    to: new TextDecoder().decode(Uint8Array.from(new Uint8Array(memory, address + 304, word(300)))),
   };
 }
 
@@ -247,6 +259,27 @@ export async function carryOut(
         ).set(bytes);
 
         return {status: 'done', value: bytes.length};
+      }
+
+      case 'rename': {
+        let [fromFolder, fromName] = await parentOf(root, request.path);
+        let file = await fromFolder.getFileHandle(fromName);
+        let [folder, name] = await parentOf(root, request.to, true);
+
+        // Removed first, so that the rename does not rely on `move` replacing it
+        await folder.removeEntry(name).catch((error: unknown) => {
+          if ((error as Error).name !== 'NotFoundError') {
+            throw error;
+          }
+        });
+        // TypeScript's DOM types lack `move`
+        await (
+          file as FileSystemFileHandle & {
+            move: (folder: FileSystemDirectoryHandle, name: string) => Promise<void>;
+          }
+        ).move(folder, name);
+
+        return {status: 'done', value: 0};
       }
     }
   } catch (error) {
