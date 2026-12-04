@@ -10,7 +10,7 @@ use crate::message::{
     MAX_MESSAGES_PER_EVENT, MESSAGE_QUEUE, Message, MessageKind, NoteEngine, Target, VERSION_QUEUE,
     Version,
 };
-use crate::param::{ENTRIES, Entry, Scope};
+use crate::param::{ENTRIES, Entry, MASTER_LEVEL, Scope, TEMPO};
 use crate::project::file::{read_project, read_settings};
 use crate::project::pool::{Engine, SOUND_DEFAULTS, SOUND_VALUES, Sample};
 use crate::project::track::Track;
@@ -174,7 +174,7 @@ impl Control {
                         // The audio part holds what the control part held before the file.
                         let heard = core::mem::replace(&mut self.settings, settings);
                         self.send_unlike(
-                            Scope::Device,
+                            of(Scope::Device),
                             Target::Device,
                             |entry| heard.get(entry.id),
                             sample,
@@ -539,7 +539,7 @@ impl Control {
             }
             Part::Track(track) => {
                 self.send_unlike(
-                    Scope::Track,
+                    of(Scope::Track),
                     Target::Track(track),
                     |entry| entry.default,
                     sample,
@@ -565,7 +565,7 @@ impl Control {
                     );
                 }
                 self.send_unlike(
-                    Scope::Slot,
+                    of(Scope::Slot),
                     Target::Slot { track, slot },
                     |entry| entry.default,
                     sample,
@@ -582,7 +582,7 @@ impl Control {
             }
             Part::Mix => {
                 self.send_unlike(
-                    Scope::Project,
+                    [&MASTER_LEVEL, &TEMPO],
                     Target::Project,
                     |entry| entry.default,
                     sample,
@@ -605,16 +605,16 @@ impl Control {
         }
     }
 
-    /// Sends a `SetParam` of `target` for each entry of `scope` whose value is not `unlike`'s.
+    /// Sends a `SetParam` of `target` for each of `entries` whose value is not `unlike`'s.
     fn send_unlike(
         &mut self,
-        scope: Scope,
+        entries: impl IntoIterator<Item = &'static Entry>,
         target: Target,
         unlike: impl Fn(&Entry) -> i32,
         sample: u64,
         messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
     ) {
-        for entry in ENTRIES.iter().filter(|entry| entry.scope == scope) {
+        for entry in entries {
             let value = self.value_of(target, entry.id);
             if value != unlike(entry) {
                 self.send(
@@ -688,4 +688,9 @@ impl Control {
             from: from + reply.value as u32,
         })
     }
+}
+
+/// The entries of `scope`, in list order.
+fn of(scope: Scope) -> impl Iterator<Item = &'static Entry> {
+    ENTRIES.iter().filter(move |entry| entry.scope == scope)
 }

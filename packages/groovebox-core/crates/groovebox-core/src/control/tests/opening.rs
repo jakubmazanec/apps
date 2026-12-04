@@ -7,7 +7,7 @@ use super::step_view::on_tracks;
 use super::*;
 use crate::format::HEADER;
 use crate::library::wav::{self, Encoding};
-use crate::param::{DELAY_TIME, END};
+use crate::param::{DELAY_TIME, END, MASTER_LEVEL};
 use crate::project::FOUR_FOUR;
 use crate::project::file::{write_project, write_settings};
 use crate::project::pool::SOUND_DEFAULTS;
@@ -848,6 +848,9 @@ fn an_opened_project_is_sent_to_the_audio_part() {
     project.tracks[1].slots[2].set(DELAY_TIME.id, 1_920);
     project.tracks[2].set(MUTE.id, 1);
     project.tempo = 9_800;
+    project.master = 40_000;
+    // Quantize is not the audio part's.
+    project.quantize = false;
     project.patterns[0].bars = 2;
     for track in 0..4 {
         put(&mut source, 0, track, &[entered(0, first, 60)]);
@@ -892,6 +895,7 @@ fn an_opened_project_is_sent_to_the_audio_part() {
         },
         set(Target::Slot { track: 1, slot: 2 }, DELAY_TIME.id, 1_920),
         set(Target::Track(2), MUTE.id, 1),
+        set(Target::Project, MASTER_LEVEL.id, 40_000),
         set(Target::Project, TEMPO.id, 9_800),
         MessageKind::Meter {
             meter: Meter {
