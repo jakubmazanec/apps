@@ -114,8 +114,8 @@ In the order the specs are written **(decided)**:
    recording rules; patterns and what belongs to a pattern or to the project; a list of experiments
    the owner wants to try.
 5. **Project model and saving.** What a project contains and how its parts refer to each other; the
-   note store; a versioned format that can be migrated; the storage layout; device settings kept
-   separate from the project.
+   note store; a versioned file format; the storage layout; device settings kept separate from the
+   project.
 6. **Look and panel.** The emulated resolution, colour format, pixel font and palette; how each
    screen is drawn; the panel layout; mouse, keyboard and MIDI input; dropping sample files in;
    development meters.
@@ -486,29 +486,39 @@ the plan that reaches a point settles it with the owner.
 
 ### Saving and storage
 
-- **When `.prev` is made.** Renamed or copied, and at which point of a save. Proposed: the old file
-  is renamed to `.prev` just before the replace.
-- **A lost view file.** Some defaults are unnamed and a notice is unsaid. Proposed: it opens as a
-  new project does (pattern 1, first pages, bar 1, step 1), with no notice.
+- **When `.prev` is made.** Renamed or copied, and at which point of a save. Settled in Milestone
+  5's third plan (2026-12-04): the old file is renamed to `.prev` just before the replace, and a
+  failed replace renames it back; only an old file known good is renamed, so after a restore the
+  good `.prev` stays.
+- **A lost view file.** Some defaults are unnamed and a notice is unsaid. Settled in Milestone 5's
+  third plan (2026-12-04): a lost or damaged view file opens the project as a new project does
+  (STEP, pattern 1, bar 1, T1, pad 1 on every track) and says nothing, since no music was lost
+  (owner's choice).
 - **The selected pad.** The project remembers each track's selected sound, not its pad: an empty
-  pad, or a sound on two pads, comes back undefined. Proposed: none yet.
+  pad, or a sound on two pads, comes back undefined. Settled in Milestone 5's third plan
+  (2026-12-04): each track remembers its selected pad, an empty one too; a sound picked on POOL that
+  sits on none of the track's pads is remembered as that sound (owner's choice).
 - **"View follows" remembered.** A project opens stopped and PLAY follows again, so the saved value
-  is never used. Proposed: drop it from the list.
-- **SWING in the project file.** Saved with the project but empty in version 1. Proposed: not
-  written until swing is built.
-- **Time signature.** Two numbers, but a saved value is one. Proposed: two entries, the beats (1
-  to 16) and the beat unit (4 or 8); still one item on screen.
-- **Pressure curves in a pattern file.** How a saved note points at its curve. Proposed: by the
-  curve's position in its chunk, counted from 0.
+  is never used. Settled in Milestone 5's third plan (2026-12-04): dropped from the list.
+- **SWING in the project file.** Saved with the project but empty in version 1. Settled in Milestone
+  5's third plan (2026-12-04): not written until swing is built; GRID likewise, as neither exists
+  yet.
+- **Time signature.** Two numbers, but a saved value is one. Settled in Milestone 5's third plan
+  (2026-12-04): two entries, the beats (1 to 16) and the beat unit (4 or 8); still one item on
+  screen.
+- **Pressure curves in a pattern file.** How a saved note points at its curve. Settled in Milestone
+  5's third plan (2026-12-04): the curve's points follow the note in its track's chunk, as the
+  reader needs them before it inserts the note.
 - **Folder requests.** Foundation's list has no copy. Proposed: COPY reads and replaces; settled in
   the plan for Milestone 5.
 - **"A versioned format that can be migrated".** The subparts list still says so; migrations wait
-  for part 2. Proposed: "a versioned file format".
+  for part 2. Settled in Milestone 5's third plan (2026-12-04): the list says "a versioned file
+  format".
 
 ### Inside the core
 
-- **Timers.** The autosave and view-file delays name no clock. Proposed: every delay counts samples
-  of the audio clock, as the hold and repeat times do.
+- **Timers.** The autosave and view-file delays name no clock. Settled in Milestone 5's third plan
+  (2026-12-04): every delay counts samples of the audio clock, as the hold and repeat times do.
 - **Fixed table sizes.** How many projects and queue entries; the message when one is full.
   Proposed: none yet; each is a budget-profile entry. The library's 4,096 files and 1,024 folders
   are settled (Foundation).

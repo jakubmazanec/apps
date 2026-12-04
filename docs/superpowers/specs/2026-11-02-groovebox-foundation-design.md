@@ -364,11 +364,11 @@ need a parser, versioning and reloading for something that code changes already 
 
 - The core never touches files itself. It sends requests: "load file X into sample RAM", "read file
   X", whole or in pieces, "read the header of file X", "replace file Y with these parts, all or
-  nothing", "delete X", "rename X", "list folder Z" and "how much storage is free". A replace either
-  swaps the finished file in or leaves the old one untouched; the Project model says where each
-  request is used. The platform does the work and replies when it is done. The core keeps running
-  meanwhile, so loading the library at start-up and importing a file freeze neither the screen nor
-  the sound.
+  nothing", "delete X", "rename X to Y, replacing Y", "list folder Z" and "how much storage is
+  free". A replace either swaps the finished file in or leaves the old one untouched; the Project
+  model says where each request is used. The platform does the work and replies when it is done. The
+  core keeps running meanwhile, so loading the library at start-up and importing a file freeze
+  neither the screen nor the sound.
 - **Folders (owner's choice).** Writing a file makes the folders on its path. Deleting a file also
   removes the folders it leaves empty, never `samples` or `tmp`, so a folder with no files left
   vanishes. Deleting a folder removes it with everything in it, which is how start-up empties

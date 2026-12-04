@@ -164,10 +164,10 @@ which promises "everything will still be there, exactly as you left it":
 
 - the current pattern, by internal number;
 - the current track;
-- each track's selected sound, pad mode and octave;
+- each track's selected pad, an empty one too, or the sound picked on POOL when it sits on none of
+  the track's pads **(owner's choice, 2026-12-04)**, pad mode and octave;
 - the current screen and each screen's page;
-- the STEP and ROLL cursor (bar, step, and each screen's row) and view, and whether the view follows
-  the music;
+- the STEP and ROLL cursor (bar, step, and each screen's row) and view;
 - the sample picker's folder.
 
 Reopen a project, or restart the browser, and you see what you left: the same screen, bar and sound
@@ -176,7 +176,8 @@ stopped and disarmed), the clipboard, the undo step, any held button and the cur
 which Workflow A keeps only until the project closes. Each remembered item names things by number
 and falls back to its default when its target is gone. A new project has nothing remembered yet and
 opens on the STEP screen with track 1 (T1) selected and pad 1 selected on every track. The factory
-project, like a new one, has nothing remembered yet.
+project, like a new one, has nothing remembered yet. A lost or damaged view file opens the project
+as a new project opens, and nothing is said: no music was lost **(owner's choice)**.
 
 Which project was open last is a device setting, so starting up opens it (Workflow A).
 
@@ -536,22 +537,23 @@ copy of the small files.
 ### Layout of the internal storage
 
 ```
-groovebox                       a one-line marker with the format version
-settings, settings.prev         the device settings and their previous good copy
-samples/<folder>/<name>.wav     the library
-projects/<n>/project            everything but the notes and the view
-projects/<n>/project.prev       its previous good copy
-projects/<n>/view               where you were, saved lazily
-projects/<n>/pattern-<k>        one file per pattern that has notes, named by internal number
-tmp/                            half-written files, emptied at start-up
+settings, settings.prev           the device settings and their previous good copy
+samples/<folder>/<name>.wav       the library
+projects/<n>/project              everything but the notes and the view
+projects/<n>/project.prev         its previous good copy
+projects/<n>/view                 where you were, saved lazily
+projects/<n>/pattern-<k>          one file per pattern that has notes, named by internal number
+projects/<n>/pattern-<k>.damaged  a pattern file that failed its check, kept for a later tool
+tmp/                              half-written files, emptied at start-up
 ```
 
 Project numbers are never reused: NEW and COPY take the highest number so far plus one, Workflow A's
 "next number", and the number is written inside the project file too. The project file holds the
-pool, the pads, each track's effects and mix, tempo, signature, GRID, SWING, QUANTIZE, the master
-level and each pattern's record: internal number, position, length, "changed" and note count. It is
-a few kilobytes; a pattern file is 16 bytes per note plus its curves. The PROJECT screen is drawn
-from the folder names alone; a name chunk is reserved for typed names later.
+pool, the pads, each track's effects and mix, tempo, signature, QUANTIZE, the master level and each
+pattern's record: internal number, position, length, "changed" and note count. GRID and SWING join
+the list with their features. It is a few kilobytes; a pattern file is 16 bytes per note plus its
+curves. The PROJECT screen is drawn from the folder names alone; a name chunk is reserved for typed
+names later.
 
 ### Saving
 
@@ -561,50 +563,82 @@ a temp file and a rename on a file system that renames atomically and levels wea
 part 3. A saved file may still be lost to a power cut before the browser flushes it; accepted in
 part 1.
 
+The project and settings files keep a previous good copy: just before a new file replaces the old
+one, the old one is renamed to `.prev`, and if the replace fails the `.prev` is renamed back. Only
+an old file known to be good, one that was read or written good, is renamed; after a restore, or
+when there is no old file, the new file just replaces the old one and the good `.prev` stays.
+
 Autosave runs 2 seconds after the last change and at least every 10 seconds while changes continue,
 recording included **(my call)**: every save is of a consistent snapshot (a set of versions the
 screen side keeps hold of while it writes), so a save mid-pass is simply an earlier consistent
 state. Only files whose contents changed are written, pattern files first, then the project file,
 then deletions, so the only mismatch a crash can leave is a pattern file newer than its project. The
 view file waits 10 seconds and is also saved when you switch projects. Settings follow the same
-rule, so the volume knob does not rewrite them per click.
+rule, so the volume knob does not rewrite them per click. A change is any input the screen side
+takes once the project is open: a press, a release, a turn, a pad, a MIDI note, MIDI pressure or a
+drop. Delays count samples of the audio clock, as the hold and repeat times do. A file counts as
+changed when its bytes differ from those last read or written, judged by the CRC of the whole file,
+so a press that changes nothing writes nothing.
 
-If storage is full, the old file is untouched and the screen says "STORAGE FULL. NOT SAVED";
-importing a sample checks the free space on storage and in the sample RAM first, and keeps a storage
-reserve of 9 MB, the note memory (8 MB) plus 1 MB, so that a project with every note slot used can
-always be saved **(owner's choice)**. An import that would reach into the reserve is refused with
-"kick.wav not imported: storage full".
+If storage is full, the old file is untouched and the screen says "Storage full. Not saved" in red;
+any other failure of a save says "Not saved" in red. A save that fails ends there: what it did not
+finish stays unsaved and the next change tries again, and a failed replace changes nothing, since
+the old file comes back from `.prev` if it had been renamed. Importing a sample checks the free
+space on storage and in the sample RAM first, and keeps a storage reserve of 9 MB, the note memory
+(8 MB) plus 1 MB, so that a project with every note slot used can always be saved **(owner's
+choice)**. An import that would reach into the reserve is refused with "kick.wav not imported:
+storage full".
 
 ### Opening
 
-The loader has a rule for everything it can meet:
+The loader has a rule for everything it can meet, and every message below is red but the count of
+missing samples, which is in the accent (Look):
 
-- a project or settings file that fails its check is replaced by its `.prev` copy, with "RESTORED
-  FROM LAST SAVE";
-- a pattern file that fails is renamed `.damaged`, kept for a later tool, and shown as "PATTERN 3
-  DAMAGED";
-- a pattern whose record says it has notes but whose file is gone shows "PATTERN 5 MISSING"; no
+- a settings file that fails its check is replaced by its `.prev` copy, with "Settings restored from
+  last save"; when neither is good but one is there, the settings take their defaults, with
+  "Settings can't be read"; when neither is there, or the file is OLD, they take their defaults and
+  nothing is said;
+- a project file that fails its check is replaced by its `.prev` copy, with "Restored from last
+  save"; when both fail, both are gone or the file is OLD, the message is "Project 3 can't be
+  opened" and a fresh factory project opens under the next number (see "Starting up"), while the old
+  folder stays untouched; a restored project and a fresh factory project are saved at once;
+- a pattern file that fails its check is renamed `pattern-<k>.damaged`, kept for a later tool, and
+  the pattern is empty, with "Pattern 3 damaged";
+- a pattern whose record says it has notes but whose file is gone shows "Pattern 5 missing"; no
   record and no file is simply empty;
-- notes whose sound is not in the pool are dropped with "N NOTES OF A MISSING SOUND DROPPED";
+- notes whose sound is not in the pool are dropped with "4 notes of a missing sound dropped"; so are
+  notes in a bar past the pattern's length or at a place past the bar's end under the signature,
+  with "4 notes past a pattern's end dropped";
+- a pattern is named by its position, from 1; its note count comes from the notes kept and its
+  "changed" mark from its record;
 - pattern files no record mentions are deleted;
 - the view file names things by number and falls back to defaults for anything that is gone;
 - a file with another format version is OLD: listed, deletable, not opened;
-- a sound whose sample is not in the library is MISSING (see "A missing sample"); nothing is loaded
-  on opening, since the library is already in RAM.
+- a sound whose sample is in the library, found by its path ignoring case, is fitted to the file as
+  a repaired sound is; otherwise it is MISSING (see "A missing sample"), and the header counts the
+  missing paths, each once: "2 samples missing" or "1 sample missing"; nothing is loaded on opening,
+  since the library is already in RAM.
+
+Several problems at once: one shows in the header; two or more show in one box, a line each, closed
+with OK or CANCEL **(owner's choice)**.
 
 ### Chunks
 
 A file is a header (a magic word, the format version, the chunk count) and chunks: a tag, a length,
-the content padded to four bytes and a CRC-32 of its own. A damaged or unknown chunk is skipped with
-one warning and takes its default, so a broken view chunk never empties a pattern.
+the content padded to four bytes and a CRC-32 of its own, which covers the tag, the length and the
+content. An unknown tag is skipped. A file of another version is OLD; a wrong magic word, a file too
+short or a wrong CRC is damaged. A damaged chunk fails a project, settings or pattern file as a
+whole; in the view file it takes its defaults, so a broken view chunk never empties a pattern.
 
 Records are fixed-size and little-endian: a note is 16 bytes, bar and place 16-bit (a place runs to
-65,535 ticks; a 16/4 bar needs 30,720), length 32-bit; pressure curves sit in their own chunk,
-referenced from the note; strings are capped at 255 bytes for paths and 64 for names. Parameters are
-"ID = number" pairs nested in a chunk per sound and per effect slot, so every pair's owner is
-unambiguous; list choices are saved by a permanent key, never by the label, which stays free to
-change (a Foundation clarification). Notes are written in key order, so a file depends on the notes
-alone and the drift tests can fingerprint it.
+65,535 ticks; a 16/4 bar needs 30,720), length 32-bit; a note's curve points follow the note in its
+track's chunk, as the reader needs them before it inserts the note; strings are capped at 255 bytes
+for paths and 64 for names. Parameters are "ID = number" pairs nested in a chunk per sound and per
+effect slot, so every pair's owner is unambiguous; list choices are saved by a permanent key, never
+by the label, which stays free to change (a Foundation clarification). Notes are written in key
+order, so a file depends on the notes alone and the drift tests can fingerprint it. A sound's
+fingerprint is not written in part 1: only part 2's search for moved files reads it, and part 2
+changes the format anyway (see "Later, with the companion").
 
 One binary format for everything **(my call)**; the test build, which has a standard library, gets a
 dump tool that prints any file as text for inspection and diffing. A text format for the small files
@@ -617,17 +651,16 @@ WAV at 48 kHz and 16 bits, channels kept, as Sound decided, with the sampler chu
 new rate (loop ends inclusive, as the WAV rules say; loop types other than forward are read as
 forward) and one private chunk of our own before the audio data: the original file name and a
 fingerprint of the converted audio, BLAKE3 cut to 128 bits with the channel count in front **(my
-call)**, computed once at import and written into the sound that uses it too. A sound keeps it for
-finding a moved file in part 2 (see "Later, with the companion"); a dropped file is never compared
-by it, since a taken name is replaced (see "The library"). Names are trimmed and reduced on import
-to the letters the font draws, digits, space, dash, underscore and dot, so they survive Windows, FAT
-and the browser alike. A name loses its leading dots, so no name is hidden, and a folder name loses
-its trailing dots too, which Windows drops **(owner's choice)**. A file name keeps ".wav" and is cut
-at a character boundary to 64 bytes, a folder name to 32; a name with nothing left before ".wav"
-becomes "sample.wav" and a folder name with nothing left becomes "sample" **(owner's choice)**. A
-path has at most four folder levels: deeper files go into the fourth, so a path fits in 255 bytes.
-Two names differing only in case are the same name. The root note and loop points in the file are
-the defaults a new sound takes; the sound's own values live in the project.
+call)**, computed once at import. A dropped file is never compared by it, since a taken name is
+replaced (see "The library"). Names are trimmed and reduced on import to the letters the font draws,
+digits, space, dash, underscore and dot, so they survive Windows, FAT and the browser alike. A name
+loses its leading dots, so no name is hidden, and a folder name loses its trailing dots too, which
+Windows drops **(owner's choice)**. A file name keeps ".wav" and is cut at a character boundary to
+64 bytes, a folder name to 32; a name with nothing left before ".wav" becomes "sample.wav" and a
+folder name with nothing left becomes "sample" **(owner's choice)**. A path has at most four folder
+levels: deeper files go into the fourth, so a path fits in 255 bytes. Two names differing only in
+case are the same name. The root note and loop points in the file are the defaults a new sound
+takes; the sound's own values live in the project.
 
 ### Later, with the companion
 
@@ -635,28 +668,32 @@ In part 2 two builds will read the same files, and the format grows what part 1 
 independent review laid out: an "oldest version that can read it" number beside the writing version;
 unknown chunks carried forward on save by the platform, which has the old file and can stream them
 without a heap in the core; a "must not be lost" bit on chunks that makes an older reader open the
-project read-only; migrations with one pre-migration copy per project; a library index and finding
-moved files by fingerprint; chunk layouts that never change once shipped. The companion will read
-and write files by running the same core, not a second parser, and part 2 decides how it and the
-device avoid writing the same files at once; the format needs nothing for that beyond a sequence
-number in the file header, which is reserved now.
+project read-only; migrations with one pre-migration copy per project; a library index; a sound's
+fingerprint written into its chunk, which only the search for moved files by fingerprint reads;
+chunk layouts that never change once shipped. The companion will read and write files by running the
+same core, not a second parser, and part 2 decides how it and the device avoid writing the same
+files at once; the format needs nothing for that beyond a sequence number in the file header, which
+is reserved now.
 
 ## Projects and the library in use
 
 **Starting up** empties `tmp/`, loads the whole library from storage into RAM, folder by folder,
-then opens the project named in the settings, or the factory project (Workflow A) if there is none
-or it cannot be opened. While the library loads the header says "Loading library"; the project opens
-once it is done, so a project never meets a half-loaded library **(owner's choice)**. A library
-bigger than the sample RAM, possible only after a hardware change or a lowered budget, is loaded in
-the order SAMPLES lists it as far as it fits: the first file that does not fit and every file after
-it stay on storage unloaded and are marked "not loaded" on SAMPLES, even a smaller one that would
-fill the gap; one line says in red "Library too big. 3 files not loaded", and sounds that use those
-files are MISSING until something is deleted and the device restarts **(owner's choice)**. A file
-whose header is not this device's (damaged or foreign) is not loaded either, and neither is a file
-that has our private chunk but is not 16-bit at 48 kHz **(owner's choice)**; when the RAM did not
-run out, the line counts it as "1 file not loaded". Every file not loaded is listed in red as "not
-loaded" and can be deleted. If storage fails while the library is listed, the project opens with
-whatever has loaded and the header says in red "Library can't be read" instead of the count
+then opens the project named in the settings. When none is named, as at the first start, the factory
+project (Workflow A) opens as a new project under the next number, 1 on empty storage, and is saved
+at once with the settings naming it, like any project. When the project named cannot be opened, a
+fresh factory project opens the same way under the next number, and the broken project stays
+untouched **(owner's choice)**. While the library loads the header says "Loading library"; the
+project opens once it is done, so a project never meets a half-loaded library **(owner's choice)**.
+A library bigger than the sample RAM, possible only after a hardware change or a lowered budget, is
+loaded in the order SAMPLES lists it as far as it fits: the first file that does not fit and every
+file after it stay on storage unloaded and are marked "not loaded" on SAMPLES, even a smaller one
+that would fill the gap; one line says in red "Library too big. 3 files not loaded", and sounds that
+use those files are MISSING until something is deleted and the device restarts **(owner's choice)**.
+A file whose header is not this device's (damaged or foreign) is not loaded either, and neither is a
+file that has our private chunk but is not 16-bit at 48 kHz **(owner's choice)**; when the RAM did
+not run out, the line counts it as "1 file not loaded". Every file not loaded is listed in red as
+"not loaded" and can be deleted. If storage fails while the library is listed, the project opens
+with whatever has loaded and the header says in red "Library can't be read" instead of the count
 **(owner's choice)**. The library is listed and loaded again at every start, which takes about 7
 seconds for 300 files in the browser; that stays as it is in part 1 **(owner's choice)**.
 

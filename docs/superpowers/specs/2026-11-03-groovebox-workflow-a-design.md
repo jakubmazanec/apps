@@ -550,7 +550,9 @@ brings each project's own loudness back on load.
 ### Projects
 
 - **Autosave (owner's choice).** The open project saves itself shortly after every change; there is
-  no SAVE. Starting up opens the last project, or the factory project the first time.
+  no SAVE. Starting up opens the last project, or the factory project the first time as PROJECT 1,
+  saved like any project; whenever no project can be opened, a fresh factory project opens under the
+  next number **(owner's choice)**.
 - **PROJECT screen.** The list starts with NEW, then the projects, with the open one marked.
   - **OK on NEW** makes a new, empty project and opens it.
   - **OK on a project** opens a picker with OPEN, COPY and DELETE.

@@ -213,11 +213,13 @@ the owner "for now", expected to change with testing.
   sound's name like the rest of the transport. The items are 6 px apart and the last one ends at
   x 475.
 - **A message** replaces the transport group, in red for errors (Storage full. Not saved; kick.wav
-  not imported: library full; Library can't be read; Undo lost) and in the accent for notices (2
-  samples missing; Loading library; No unused sounds; Undo; Redo; Nothing to undo; Kick, bar 2
-  copied; Kick, 6 beats copied; Kick, 1 beat copied; 3 sounds copied; T2 copied; Nothing to copy;
-  Nothing to paste; No sound selected on T4), until a later press of a button clears it **(owner's
-  choice)**:
+  not imported: library full; Library can't be read; Undo lost; Restored from last save; Settings
+  restored from last save; Settings can't be read; Project 3 can't be opened; Pattern 3 damaged;
+  Pattern 5 missing; 4 notes of a missing sound dropped; 4 notes past a pattern's end dropped; Not
+  saved) and in the accent for notices (2 samples missing; Loading library; No unused sounds; Undo;
+  Redo; Nothing to undo; Kick, bar 2 copied; Kick, 6 beats copied; Kick, 1 beat copied; 3 sounds
+  copied; T2 copied; Nothing to copy; Nothing to paste; No sound selected on T4), until a later
+  press of a button clears it **(owner's choice)**:
   - The presses that clear it are the 22 function buttons, a step and an encoder push. The press
     that caused the message does not count, and the clearing press still acts. Pads, MIDI notes,
     turns and the volume do not clear it.
@@ -366,7 +368,13 @@ grid's left line, and nothing is drawn past the grid's end, as on STEP.
   "OK clears, Cancel keeps" or "OK deletes, Cancel keeps" (dim). A paste or a clear asks only for a
   pattern with notes, a delete always; unlike a track's paste, a pattern's paste asks whenever it
   replaces notes. One too big to keep for undo opens its line with "Can't undo.", as in "Can't undo.
-  Delete pattern 17?".
+  Delete pattern 17?". The problems box opens when two or more problems meet on opening, and lists
+  them one line each, in the colour the message has in the header, in this order: can't be opened,
+  restored, the settings' line, patterns damaged, patterns missing, notes of a missing sound, notes
+  past an end, the library's start-up line (such as "Library too big. 3 files not loaded"), samples
+  missing; then "OK closes" (dim). Patterns share a line: "Patterns 3 and 5 damaged", "Patterns 3, 5
+  and 9 damaged"; a line wider than 464 px is cut with "…". OK or CANCEL closes it **(owner's
+  choice)**.
 - **The NOTE panel** is a box over the main area of STEP or ROLL, as a question's is: 124 × 77 px at
   x 178, in the middle of the main area (y 96), filled black with a 1 px outline in the line grey.
   It holds the cell's four values as parameter items, 118 px wide and 18 px apart from (181, 99),
