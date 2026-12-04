@@ -62,7 +62,7 @@ use erase::Erasing;
 use held::{Held, Holder};
 use lanes::Lane;
 use notes::{Notes, Source};
-use open::{Opening, SavedFiles};
+use open::{Opening, ROOM, SavedFiles};
 use pages::{ItemDef, ItemKind, MENU, NOTE, PageDef, Pages, Picture, TIMING, pages};
 use problems::Problems;
 use record::Rec;
@@ -224,6 +224,9 @@ pub struct Control {
     startup: Option<StartUp>,
     /// The opening's job until the project is open (S10).
     opening: Option<Opening>,
+    /// Whether the audio part held sounds when the opening began: the factory project's, which
+    /// the opening's `ClearSounds` forgets (S18).
+    audio_sounds: bool,
     /// The open project's number, its folder `projects/<n>`.
     project_number: u32,
     /// What the opening found wrong (S16).
@@ -363,6 +366,7 @@ impl Control {
             started: false,
             startup: Some(StartUp::new()),
             opening: None,
+            audio_sounds: false,
             project_number: 0,
             problems: Problems::new(),
             written: [false; budget::PATTERNS],
@@ -514,10 +518,12 @@ impl Control {
     ///
     /// The first step starts the start-up's job, and a reply goes to it with `io`, the I/O buffer,
     /// as its request left it. When the job ends the opening's job starts, and the replies go to it
-    /// the same way (`opening_reply`); when that ends the project is open, with the first line of
-    /// what it found wrong as the header's message (`Problems::lines`). Until then every input is
-    /// dropped but a turn of the volume encoder, an output delay (which the control part keeps)
-    /// and a drop, whose files wait for the project.
+    /// the same way (`opening_reply`); when its last reply came, it sends the opened project to the
+    /// audio part, a part in each round while the message queue has `ROOM` (`send_part`, S18), and
+    /// once that is sent the project is open, with the first line of what it found wrong as the
+    /// header's message (`Problems::lines`). Until then every input is dropped but a turn of the
+    /// volume encoder, an output delay (which the control part keeps) and a drop, whose files wait
+    /// for the project.
     /// Then the import's job takes them, and the replies go to it with `io` and `ram`, the sample
     /// RAM; when it ends, its result is the header's message.
     /// A delete's job sends its `Delete` between two of the import's requests (`put_request`), and
@@ -624,6 +630,19 @@ impl Control {
             {
                 break;
             }
+            // While the room for a part is short, the events below go on, and are dropped.
+            if let Some(&Opening::Sending { sample, part }) = self.opening.as_ref()
+                && messages.free() >= ROOM
+            {
+                self.opening = self
+                    .send_part(part, sample, messages, versions, store)
+                    .map(|part| Opening::Sending { sample, part });
+                if self.opening.is_none() {
+                    self.opened(sample, messages);
+                    redraw = true;
+                }
+                continue;
+            }
             if self.relinking.is_some() {
                 self.relink(messages);
                 redraw = true;
@@ -684,15 +703,11 @@ impl Control {
                                 }
                             }
                         } else if self.opening.is_some() {
-                            if self.opening_reply(reply, io, store).is_break() {
-                                self.message = self.problems.lines().next().map(|(text, color)| {
-                                    HeaderMessage {
-                                        text,
-                                        color,
-                                        name: (0, 0),
-                                    }
-                                });
-                                self.start_import(sample, messages);
+                            if self
+                                .opening_reply(reply, sample, io, store, messages)
+                                .is_break()
+                            {
+                                self.opened(sample, messages);
                             }
                         } else if let Some((file, Deleting::Reply)) = self.delete {
                             self.deleted(file, tables);
@@ -2718,6 +2733,21 @@ impl Control {
             color,
             name: (0, 0),
         });
+    }
+
+    /// The project is open: the header's message is the first line of what the opening found wrong
+    /// (`Problems::lines`), and the import takes the files dropped meanwhile.
+    fn opened(&mut self, sample: u64, messages: &mut Producer<'_, Message, MESSAGE_QUEUE>) {
+        self.message = self
+            .problems
+            .lines()
+            .next()
+            .map(|(text, color)| HeaderMessage {
+                text,
+                color,
+                name: (0, 0),
+            });
+        self.start_import(sample, messages);
     }
 
     /// Starts the import on the files waiting once the project is open, unless it runs already.

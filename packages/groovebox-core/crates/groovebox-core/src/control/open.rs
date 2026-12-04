@@ -6,9 +6,16 @@ use super::Control;
 use super::problems::SettingsProblem;
 use crate::format::{Bad, Crc, HEADER, crc_of, read_chunks, read_header, take_chunk};
 use crate::library::name;
-use crate::project::Project;
+use crate::message::{
+    MAX_MESSAGES_PER_EVENT, MESSAGE_QUEUE, Message, MessageKind, NoteEngine, Target, VERSION_QUEUE,
+    Version,
+};
+use crate::param::{ENTRIES, Entry, Scope};
 use crate::project::file::{read_project, read_settings};
-use crate::project::pool::{Engine, Sample};
+use crate::project::pool::{Engine, SOUND_DEFAULTS, SOUND_VALUES, Sample};
+use crate::project::track::Track;
+use crate::project::{FOUR_FOUR, Project};
+use crate::queue::Producer;
 use crate::storage::{Path, Reply, Request, Status};
 use crate::store::curve::CURVE;
 use crate::store::file::PatternReader;
@@ -60,7 +67,30 @@ pub(super) enum Opening {
     Damaged {
         position: u16,
     },
+    /// The messages of the opened project, stamped `sample`, from `part` on (S18).
+    Sending {
+        sample: u64,
+        part: Part,
+    },
 }
+
+/// What the sending sends next (S18): the audio part forgets its sounds, each sound goes in turn,
+/// then each track's values and each of its slots, the project's values and last the current
+/// pattern's meter and trees.
+#[derive(Clone, Copy)]
+pub(super) enum Part {
+    Clear,
+    Sound(usize),
+    Track(u8),
+    Slot { track: u8, slot: u8 },
+    Mix,
+    Pattern,
+}
+
+/// The room the sending asks for before each part: a sound's `NewSound`, its values and its
+/// engine, and the room an event needs beyond them, so that the step still reaches the inputs,
+/// which it drops until the project is sent.
+pub(super) const ROOM: usize = SOUND_VALUES + 2 + MAX_MESSAGES_PER_EVENT;
 
 /// What the sweep waits for (S7): the page of the open project's folder from entry `from`, or the
 /// `Delete` of the file at entry `from`, `pattern-<number>`, which no listed record with notes
@@ -106,6 +136,7 @@ fn take_project(
 impl Control {
     /// Starts the opening once the start-up loaded the library.
     pub(super) fn start_opening(&mut self, io: &[u8]) {
+        self.audio_sounds = !self.project.pool.sounds().is_empty();
         let _ = self.wait_for(
             Some(Opening::Settings {
                 prev: false,
@@ -115,15 +146,19 @@ impl Control {
         );
     }
 
-    /// Takes the reply to the opening's request, with `io` as the request left it, and moves on:
-    /// it continues while it has another request to wait for, and breaks once the project is
-    /// open. A `Read` asks for the whole buffer from the first byte not yet taken, and a file ends
-    /// at the first `Read` that gives less.
+    /// Takes the reply to the opening's request, which came at `sample`, with `io` as the request
+    /// left it, and moves on: it continues while it has another request to wait for or a project
+    /// to send, and breaks once the project is open. A `Read` asks for the whole buffer from the
+    /// first byte not yet taken, and a file ends at the first `Read` that gives less. The settings
+    /// tell the audio part each device value it does not hold yet. A fresh factory project is open
+    /// at once: the audio part holds it from power-on.
     pub(super) fn opening_reply(
         &mut self,
         reply: Reply,
+        sample: u64,
         io: &[u8],
         store: &mut Store<'_>,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
     ) -> ControlFlow<()> {
         let page = &io[..reply.value.min(io.len() as u64) as usize];
         let ended = page.len() < io.len();
@@ -136,7 +171,15 @@ impl Control {
                 };
                 match read {
                     Ok(settings) => {
-                        self.settings = settings;
+                        // The audio part holds what the control part held before the file.
+                        let heard = core::mem::replace(&mut self.settings, settings);
+                        self.send_unlike(
+                            Scope::Device,
+                            Target::Device,
+                            |entry| heard.get(entry.id),
+                            sample,
+                            messages,
+                        );
                         if prev {
                             self.problems.settings = Some(SettingsProblem::Restored);
                         } else {
@@ -239,7 +282,7 @@ impl Control {
             }
             Opening::Sweep(sweep) => match self.sweep(sweep, reply, io) {
                 Some(sweep) => Some(Opening::Sweep(sweep)),
-                None => self.read_pattern(0),
+                None => Some(self.read_pattern(0, sample)),
             },
             Opening::Pattern {
                 position,
@@ -293,7 +336,7 @@ impl Control {
                     None if reply.status == Status::Missing => {
                         self.problems.missing.add(position);
                         self.project.patterns[slot].notes = 0;
-                        self.read_pattern(position + 1)
+                        Some(self.read_pattern(position + 1, sample))
                     }
                     Some(Ok(taken)) if !unfit && !ended && taken > 0 => Some(Opening::Pattern {
                         position,
@@ -310,7 +353,7 @@ impl Control {
                         self.problems.past_end_notes += past_end;
                         // A file that held dropped notes no longer holds the pattern's notes.
                         self.written[slot] = missing_sound + past_end == 0;
-                        self.read_pattern(position + 1)
+                        Some(self.read_pattern(position + 1, sample))
                     }
                     _ => {
                         let pattern = &mut self.project.patterns[slot];
@@ -324,7 +367,8 @@ impl Control {
                     }
                 }
             }
-            Opening::Damaged { position } => self.read_pattern(position + 1),
+            Opening::Damaged { position } => Some(self.read_pattern(position + 1, sample)),
+            Opening::Sending { .. } => unreachable!("the sending waits for no reply"),
         };
         self.wait_for(next, io)
     }
@@ -370,6 +414,11 @@ impl Control {
                 from: pattern(position, ""),
                 to: pattern(position, ".damaged"),
             },
+            // The sending asks the storage for nothing.
+            Opening::Sending { .. } => {
+                self.opening = Some(opening);
+                return ControlFlow::Continue(());
+            }
         });
         self.opening = Some(opening);
         ControlFlow::Continue(())
@@ -435,18 +484,150 @@ impl Control {
     }
 
     /// Waits for the file of the first pattern from list position `from` on whose record has notes;
-    /// none after the last.
-    fn read_pattern(&mut self, from: u16) -> Option<Opening> {
-        let position = (from..self.project.list.len()).find(|&position| {
+    /// after the last it starts the sending, stamped `sample`.
+    fn read_pattern(&mut self, from: u16, sample: u64) -> Opening {
+        let Some(position) = (from..self.project.list.len()).find(|&position| {
             self.project.patterns[usize::from(self.project.list.slot(position))].notes > 0
-        })?;
-        Some(Opening::Pattern {
+        }) else {
+            return Opening::Sending {
+                sample,
+                part: if self.audio_sounds {
+                    Part::Clear
+                } else {
+                    Part::Sound(0)
+                },
+            };
+        };
+        Opening::Pattern {
             position,
             at: 0,
             reader: PatternReader::new(),
             missing_sound: 0,
             past_end: 0,
-        })
+        }
+    }
+
+    /// Sends `part` of the opened project, stamped `sample`, and gives the part after it, none
+    /// once the project is sent. The audio part holds a new project's values (S18), so each
+    /// sound, track value and slot value goes only where it differs from them.
+    pub(super) fn send_part(
+        &mut self,
+        part: Part,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) -> Option<Part> {
+        match part {
+            Part::Clear => {
+                self.send(sample, MessageKind::ClearSounds, messages);
+                Some(Part::Sound(0))
+            }
+            Part::Sound(index) => {
+                let Some(sound) = self
+                    .project
+                    .pool
+                    .sounds()
+                    .get(index)
+                    .map(|sound| sound.number)
+                else {
+                    return Some(Part::Track(0));
+                };
+                self.send(sample, MessageKind::NewSound { sound }, messages);
+                self.send_values(sound, &SOUND_DEFAULTS, NoteEngine::Synth, sample, messages);
+                Some(Part::Sound(index + 1))
+            }
+            Part::Track(track) => {
+                self.send_unlike(
+                    Scope::Track,
+                    Target::Track(track),
+                    |entry| entry.default,
+                    sample,
+                    messages,
+                );
+                // As `set_on` does for a mute.
+                self.player
+                    .mute(track, self.project.tracks[usize::from(track)].muted());
+                Some(Part::Slot { track, slot: 0 })
+            }
+            Part::Slot { track, slot } => {
+                let effect =
+                    self.project.tracks[usize::from(track)].slots[usize::from(slot)].effect;
+                if effect != Track::new().slots[usize::from(slot)].effect {
+                    self.send(
+                        sample,
+                        MessageKind::SlotEffect {
+                            track,
+                            slot,
+                            effect,
+                        },
+                        messages,
+                    );
+                }
+                self.send_unlike(
+                    Scope::Slot,
+                    Target::Slot { track, slot },
+                    |entry| entry.default,
+                    sample,
+                    messages,
+                );
+                Some(match (track, slot) {
+                    (_, ..5) => Part::Slot {
+                        track,
+                        slot: slot + 1,
+                    },
+                    (..3, _) => Part::Track(track + 1),
+                    _ => Part::Mix,
+                })
+            }
+            Part::Mix => {
+                self.send_unlike(
+                    Scope::Project,
+                    Target::Project,
+                    |entry| entry.default,
+                    sample,
+                    messages,
+                );
+                Some(Part::Pattern)
+            }
+            Part::Pattern => {
+                let pattern = self.project.patterns[usize::from(self.playing)];
+                if (pattern.bars, self.project.signature) != (1, FOUR_FOUR) {
+                    self.send_meter(sample, messages, store);
+                }
+                for (track, tree) in (0..).zip(pattern.tracks) {
+                    if tree != Tree(None) {
+                        self.publish(track, tree, false, sample, versions, store);
+                    }
+                }
+                None
+            }
+        }
+    }
+
+    /// Sends a `SetParam` of `target` for each entry of `scope` whose value is not `unlike`'s.
+    fn send_unlike(
+        &mut self,
+        scope: Scope,
+        target: Target,
+        unlike: impl Fn(&Entry) -> i32,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+    ) {
+        for entry in ENTRIES.iter().filter(|entry| entry.scope == scope) {
+            let value = self.value_of(target, entry.id);
+            if value != unlike(entry) {
+                self.send(
+                    sample,
+                    MessageKind::SetParam {
+                        target,
+                        id: entry.id,
+                        value,
+                    },
+                    messages,
+                );
+            }
+        }
     }
 
     /// The path of `name` in the open project's folder.

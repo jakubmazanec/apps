@@ -1,15 +1,17 @@
 //! Opening the last project at start-up: the settings, the project, its view and its pattern files,
 //! each repaired or reported (S10 to S17).
 
-use super::pattern::{count, entered, notes_in, put, ready};
+use super::pattern::{count, entered, notes_in, put, ready, versions};
 use super::sample_sounds::{KICK, library, sample_on};
 use super::step_view::on_tracks;
 use super::*;
 use crate::format::HEADER;
 use crate::library::wav::{self, Encoding};
-use crate::param::END;
+use crate::param::{DELAY_TIME, END};
 use crate::project::FOUR_FOUR;
 use crate::project::file::{write_project, write_settings};
+use crate::project::pool::SOUND_DEFAULTS;
+use crate::sequencer::Meter;
 use crate::storage::Path;
 use crate::store::curve::{self, Curve};
 use crate::store::file::PatternWriter;
@@ -814,4 +816,259 @@ fn the_seeded_rig_opens_an_empty_saved_project() {
     assert!(rig.control.project.pool.sounds().is_empty());
     assert_eq!(said(&rig), None);
     assert!(rig.control.files.project.is_some() && rig.control.files.settings.is_some());
+}
+
+/// The messages sent so far, without their numbers and samples.
+fn kinds(rig: &mut Rig<'_>) -> Vec<MessageKind> {
+    rig.sent().into_iter().map(|message| message.kind).collect()
+}
+
+fn set(target: Target, id: ParamId, value: i32) -> MessageKind {
+    MessageKind::SetParam { target, id, value }
+}
+
+/// `rig` as the device starts it: from the factory project, whose sounds the audio part holds.
+fn as_device(mut rig: Rig<'_>) -> Rig<'_> {
+    rig.control.project = const { Project::factory() };
+    rig
+}
+
+#[test]
+fn an_opened_project_is_sent_to_the_audio_part() {
+    let source_queue = Queue::new();
+    let mut source = Rig::with_files(&source_queue, &library());
+    source.open();
+    let first = source.synth_on(0);
+    let second = source.synth_on(1);
+    let kick = sample_on(&mut source, 2, KICK.file);
+    let project = &mut source.control.project;
+    project.pool.get_mut(first).unwrap().set(CUTOFF.id, 5_000);
+    project.tracks[1].set(TRACK_LEVEL.id, 30_000);
+    project.tracks[1].slots[2] = Slot::new(Effect::Delay);
+    project.tracks[1].slots[2].set(DELAY_TIME.id, 1_920);
+    project.tracks[2].set(MUTE.id, 1);
+    project.tempo = 9_800;
+    project.patterns[0].bars = 2;
+    for track in 0..4 {
+        put(&mut source, 0, track, &[entered(0, first, 60)]);
+    }
+    // Another pattern's notes are not sent.
+    put(&mut source, 1, 0, &[entered(4, second, 62)]);
+    let mut files = saved(&source, 3);
+    files.push(settings_at("settings", 3, 4));
+    files.extend(library().map(|(path, bytes)| (String::from(path), bytes)));
+    let queue = Queue::new();
+    let mut rig = as_device(holding(&queue, &files));
+
+    rig.open();
+
+    let sent = rig.sent();
+    let pool = &source.control.project.pool;
+    let kick_values = ENTRIES
+        .iter()
+        .filter(|entry| entry.scope == Scope::Sound)
+        .zip(pool.get(kick).unwrap().values)
+        .zip(SOUND_DEFAULTS)
+        .filter(|&((_, value), default)| value != default)
+        .map(|((entry, value), _)| set(Target::Sound(kick), entry.id, value));
+    let mut expected = std::vec![
+        MessageKind::ClearSounds,
+        MessageKind::NewSound { sound: first },
+        set(Target::Sound(first), CUTOFF.id, 5_000),
+        MessageKind::NewSound { sound: second },
+        MessageKind::NewSound { sound: kick },
+    ];
+    expected.extend(kick_values);
+    expected.extend([
+        MessageKind::SoundEngine {
+            sound: kick,
+            engine: NoteEngine::Sample(Some(KICK)),
+        },
+        set(Target::Track(1), TRACK_LEVEL.id, 30_000),
+        MessageKind::SlotEffect {
+            track: 1,
+            slot: 2,
+            effect: Effect::Delay,
+        },
+        set(Target::Slot { track: 1, slot: 2 }, DELAY_TIME.id, 1_920),
+        set(Target::Track(2), MUTE.id, 1),
+        set(Target::Project, TEMPO.id, 9_800),
+        MessageKind::Meter {
+            meter: Meter {
+                tick: 0,
+                bar: 0,
+                bars: 2,
+                signature: FOUR_FOUR,
+            },
+        },
+    ]);
+    assert_eq!(
+        sent.iter().map(|message| message.kind).collect::<Vec<_>>(),
+        expected
+    );
+    assert!(expected.contains(&set(Target::Sound(kick), END.id, 4_799)));
+    // Then the four trees of pattern 1, numbered after the messages.
+    let trees = rig.control.project.patterns[0].tracks;
+    assert!(trees.iter().all(|&tree| tree != Tree(None)));
+    let versions: Vec<_> = versions(&mut rig)
+        .into_iter()
+        .map(|version| (version.number, version.track, version.tree, version.queued))
+        .collect();
+    let next = sent.len() as u32;
+    assert_eq!(
+        versions,
+        (0..4)
+            .map(|track| (
+                next + u32::from(track),
+                track,
+                trees[usize::from(track)],
+                false
+            ))
+            .collect::<Vec<_>>()
+    );
+    assert!((0..4).all(|track| rig.control.player.tree(track) == trees[usize::from(track)]));
+    assert_eq!(said(&rig), None);
+}
+
+#[test]
+fn an_empty_saved_project_sends_nothing() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+}
+
+#[test]
+fn an_empty_saved_project_opened_from_the_factory_project_only_clears_the_sounds() {
+    let queue = Queue::new();
+    let mut rig = as_device(Rig::with_files(&queue, &[]));
+
+    rig.open();
+
+    assert_eq!(kinds(&mut rig), [MessageKind::ClearSounds]);
+    assert_eq!(versions(&mut rig), []);
+}
+
+#[test]
+fn a_fresh_factory_project_sends_nothing() {
+    let queue = Queue::new();
+    let mut rig = as_device(Rig::unseeded(&queue, &[]));
+
+    rig.open();
+
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+    // A project that cannot be opened leaves the factory project too.
+    let mut files = two_patterns_files();
+    file(&mut files, "projects/3/project")[HEADER + 8] ^= 1;
+    let queue = Queue::new();
+    let mut rig = as_device(holding(&queue, &files));
+
+    rig.open();
+
+    assert_eq!(said(&rig), Some(("Project 3 can't be opened", RECORD)));
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+}
+
+#[test]
+fn the_sending_waits_for_room() {
+    let source_queue = Queue::new();
+    let mut source = Rig::new(&source_queue);
+    let sounds: Vec<_> = (0..200)
+        .map(|index| {
+            let pool = &mut source.control.project.pool;
+            let sound = pool.new_synth().unwrap();
+            pool.get_mut(sound).unwrap().set(CUTOFF.id, 1_000 + index);
+            sound
+        })
+        .collect();
+    let mut files = saved(&source, 3);
+    files.push(settings_at("settings", 3, 4));
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    // The queue fills before every sound is sent, and the opening goes on. An input meanwhile is
+    // dropped, not kept for later.
+    rig.settle(10);
+    assert!(rig.control.opening.is_some());
+    rig.press(12, Button::Play);
+    rig.step(13);
+
+    assert!(rig.control.opening.is_some());
+    let mut sent = kinds(&mut rig);
+    assert!(sent.len() > 100 && sent.len() < 400);
+
+    rig.step(14);
+
+    assert!(rig.control.opening.is_none());
+    sent.extend(kinds(&mut rig));
+    let expected: Vec<_> = sounds
+        .iter()
+        .zip(1_000..)
+        .flat_map(|(&sound, cutoff)| {
+            [
+                MessageKind::NewSound { sound },
+                set(Target::Sound(sound), CUTOFF.id, cutoff),
+            ]
+        })
+        .collect();
+    assert_eq!(sent, expected);
+    assert_eq!(rig.control.player.run(), None);
+    assert_eq!(said(&rig), None);
+}
+
+#[test]
+fn a_saved_volume_is_sent_at_the_opening_unless_a_turn_sent_it() {
+    let volume = OUTPUT_VOLUME.default + 2 * 512;
+    let mut settings = DeviceSettings::new();
+    settings.last_project = 1;
+    settings.next_project = 2;
+    settings.set(OUTPUT_VOLUME.id, volume);
+    let mut out = [0; 128];
+    let size = write_settings(&settings, &mut out);
+    let files = [("settings", out[..size].to_vec())];
+    let queue = Queue::new();
+    let mut rig = Rig::with_files(&queue, &files);
+
+    rig.open();
+
+    let sent = set(Target::Device, OUTPUT_VOLUME.id, volume);
+    assert_eq!(kinds(&mut rig), [sent]);
+    // The volume turned to it while the library loaded was told to the audio part by the turn.
+    let queue = Queue::new();
+    let mut rig = Rig::with_files(&queue, &files);
+    rig.step(1);
+    for _ in 0..2 {
+        rig.serve(0);
+        rig.step(1);
+    }
+    rig.turn(2, VOLUME, 2);
+    rig.step(3);
+
+    rig.open();
+
+    assert_eq!(kinds(&mut rig), [sent]);
+}
+
+#[test]
+fn the_control_parts_own_sequencer_mutes_a_track_the_opened_project_mutes() {
+    for muted in [false, true] {
+        let source_queue = Queue::new();
+        let mut source = Rig::new(&source_queue);
+        let synth = source.synth_on(0);
+        put(&mut source, 0, 0, &[entered(0, synth, 60)]);
+        source.control.project.tracks[0].set(MUTE.id, i32::from(muted));
+        let mut files = saved(&source, 3);
+        files.push(settings_at("settings", 3, 4));
+        let queue = Queue::new();
+        let mut rig = holding(&queue, &files);
+        rig.open();
+
+        rig.press(1_000, Button::Play);
+        rig.step(1_001);
+
+        assert_eq!(rig.control.player.sounding().count(), usize::from(!muted));
+    }
 }

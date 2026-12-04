@@ -399,7 +399,22 @@ fn before_the_project_opens_only_the_volume_acts() {
 
     assert_eq!(rig.sent(), [message(0, 40, volume(45_875 - 512))]);
     rig.open();
-    assert_eq!(rig.sent(), []);
+    // The saved settings hold the default volume, so the audio part hears it again, and the
+    // project that opened replaces the pool the audio part held.
+    assert_eq!(
+        rig.sent(),
+        [
+            message(1, 50, volume(45_875)),
+            message(2, 50, MessageKind::ClearSounds),
+            message(
+                3,
+                50,
+                MessageKind::NewSound {
+                    sound: SoundNumber(1)
+                }
+            ),
+        ]
+    );
     assert_eq!(rig.control.view.screen, view::Screen::Step);
     assert_eq!(rig.track().selected_pad, Some(0));
     assert!(shows_frame(

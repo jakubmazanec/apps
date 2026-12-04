@@ -108,6 +108,9 @@ pub enum MessageKind {
     DeleteSound {
         sound: SoundNumber,
     },
+    /// The audio part forgets every sound; their voices fade out within the chunk, as a deleted
+    /// sound's do (S18).
+    ClearSounds,
     /// From this chunk on the audio part reads blocks through block table `version`, 0 or 1.
     UseTable {
         version: u8,

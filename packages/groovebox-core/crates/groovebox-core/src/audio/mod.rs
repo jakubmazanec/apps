@@ -93,12 +93,13 @@ impl Audio {
     /// and the others play their sound's engine; a beat starts the click while the metronome is on,
     /// and a count-in's beat whatever it says (S4).
     /// It then adds up each track's voices and the last chunk of each voice a new note took or
-    /// choked or a `ForgetSample`, `DeleteSound` or `Silence` faded into its bus, sends each bus
-    /// through its track's effect slots and multiplies it by its track's level, adds the buses and
-    /// multiplies the sum by the master level, adds the preview and the click at the metronome
-    /// level, soft-clips the sum and multiplies it by the output volume; every level moves in a
-    /// line across the chunk. The slots follow the tempo of the latest `Play`, `Tempo` or
-    /// `SetParam` of TEMPO, and a `Silence` clears them; the fades of its chunk go around them.
+    /// choked or a `ForgetSample`, `DeleteSound`, `ClearSounds` or `Silence` faded into its bus,
+    /// sends each bus through its track's effect slots and multiplies it by its track's level,
+    /// adds the buses and multiplies the sum by the master level, adds the preview and the click
+    /// at the metronome level, soft-clips the sum and multiplies it by the output volume; every
+    /// level moves in a line across the chunk. The slots follow the tempo of the latest `Play`,
+    /// `Tempo` or `SetParam` of TEMPO, and a `Silence` clears them; the fades of its chunk go
+    /// around them.
     ///
     /// It takes a message or a version only while the report queue has room for its report and
     /// never waits: one it leaves stays in its queue, in order, for a later chunk start. It counts
@@ -156,6 +157,10 @@ impl Audio {
                     MessageKind::DeleteSound { sound } => {
                         self.voices.delete(sound, &mut fades);
                         self.sounds.remove(sound);
+                    }
+                    MessageKind::ClearSounds => {
+                        self.voices.silence(&mut fades);
+                        self.sounds.clear();
                     }
                     MessageKind::SetParam {
                         target: Target::Sound(sound),
@@ -2505,6 +2510,35 @@ mod tests {
         assert_eq!(fade[CHUNK - 1], 0.0);
         assert!(is_silent(&out[96..]));
         assert_eq!(rig.audio.voices.sounding(), 0);
+    }
+
+    #[test]
+    fn clear_sounds_forgets_every_sound_and_fades_its_voices() {
+        let (messages, reports) = (Queue::new(), Queue::new());
+        let mut rig = Rig::new(&messages, &reports);
+        rig.audio.sounds = Sounds::factory();
+        rig.send(0, 0, note_on(0));
+        rig.send(1, 64, MessageKind::ClearSounds);
+        rig.send(2, 64, new_sound(1));
+        rig.send(3, 64, set_cutoff(1, 100));
+        rig.send(4, 160, note_on(1));
+
+        let out = rig.render(320);
+
+        assert!(!is_silent(&out[..64]));
+        let fade = &out[64..96];
+        assert!(!is_silent(fade));
+        assert_eq!(fade[CHUNK - 1], 0.0);
+        assert!(is_silent(&out[96..160]));
+        assert!(!rig.audio.sounds.holds(SoundNumber(2)));
+        assert_eq!(cutoff(&rig, 1), 100);
+        // Sound 1 plays the new values, as a new audio part given the same messages does.
+        let (messages, reports) = (Queue::new(), Queue::new());
+        let mut alone = Rig::new(&messages, &reports);
+        alone.send(0, 0, new_sound(1));
+        alone.send(1, 0, set_cutoff(1, 100));
+        alone.send(2, 160, note_on(0));
+        assert_eq!(bits(&out[160..]), bits(&alone.render(320)[160..]));
     }
 
     #[test]

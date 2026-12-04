@@ -74,6 +74,12 @@ impl Sounds {
         self.removed[self.find(sound)] = true;
     }
 
+    /// Forgets every sound.
+    pub fn clear(&mut self) {
+        self.length = 0;
+        self.removed = [false; budget::POOL_SOUNDS];
+    }
+
     /// Whether the audio part holds `sound`: it was added and not removed.
     pub fn holds(&self, sound: SoundNumber) -> bool {
         self.slot(sound).is_some()
