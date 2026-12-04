@@ -465,7 +465,8 @@ impl View {
                 }
                 self.step_view.first_lane = usize::from(first_lane);
                 let (pitch, top) = (fields.u8()?, fields.u8()?);
-                if pitch <= HIGHEST && top <= HIGHEST {
+                let rows_kept = pitch <= HIGHEST && top <= HIGHEST;
+                if rows_kept {
                     self.roll.pitch = pitch;
                     self.roll.top = top;
                 }
@@ -485,6 +486,13 @@ impl View {
                     if octave <= MAX_OCTAVE {
                         track.octave = octave;
                     }
+                }
+                // `keep_roll_view` centres the rows again once these differ from `shows`.
+                if rows_kept {
+                    self.roll.shows = (
+                        project.track,
+                        project.tracks[usize::from(project.track)].selected_sound,
+                    );
                 }
                 if let Some(folder) = library.find_folder(fields.text()?) {
                     self.sample_picker.folder = Some(folder);
@@ -771,6 +779,7 @@ mod tests {
         project.tracks[0].mode = PadMode::Keys;
         project.tracks[0].octave = 3;
         project.tracks[3].select(11);
+        project.tracks[2].select_sound(SoundNumber(3));
         project.tracks[3].octave = 8;
         let mut view = View::new();
         view.screen = Screen::Roll;
@@ -784,12 +793,15 @@ mod tests {
         };
         view.roll.pitch = 50;
         view.roll.top = 61;
+        // What ROLL last centred on, so that it does not centre again and move the rows.
+        view.roll.shows = (2, Some(SoundNumber(3)));
         view.sample_picker.folder = library.find_folder("samples/drums/");
         assert!(view.sample_picker.folder.is_some());
 
         let (read, fresh) = round_trip(&view, &project, &library);
 
         assert_eq!(read, view);
+        assert_eq!(read.roll.shows, (2, Some(SoundNumber(3))));
         assert_eq!(*fresh, *project);
     }
 

@@ -485,6 +485,33 @@ fn an_empty_pad_leaves_roll_on_its_row() {
 }
 
 #[test]
+fn a_reopened_roll_keeps_the_rows_it_was_left_on() {
+    let queue = Queue::new();
+    let (mut rig, [bass, ..]) = on_t2(&queue);
+    bass_notes(&mut rig, bass);
+    rig.control.view.screen = view::Screen::Roll;
+    rig.control.view.roll.pitch = 50;
+    rig.control.view.roll.top = 57;
+    let mut file = [0; 256];
+    let size = rig
+        .control
+        .view
+        .write_to(&rig.control.project, &rig.control.library, &mut file);
+
+    rig.control.view = view::View::new();
+    rig.control.view.read_from(
+        &file[..size],
+        &mut rig.control.project,
+        &rig.control.library,
+    );
+    assert_eq!(row(&rig), (50, 57));
+
+    // The control part keeps ROLL's view after every event, and Bass is selected on T2.
+    rig.step(10);
+    assert_eq!(row(&rig), (50, 57));
+}
+
+#[test]
 fn the_header_names_roll_only() {
     let queue = Queue::new();
     let (mut rig, _) = on_t2(&queue);
