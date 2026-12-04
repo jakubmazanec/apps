@@ -10,6 +10,7 @@ use crate::store::Tree;
 use pool::{Pool, SOUND_DEFAULTS, SOUND_VALUES, Sound, SoundNumber};
 use track::Track;
 
+pub mod file;
 pub mod name;
 pub mod pool;
 pub mod settings;
@@ -39,6 +40,21 @@ pub struct PatternList {
 }
 
 impl PatternList {
+    /// Slots 0 to `len - 1` in order.
+    ///
+    /// # Panics
+    ///
+    /// When `len` is more than `budget::PATTERNS`.
+    pub const fn first(len: u16) -> Self {
+        let mut slots = [0; budget::PATTERNS];
+        let mut slot = 0;
+        while slot < len {
+            slots[slot as usize] = slot;
+            slot += 1;
+        }
+        Self { slots, len }
+    }
+
     #[expect(
         clippy::len_without_is_empty,
         reason = "a project always lists at least 16 patterns, so nothing asks"

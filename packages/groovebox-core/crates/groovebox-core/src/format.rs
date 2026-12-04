@@ -134,6 +134,80 @@ pub fn take_chunk(bytes: &[u8]) -> Option<Result<Chunk<'_>, Bad>> {
     )))
 }
 
+/// A file of one chunk, `out` large enough for it: the bytes it takes.
+pub fn put_file(out: &mut [u8], tag: Tag, length: usize, content: impl FnOnce(&mut [u8])) -> usize {
+    write_header(out, 1);
+    HEADER
+        + put_chunk(&mut out[HEADER..], tag, length, content)
+            .expect("the buffer holds the whole file")
+}
+
+/// Hands the tag and content of each chunk of the whole `file` to `chunk`. A file with fewer chunks
+/// than its header counts, a cut or failing chunk, or bytes after the last chunk is damaged.
+pub fn read_chunks(
+    file: &[u8],
+    mut chunk: impl FnMut(Tag, &[u8]) -> Result<(), Bad>,
+) -> Result<(), Bad> {
+    let chunks = read_header(file)?;
+    let mut rest = &file[HEADER..];
+    for _ in 0..chunks {
+        let (tag, content, size) = take_chunk(rest).ok_or(Bad::Damaged)??;
+        chunk(tag, content)?;
+        rest = &rest[size..];
+    }
+    if rest.is_empty() {
+        Ok(())
+    } else {
+        Err(Bad::Damaged)
+    }
+}
+
+/// Writes a chunk's content from its start.
+pub struct Writer<'a>(pub &'a mut [u8]);
+
+impl Writer<'_> {
+    pub fn put(&mut self, bytes: &[u8]) {
+        let (head, rest) = core::mem::take(&mut self.0).split_at_mut(bytes.len());
+        head.copy_from_slice(bytes);
+        self.0 = rest;
+    }
+
+    /// A length byte, then the bytes of `text`.
+    pub fn text(&mut self, text: &str) {
+        self.put(&[text.len() as u8]);
+        self.put(text.as_bytes());
+    }
+}
+
+/// Reads a chunk's content from its start; a chunk too short for what it is asked is damaged.
+pub struct Reader<'a>(pub &'a [u8]);
+
+impl<'a> Reader<'a> {
+    pub fn bytes(&mut self, length: usize) -> Result<&'a [u8], Bad> {
+        let (head, rest) = self.0.split_at_checked(length).ok_or(Bad::Damaged)?;
+        self.0 = rest;
+        Ok(head)
+    }
+
+    pub fn u8(&mut self) -> Result<u8, Bad> {
+        Ok(self.bytes(1)?[0])
+    }
+
+    pub fn u16(&mut self) -> Result<u16, Bad> {
+        Ok(u16::from_le_bytes(self.bytes(2)?.try_into().unwrap()))
+    }
+
+    pub fn u32(&mut self) -> Result<u32, Bad> {
+        Ok(u32::from_le_bytes(self.bytes(4)?.try_into().unwrap()))
+    }
+
+    /// What `Writer::text` wrote.
+    pub fn text(&mut self) -> Result<&'a str, Bad> {
+        let length = self.u8()?;
+        core::str::from_utf8(self.bytes(usize::from(length))?).map_err(|_| Bad::Damaged)
+    }
+}
+
 /// Every chunk of `file` as text, for inspection and diffing in tests.
 #[cfg(test)]
 pub fn dump(file: &[u8]) -> std::string::String {
@@ -279,6 +353,57 @@ mod tests {
             None
         );
         assert_eq!(put_chunk(&mut out, *b"TEST", 5, |_| {}), Some(20));
+    }
+
+    #[test]
+    fn a_reader_takes_from_the_front_and_a_short_chunk_is_damaged() {
+        let mut out = [0; 10];
+        let mut writer = Writer(&mut out);
+        writer.put(&[1]);
+        writer.put(&2u16.to_le_bytes());
+        writer.put(&3u32.to_le_bytes());
+        writer.text("hi");
+        assert!(writer.0.is_empty());
+
+        let mut reader = Reader(&out);
+        assert_eq!(reader.u8(), Ok(1));
+        assert_eq!(reader.u16(), Ok(2));
+        assert_eq!(reader.u32(), Ok(3));
+        assert_eq!(reader.text(), Ok("hi"));
+        assert_eq!(reader.u8(), Err(Bad::Damaged));
+        assert_eq!(Reader(&[5, b'a']).text(), Err(Bad::Damaged));
+        assert_eq!(Reader(&[1, 0xFF]).text(), Err(Bad::Damaged));
+    }
+
+    #[test]
+    fn a_whole_file_holds_the_chunks_its_header_counts_and_no_more() {
+        let mut file = [0; 64];
+        let one = put_file(&mut file, *b"ONE ", 3, |content| content.fill(1));
+        let both = one + put_chunk(&mut file[one..], *b"TWO ", 0, |_| {}).unwrap();
+        let read = |file: &[u8]| read_chunks(file, |_, _| Ok(()));
+
+        assert_eq!(one, HEADER + 8 + 4 + 4);
+        assert_eq!(read(&file[..one]), Ok(()));
+        // The header counts one chunk, so another after it is too much.
+        assert_eq!(read(&file[..both]), Err(Bad::Damaged));
+        write_header(&mut file, 2);
+        assert_eq!(read(&file[..both]), Ok(()));
+        assert_eq!(read(&file[..one]), Err(Bad::Damaged));
+        assert_eq!(read(&file[..both - 1]), Err(Bad::Damaged));
+
+        let mut tags = std::vec::Vec::new();
+        read_chunks(&file[..both], |tag, _| {
+            tags.push(tag);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(tags, [*b"ONE ", *b"TWO "]);
+
+        // What the closure says passes on, unless the CRC fails first.
+        let old = |file: &[u8]| read_chunks(file, |_, _| Err(Bad::Old));
+        assert_eq!(old(&file[..both]), Err(Bad::Old));
+        file[HEADER + 8] ^= 1;
+        assert_eq!(old(&file[..both]), Err(Bad::Damaged));
     }
 
     #[test]

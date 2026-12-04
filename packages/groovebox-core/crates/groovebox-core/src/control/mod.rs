@@ -2757,19 +2757,7 @@ impl Control {
             .get_mut(number)
             .expect("a sound of the pool is in the pool");
         let before = *sound;
-        if sound.value(END.id) == 0 {
-            sound.take_file(file, &audio);
-        } else {
-            // The import lists a file loaded, so it has a frame, and its frames fit in an `i32`.
-            let last = audio.frames as i32 - 1;
-            for (end, start) in [(END.id, START.id), (LOOP_END.id, LOOP_START.id)] {
-                let held = sound.value(end).min(last);
-                sound.set(end, held);
-                // `set` stops at 0 when a file of one frame leaves none before it.
-                sound.set(start, sound.value(start).min(held - 1));
-            }
-            sound.engine = Engine::Sample(Sample::File(file));
-        }
+        sound.link(file, &audio);
         self.send_values(
             number,
             &before.values,

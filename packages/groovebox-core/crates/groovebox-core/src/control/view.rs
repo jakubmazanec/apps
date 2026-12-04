@@ -1,10 +1,15 @@
 use super::bars::Change;
 use super::pages::{MENU, PageDef};
+use super::roll::HIGHEST;
 use super::samples::Row;
-use super::step_view::StepView;
+use super::step_view::{StepView, cells};
+use crate::format::{Reader, Writer, put_file, read_chunks};
 use crate::input::{Button, STEPS};
-use crate::library::{FileId, FolderId};
+use crate::library::{Entry, FileId, FolderId, Library};
+use crate::project::Project;
 use crate::project::pool::SoundNumber;
+use crate::project::track::{MAX_OCTAVE, PadMode};
+use crate::storage::Path;
 use crate::ui::layout::{LIST_VISIBLE, PAGE_VISIBLE, SAMPLES_VISIBLE};
 use crate::ui::tiles::{Tile, TileState};
 
@@ -26,6 +31,9 @@ pub enum Screen {
 const SCREENS: usize = Screen::Samples as usize + 1;
 /// The most pages a screen can have: one per step.
 const PAGES: usize = STEPS as usize;
+/// The view file's pad byte for a sound that POOL selected and that sits on none of the track's
+/// pads.
+const NO_PAD: u8 = 255;
 
 impl Screen {
     /// Every screen, in the order of their steps under MENU.
@@ -238,8 +246,8 @@ pub struct NotePanel {
 /// What the screen shows: the screen, the page each screen shows, the cursor of each page, the
 /// folder and cursor of SAMPLES and of the sample picker, POOL's cursor, the Patterns page's, the
 /// step cursor, STEP's view, ROLL's, whether it follows the music, FX Chain's slot and a picker, a
-/// question or the NOTE panel while one is open. They are kept while the control part lives and are
-/// not saved.
+/// question or the NOTE panel while one is open. They are kept while the control part lives and
+/// the view file keeps those S15 lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct View {
     pub screen: Screen,
@@ -370,6 +378,121 @@ impl View {
             },
         ));
     }
+
+    /// Writes the view file, which keeps the parts of the view and of `project` that S15 lists.
+    /// Gives the bytes.
+    pub fn write_to(&self, project: &Project, library: &Library, out: &mut [u8]) -> usize {
+        let folder = self.sample_picker.folder.map_or(Path::new(), |folder| {
+            library.storage_path(Entry::Folder(folder))
+        });
+        put_file(
+            out,
+            *b"VIEW",
+            // The pattern, track and screen; the pages; the step cursor; STEP's view; ROLL's rows;
+            // 7 bytes of each track; the folder's length and text.
+            4 + SCREENS + 3 + 6 + 2 + 4 * 7 + 1 + folder.as_str().len(),
+            |content| {
+                let mut fields = Writer(content);
+                fields.put(
+                    &project.patterns[usize::from(project.pattern)]
+                        .number
+                        .to_le_bytes(),
+                );
+                fields.put(&[project.track]);
+                fields.put(&[Screen::ALL
+                    .iter()
+                    .position(|&screen| screen == self.screen)
+                    .expect("every screen is in `ALL`") as u8]);
+                for screen in Screen::ALL {
+                    fields.put(&[self.page(screen) as u8]);
+                }
+                fields.put(&self.steps.bar.to_le_bytes());
+                fields.put(&[self.steps.step]);
+                fields.put(&self.step_view.first_cell.to_le_bytes());
+                fields.put(&(self.step_view.first_lane as u16).to_le_bytes());
+                fields.put(&[self.roll.pitch, self.roll.top]);
+                for track in &project.tracks {
+                    fields.put(&[track.selected_pad.unwrap_or(NO_PAD)]);
+                    fields.put(
+                        &track
+                            .selected_sound
+                            .map_or(0, |sound| sound.0)
+                            .to_le_bytes(),
+                    );
+                    fields.put(&[u8::from(track.mode == PadMode::Keys), track.octave]);
+                }
+                fields.text(folder.as_str());
+            },
+        )
+    }
+
+    /// Reads what it can of the view file into `self` and `project`, each value falling back to
+    /// what a new view or a new track holds when it is out of range or gone (S15). A view file
+    /// that is damaged or old leaves both as they are.
+    pub fn read_from(&mut self, file: &[u8], project: &mut Project, library: &Library) {
+        let _ = read_chunks(file, |tag, content| {
+            if &tag == b"VIEW" {
+                let mut fields = Reader(content);
+                let number = fields.u16()?;
+                if let Some(slot) = project
+                    .list
+                    .slots()
+                    .find(|&slot| project.patterns[usize::from(slot)].number == number)
+                {
+                    project.pattern = slot;
+                }
+                let track = fields.u8()?;
+                if usize::from(track) < project.tracks.len() {
+                    project.track = track;
+                }
+                if let Some(&screen) = Screen::ALL.get(usize::from(fields.u8()?)) {
+                    self.screen = screen;
+                }
+                for screen in Screen::ALL {
+                    let page = usize::from(fields.u8()?);
+                    if page < PAGES {
+                        self.show_page(screen, page);
+                    }
+                }
+                let pattern = project.patterns[usize::from(project.pattern)];
+                let (bar, step) = (fields.u16()?, fields.u8()?);
+                if bar < pattern.bars && u32::from(step) < project.signature.sixteenths() {
+                    self.steps = StepCursor { bar, step };
+                }
+                let (first_cell, first_lane) = (fields.u32()?, fields.u16()?);
+                if first_cell < cells(pattern.bars, project.signature) {
+                    self.step_view.first_cell = first_cell;
+                }
+                self.step_view.first_lane = usize::from(first_lane);
+                let (pitch, top) = (fields.u8()?, fields.u8()?);
+                if pitch <= HIGHEST && top <= HIGHEST {
+                    self.roll.pitch = pitch;
+                    self.roll.top = top;
+                }
+                for track in &mut project.tracks {
+                    let (pad, sound) = (fields.u8()?, SoundNumber(fields.u32()?));
+                    if pad < 12 {
+                        track.select(pad);
+                    } else if pad == NO_PAD && project.pool.get(sound).is_some() {
+                        track.select_sound(sound);
+                    }
+                    match fields.u8()? {
+                        0 => track.mode = PadMode::Pads,
+                        1 => track.mode = PadMode::Keys,
+                        _ => {}
+                    }
+                    let octave = fields.u8()?;
+                    if octave <= MAX_OCTAVE {
+                        track.octave = octave;
+                    }
+                }
+                if let Some(folder) = library.find_folder(fields.text()?) {
+                    self.sample_picker.folder = Some(folder);
+                }
+            }
+            Ok(())
+        });
+    }
 }
 
 impl Default for View {
@@ -428,6 +551,9 @@ fn tile(name: Option<&'static str>, current: bool) -> Tile<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::format::{HEADER, put_chunk, take_chunk};
+    use std::boxed::Box;
+    use std::vec::Vec;
 
     const EMPTY: Tile = Tile {
         name: None,
@@ -590,5 +716,178 @@ mod tests {
         );
         assert_eq!(view.page(Screen::Sound), 0);
         assert_eq!(view.cursor(Screen::Sound, 0), top);
+    }
+
+    /// A new project to copy into a `Box`: a debug build of a call of `Project::new` needs more
+    /// stack than the test thread leaves room for.
+    #[expect(
+        clippy::large_const_arrays,
+        reason = "a constant is copied straight to the heap, a call is built on the stack first"
+    )]
+    const NEW: Project = Project::new();
+    /// The same for a library.
+    #[expect(
+        clippy::large_const_arrays,
+        reason = "a constant is copied straight to the heap, a call is built on the stack first"
+    )]
+    const NEW_LIBRARY: Library = Library::new();
+
+    static NO_FILES: Library = Library::new();
+
+    /// Three synths on pads 1 to 3 of T1, and pattern 5 four bars long.
+    fn project() -> Box<Project> {
+        let mut project = Box::new(NEW);
+        for pad in 0..3 {
+            let sound = project.pool.new_synth().unwrap();
+            project.put(pad, Some(sound));
+        }
+        project.patterns[4].bars = 4;
+        project
+    }
+
+    fn library_with_drums() -> Box<Library> {
+        let mut library = Box::new(NEW_LIBRARY);
+        library.add(FileId(0), "drums/kick.wav").unwrap();
+        library
+    }
+
+    /// The view file of `view` and `project`, read into a new view and the same project as it
+    /// was before the selections.
+    fn round_trip(view: &View, project: &Project, library: &Library) -> (View, Box<Project>) {
+        let mut out = [0; 256];
+        let size = view.write_to(project, library, &mut out);
+        let (mut read, mut fresh) = (View::new(), self::project());
+        read.read_from(&out[..size], &mut fresh, library);
+        (read, fresh)
+    }
+
+    #[test]
+    fn the_view_comes_back() {
+        let library = library_with_drums();
+        let mut project = project();
+        project.pattern = 4;
+        project.track = 2;
+        project.tracks[0].select(5);
+        project.tracks[0].mode = PadMode::Keys;
+        project.tracks[0].octave = 3;
+        project.tracks[3].select(11);
+        project.tracks[3].octave = 8;
+        let mut view = View::new();
+        view.screen = Screen::Roll;
+        view.show_page(Screen::Sound, 2);
+        view.show_page(Screen::Settings, 1);
+        view.show_page(Screen::Samples, 4);
+        view.steps = StepCursor { bar: 3, step: 9 };
+        view.step_view = StepView {
+            first_cell: 32,
+            first_lane: 3,
+        };
+        view.roll.pitch = 50;
+        view.roll.top = 61;
+        view.sample_picker.folder = library.find_folder("samples/drums/");
+        assert!(view.sample_picker.folder.is_some());
+
+        let (read, fresh) = round_trip(&view, &project, &library);
+
+        assert_eq!(read, view);
+        assert_eq!(*fresh, *project);
+    }
+
+    #[test]
+    fn a_pool_picked_sound_on_no_pad_comes_back_as_that_sound() {
+        let mut project = project();
+        project.tracks[2].select_sound(SoundNumber(3));
+        assert_eq!(project.tracks[2].selected_pad, None);
+
+        let (_, fresh) = round_trip(&View::new(), &project, &NO_FILES);
+
+        assert_eq!(fresh.tracks[2].selected_pad, None);
+        assert_eq!(fresh.tracks[2].selected_sound, Some(SoundNumber(3)));
+        assert_eq!(*fresh, *project);
+    }
+
+    #[test]
+    fn an_empty_selected_pad_comes_back_selected() {
+        let mut project = project();
+        project.tracks[1].select(7);
+
+        let (_, fresh) = round_trip(&View::new(), &project, &NO_FILES);
+
+        assert_eq!(fresh.tracks[1].selected_pad, Some(7));
+        assert_eq!(fresh.tracks[1].selected_sound, None);
+        assert_eq!(*fresh, *project);
+    }
+
+    #[test]
+    fn values_out_of_range_or_gone_fall_back() {
+        let library = library_with_drums();
+        let mut view = View::new();
+        view.sample_picker.folder = library.find_folder("samples/drums/");
+        let mut out = [0; 256];
+        let size = view.write_to(&project(), &library, &mut out);
+        let (_, content, _) = take_chunk(&out[HEADER..size]).unwrap().unwrap();
+        let mut content = content.to_vec();
+        // Where the fields start in the content.
+        let patches: [(usize, &[u8]); 12] = [
+            (0, &9_999u16.to_le_bytes()[..]), // a pattern not listed
+            (2, &[7]),                        // a track that does not exist
+            (3, &[200]),                      // screen 200
+            (4, &[99]),                       // a page of no screen
+            (13, &[99, 0, 99]),               // a bar and a step past the pattern
+            (16, &u32::MAX.to_le_bytes()),    // a first cell past the pattern
+            (22, &[200, 200]),                // ROLL's pitch and top row past G9
+            (24, &[12]),                      // T1: pad 13
+            (31, &[255]),                     // T2: no pad,
+            (32, &77u32.to_le_bytes()),       //     and sound 77, which is not in the pool
+            (36, &[5]),                       //     in mode 5
+            (37, &[9]),                       //     at octave 9
+        ];
+        for (at, bytes) in patches {
+            content[at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        put_chunk(&mut out[HEADER..], *b"VIEW", content.len(), |put| {
+            put.copy_from_slice(&content)
+        })
+        .unwrap();
+        let (mut read, mut fresh) = (View::new(), project());
+
+        // The folder is gone: the library that reads has no drums.
+        read.read_from(&out[..size], &mut fresh, &NO_FILES);
+
+        assert_eq!(read, View::new());
+        assert_eq!(*fresh, *project());
+    }
+
+    #[test]
+    fn a_damaged_view_leaves_the_defaults() {
+        let mut project = project();
+        project.pattern = 4;
+        project.tracks[0].select(5);
+        let mut view = View::new();
+        view.screen = Screen::Pool;
+        let mut out = [0; 256];
+        let size = view.write_to(&project, &NO_FILES, &mut out);
+        let file = out[..size].to_vec();
+        let mut flipped = file.clone();
+        flipped[HEADER + 8] ^= 1;
+        let mut wrong_magic = file.clone();
+        wrong_magic[0] = b'X';
+        let mut old = file.clone();
+        old[4] = 2;
+
+        for damaged in [
+            flipped,
+            file[..size - 1].to_vec(),
+            wrong_magic,
+            old,
+            Vec::new(),
+        ] {
+            let (mut read, mut fresh) = (View::new(), self::project());
+
+            read.read_from(&damaged, &mut fresh, &NO_FILES);
+
+            assert_eq!(read, View::new());
+            assert_eq!(*fresh, *self::project());
+        }
     }
 }

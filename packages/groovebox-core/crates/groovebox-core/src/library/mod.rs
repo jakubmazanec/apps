@@ -199,6 +199,38 @@ impl Library {
         self.storage_path(Entry::File(file))
     }
 
+    /// The file at `path` as `Library::path` writes it, such as "samples/drums/kick.wav", ignoring
+    /// case (`name::same`).
+    pub fn find(&self, path: &str) -> Option<FileId> {
+        let (folders, file_name) = path.split_at(path.rfind('/')? + 1);
+        let folder = self.walk(folders)?;
+        let place = self.files.iter().position(|listed| {
+            listed.as_ref().is_some_and(|file| {
+                file.folder == folder && name::same(file.name.as_str(), file_name)
+            })
+        })?;
+        Some(FileId(place as u16))
+    }
+
+    /// The folder at `path` as `Library::storage_path` writes it, ending in "/", ignoring case.
+    pub fn find_folder(&self, path: &str) -> Option<FolderId> {
+        self.walk(path)?
+    }
+
+    /// The folder `path` leads to by its folder names, none inside for `samples/` itself.
+    fn walk(&self, path: &str) -> Option<Option<FolderId>> {
+        let mut folder = None;
+        for part in path.strip_prefix("samples/")?.split_terminator('/') {
+            let place = self.folders.iter().position(|listed| {
+                listed.as_ref().is_some_and(|listed| {
+                    listed.parent == folder && name::same(listed.name.as_str(), part)
+                })
+            })?;
+            folder = Some(FolderId(place as u16));
+        }
+        Some(folder)
+    }
+
     /// The first free place in the table of files; none when the library holds as many files as it
     /// can.
     fn free_file(&self) -> Option<FileId> {
@@ -208,7 +240,7 @@ impl Library {
     /// Lists the file at `path` under `samples/` as `file`, whose place is free, not loaded, in its
     /// place of SAMPLES' order, and the folders it is in that are not listed yet. None when one of
     /// its folders finds the library full.
-    fn add(&mut self, file: FileId, path: &str) -> Option<()> {
+    pub(crate) fn add(&mut self, file: FileId, path: &str) -> Option<()> {
         let mut parts = path.split('/');
         let mut name = Label::new();
         name.push_str(parts.next_back().expect("a split gives at least one part"));
@@ -362,5 +394,63 @@ fn tree_order(a: &str, b: &str) -> Ordering {
             // What a folder holds comes after it.
             (a, b) => return a.is_some().cmp(&b.is_some()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::boxed::Box;
+
+    /// A new library to copy into a `Box`: a debug build of a call of `Library::new` needs more
+    /// stack than the test thread leaves room for.
+    #[expect(
+        clippy::large_const_arrays,
+        reason = "a constant is copied straight to the heap, a call is built on the stack first"
+    )]
+    const NEW: Library = Library::new();
+
+    fn library_of(paths: &[&str]) -> Box<Library> {
+        let mut library = Box::new(NEW);
+        for (file, path) in (0..).zip(paths) {
+            library.add(FileId(file), path).unwrap();
+        }
+        library
+    }
+
+    #[test]
+    fn find_ignores_case_and_walks_folders() {
+        let library = library_of(&[
+            "kick.wav",
+            "Drums/Kick.wav",
+            "Drums/Tom/low.wav",
+            "Tom/low.wav",
+        ]);
+
+        assert_eq!(library.find("samples/kick.wav"), Some(FileId(0)));
+        assert_eq!(library.find("samples/drums/kick.WAV"), Some(FileId(1)));
+        assert_eq!(library.find("samples/drums/tom/LOW.wav"), Some(FileId(2)));
+        assert_eq!(library.find("samples/tom/low.wav"), Some(FileId(3)));
+        assert_eq!(library.find("samples/tom/kick.wav"), None);
+        assert_eq!(library.find("samples/drums/tom/"), None);
+        assert_eq!(library.find("kick.wav"), None);
+    }
+
+    #[test]
+    fn find_folder_of_a_gone_path_is_none() {
+        let library = library_of(&["Drums/Tom/low.wav"]);
+        let drums = library.find_folder("samples/drums/");
+
+        assert_eq!(library.folder(drums.unwrap()).name.as_str(), "Drums");
+        assert_eq!(
+            library
+                .folder(library.find_folder("samples/DRUMS/tom/").unwrap())
+                .parent,
+            drums
+        );
+        assert_eq!(library.find_folder("samples/tom/"), None);
+        assert_eq!(library.find_folder("samples/drums/gone/"), None);
+        assert_eq!(library.find_folder("samples/"), None);
+        assert_eq!(library.find_folder("drums/"), None);
     }
 }

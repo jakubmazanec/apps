@@ -120,6 +120,25 @@ impl Sound {
         self.engine = Engine::Sample(Sample::File(file));
     }
 
+    /// Plays `file` from now on, its points kept within it: End and Loop end stop at its last frame
+    /// and Start and Loop start stay before them. A sound whose End is 0 takes the file's points
+    /// (`take_file`).
+    pub fn link(&mut self, file: FileId, audio: &File) {
+        if self.value(END.id) == 0 {
+            self.take_file(file, audio);
+        } else {
+            // The import lists a file loaded, so it has a frame, and its frames fit in an `i32`.
+            let last = audio.frames as i32 - 1;
+            for (end, start) in [(END.id, START.id), (LOOP_END.id, LOOP_START.id)] {
+                let held = self.value(end).min(last);
+                self.set(end, held);
+                // `set` stops at 0 when a file of one frame leaves none before it.
+                self.set(start, self.value(start).min(held - 1));
+            }
+            self.engine = Engine::Sample(Sample::File(file));
+        }
+    }
+
     /// Makes the sound a sample sound of `audio`, the file `file` names: the sample entries take
     /// their defaults; Loop is on when the file has a loop of its own; then `take_file`.
     pub fn start_sample(&mut self, file: FileId, audio: &File) {
@@ -313,6 +332,38 @@ impl Pool {
             values,
             ..Sound::UNUSED
         })
+    }
+
+    /// Appends a saved sound; numbers come in ascending order. Its counts start at 0, and the next
+    /// number stays: `set_next` gives it.
+    ///
+    /// # Panics
+    ///
+    /// When the pool holds as many sounds as it can.
+    pub fn restore(
+        &mut self,
+        number: SoundNumber,
+        name: Label<NAME_BYTES>,
+        engine: Engine,
+        values: [i32; SOUND_VALUES],
+    ) {
+        self.sounds[self.length] = Sound {
+            number,
+            name,
+            engine,
+            values,
+            ..Sound::UNUSED
+        };
+        self.length += 1;
+    }
+
+    /// The number the next sound takes, as `vacancy` gives it while the pool has room.
+    pub fn next(&self) -> u32 {
+        self.next
+    }
+
+    pub fn set_next(&mut self, next: u32) {
+        self.next = next;
     }
 
     /// Adds a sound that `vacancy` approved.
