@@ -6,7 +6,9 @@ use super::sample_sounds::{KICK, library, sample_on};
 use super::step_view::on_tracks;
 use super::*;
 use crate::format::HEADER;
+use crate::library::wav::{self, Encoding};
 use crate::param::END;
+use crate::project::FOUR_FOUR;
 use crate::project::file::{write_project, write_settings};
 use crate::storage::Path;
 use crate::store::curve::{self, Curve};
@@ -347,6 +349,25 @@ fn a_damaged_project_file_opens_its_prev() {
     assert_eq!(rig.control.project.pool.sounds().len(), 1);
     assert_eq!(said(&rig), Some(("Restored from last save", RECORD)));
     assert_eq!(rig.control.files.project, None);
+}
+
+#[test]
+fn a_project_file_the_core_cannot_hold_opens_its_prev() {
+    let queue = Queue::new();
+    let mut source = two_patterns(&queue);
+    let earlier = saved(&source, 3).remove(0).1;
+    source.control.project.signature.unit = 0;
+    let mut files = saved(&source, 3);
+    files.push(settings_at("settings", 3, 4));
+    files.push((String::from("projects/3/project.prev"), earlier));
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+
+    assert_eq!(rig.control.project.signature, FOUR_FOUR);
+    assert_eq!(rig.control.project.pool.sounds().len(), 1);
+    assert_eq!(said(&rig), Some(("Restored from last save", RECORD)));
 }
 
 #[test]
@@ -704,6 +725,41 @@ fn two_sounds_of_one_gone_file_count_one_sample() {
     rig.open();
 
     assert_eq!(said(&rig), Some(("1 sample missing", ACCENT)));
+}
+
+#[test]
+fn a_sound_of_a_file_the_start_up_did_not_load_stays_missing() {
+    let mut files = sample_sounds(&["samples/plain.wav"]);
+    files.push((
+        String::from("samples/plain.wav"),
+        wav::sine(440.0, 0.5, 44_100, Encoding::Int16, 1),
+    ));
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+
+    let sound = rig.control.project.pool.sounds()[0];
+    assert_eq!(
+        sound.engine,
+        Engine::Sample(Sample::Missing(Path::of("samples/plain.wav")))
+    );
+    assert_eq!(sound.value(END.id), 9_000);
+    // The start-up's line comes first (S16), so the header says it.
+    let lines: Vec<_> = rig
+        .control
+        .problems
+        .lines()
+        .map(|(text, color)| (String::from(text.as_str()), color))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            (String::from("1 file not loaded"), RECORD),
+            (String::from("1 sample missing"), ACCENT)
+        ]
+    );
+    assert_eq!(said(&rig), Some(("1 file not loaded", RECORD)));
 }
 
 #[test]

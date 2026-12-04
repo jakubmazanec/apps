@@ -403,7 +403,8 @@ impl Control {
     }
 
     /// Fits each sample sound to the library's file at its path ignoring case, as a relink fits
-    /// it; a sound whose file is gone stays missing, and each such path counts once (S14).
+    /// it; a sound whose file is gone or was not loaded stays missing, and each such path counts
+    /// once (S14).
     fn link_samples(&mut self) {
         for index in 0..self.project.pool.sounds().len() {
             let sound = &self.project.pool.sounds()[index];
@@ -411,7 +412,11 @@ impl Control {
             else {
                 continue;
             };
-            match self.library.find(path.as_str()) {
+            match self
+                .library
+                .find(path.as_str())
+                .filter(|&file| self.library.file(file).loaded)
+            {
                 Some(file) => self
                     .project
                     .pool

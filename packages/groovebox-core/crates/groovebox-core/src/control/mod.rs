@@ -1,4 +1,4 @@
-mod bars;
+pub(crate) mod bars;
 pub mod buttons;
 mod clipboard;
 mod draw;

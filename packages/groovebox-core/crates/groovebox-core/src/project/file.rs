@@ -5,12 +5,13 @@ use super::settings::DeviceSettings;
 use super::track::Effect;
 use super::{Pattern, PatternList, Project, Signature};
 use crate::budget;
+use crate::control::bars::LENGTHS;
 use crate::format::{
     Bad, HEADER, Reader, Tag, Writer, put_chunk, put_file, read_chunks, write_header,
 };
 use crate::label::Label;
 use crate::library::Library;
-use crate::param::{ENTRIES, Entry, ParamId, QUANTIZE, Scope, TEMPO};
+use crate::param::{Curve, ENTRIES, Entry, ParamId, QUANTIZE, Scope, TEMPO};
 use crate::storage::Path;
 use crate::store::Tree;
 
@@ -37,13 +38,23 @@ fn put_pairs(fields: &mut Writer, scope: Scope, value: impl Fn(ParamId) -> i32) 
 
 /// Gives `set` each pair of `pairs` whose ID is an entry of `scope`, its value stopped at the
 /// entry's lowest or highest. Another ID is skipped, and an entry without a pair keeps its value.
-fn take_pairs(pairs: &[u8], scope: Scope, mut set: impl FnMut(ParamId, i32)) {
+/// A list's value that is none of its keys is damaged.
+fn take_pairs(pairs: &[u8], scope: Scope, mut set: impl FnMut(ParamId, i32)) -> Result<(), Bad> {
     let mut pairs = Reader(pairs);
     while let (Ok(id), Ok(value)) = (pairs.u32(), pairs.u32()) {
         if let Some(entry) = entries(scope).find(|entry| u32::from(entry.id.0) == id) {
+            if entry.curve == Curve::List
+                && !entry
+                    .choices
+                    .iter()
+                    .any(|choice| i32::from(choice.key) == value as i32)
+            {
+                return Err(Bad::Damaged);
+            }
             set(entry.id, (value as i32).clamp(entry.low, entry.high));
         }
     }
+    Ok(())
 }
 
 /// Writes the project file into `out` from chunk `from` (0 starts with the header): as many whole
@@ -186,6 +197,12 @@ pub fn read_project(project: &mut Project, tag: Tag, content: &[u8]) -> Result<(
                 beats: content.u8()?,
                 unit: content.u8()?,
             };
+            // The SIGNATURE picker's: 1 to 16 beats of a quarter or an eighth.
+            if !(1..=16).contains(&project.signature.beats)
+                || !matches!(project.signature.unit, 4 | 8)
+            {
+                return Err(Bad::Damaged);
+            }
             take_pairs(content.0, Scope::Project, |id, value| {
                 if id == TEMPO.id {
                     project.tempo = value as u32;
@@ -194,13 +211,17 @@ pub fn read_project(project: &mut Project, tag: Tag, content: &[u8]) -> Result<(
                 } else {
                     project.master = value;
                 }
-            });
+            })?;
         }
         b"SOUN" => {
             if project.pool.sounds().len() == budget::POOL_SOUNDS {
                 return Err(Bad::Damaged);
             }
             let number = SoundNumber(content.u32()?);
+            // The pool finds a sound by its number, so the numbers ascend from 1.
+            if project.pool.sounds().last().map_or(0, |last| last.number.0) >= number.0 {
+                return Err(Bad::Damaged);
+            }
             let is_sample = content.u8()?;
             let mut name = Label::new();
             name.push_str(content.text()?);
@@ -214,7 +235,7 @@ pub fn read_project(project: &mut Project, tag: Tag, content: &[u8]) -> Result<(
             let mut values = SOUND_DEFAULTS;
             take_pairs(content.0, Scope::Sound, |id, value| {
                 values[Sound::place(id)] = value;
-            });
+            })?;
             project.pool.restore(number, name, engine, values);
         }
         b"TRAK" => {
@@ -223,10 +244,13 @@ pub fn read_project(project: &mut Project, tag: Tag, content: &[u8]) -> Result<(
                 .get_mut(usize::from(content.u8()?))
                 .ok_or(Bad::Damaged)?;
             for pad in 0..12 {
-                let sound = content.u32()?;
-                track.put(pad, (sound != 0).then_some(SoundNumber(sound)));
+                let sound = Some(SoundNumber(content.u32()?)).filter(|sound| sound.0 != 0);
+                if sound.is_some_and(|sound| project.pool.get(sound).is_none()) {
+                    return Err(Bad::Damaged);
+                }
+                track.put(pad, sound);
             }
-            take_pairs(content.0, Scope::Track, |id, value| track.set(id, value));
+            take_pairs(content.0, Scope::Track, |id, value| track.set(id, value))?;
         }
         b"SLOT" => {
             let track = project
@@ -242,11 +266,11 @@ pub fn read_project(project: &mut Project, tag: Tag, content: &[u8]) -> Result<(
                 .into_iter()
                 .find(|effect| effect.key() == key)
                 .ok_or(Bad::Damaged)?;
-            take_pairs(content.0, Scope::Slot, |id, value| slot.set(id, value));
+            take_pairs(content.0, Scope::Slot, |id, value| slot.set(id, value))?;
         }
         b"PATS" => {
             let listed = content.0.len() / PATTERN;
-            if listed > budget::PATTERNS {
+            if !(16..=budget::PATTERNS).contains(&listed) {
                 return Err(Bad::Damaged);
             }
             project.list = PatternList::first(listed as u16);
@@ -258,6 +282,9 @@ pub fn read_project(project: &mut Project, tag: Tag, content: &[u8]) -> Result<(
                     notes: content.u32()?,
                     tracks: [Tree(None); 4],
                 };
+                if !LENGTHS.contains(&pattern.bars) {
+                    return Err(Bad::Damaged);
+                }
             }
         }
         _ => {}
@@ -285,7 +312,7 @@ pub fn read_settings(file: &[u8]) -> Result<DeviceSettings, Bad> {
         if &tag == b"SETS" {
             let (pairs, projects) =
                 content.split_at(content.len().checked_sub(8).ok_or(Bad::Damaged)?);
-            take_pairs(pairs, Scope::Device, |id, value| settings.set(id, value));
+            take_pairs(pairs, Scope::Device, |id, value| settings.set(id, value))?;
             let mut projects = Reader(projects);
             settings.last_project = projects.u32()?;
             settings.next_project = projects.u32()?;
@@ -383,7 +410,7 @@ mod tests {
         project.tracks[3].set(MUTE.id, 1);
         project.tracks[1].slots[4] = Slot::new(Effect::Reverb);
         project.tracks[1].slots[4].set(REVERB_LEVEL.id, 777);
-        project.tracks[0].slots[0].set(DELAY_TIME.id, 5);
+        project.tracks[0].slots[0].set(DELAY_TIME.id, 1_920);
         project.tempo = 9_050;
         project.master = 1_234;
         project.quantize = false;
@@ -391,7 +418,7 @@ mod tests {
         project.next_number = 40;
         project.list.push(16);
         project.patterns[16] = Pattern {
-            bars: 9,
+            bars: 16,
             tracks: project.patterns[16].tracks,
             changed: true,
             number: 33,
@@ -526,6 +553,57 @@ mod tests {
         odd_sound(&mut chunk, &[]);
         let (tag, content, _) = take_chunk(&chunk).unwrap().unwrap();
         assert_eq!(read_project(&mut project, tag, content), Err(Bad::Damaged));
+    }
+
+    #[test]
+    fn a_project_the_core_cannot_hold_is_damaged() {
+        let restored = |project: &mut Project, number| {
+            project.pool.restore(
+                SoundNumber(number),
+                Label::new(),
+                Engine::Synth,
+                SOUND_DEFAULTS,
+            );
+        };
+        // Each is written with good CRCs.
+        let cases: [&dyn Fn(&mut Project); 13] = [
+            &|project| project.signature = Signature { beats: 0, unit: 4 },
+            &|project| project.signature = Signature { beats: 17, unit: 4 },
+            &|project| project.signature = Signature { beats: 4, unit: 0 },
+            &|project| project.signature = Signature { beats: 4, unit: 16 },
+            &|project| project.patterns[0].bars = 0,
+            &|project| project.patterns[0].bars = 3,
+            &|project| project.patterns[0].bars = 128,
+            &|project| {
+                project.list.remove(0);
+            },
+            &|project| project.put(0, Some(SoundNumber(9))),
+            &|project| {
+                restored(project, 5);
+                restored(project, 3);
+            },
+            &|project| restored(project, 0),
+            &|project| {
+                restored(project, 5);
+                restored(project, 5);
+            },
+            // Between two keys of the list.
+            &|project| project.tracks[0].slots[0].set(DELAY_TIME.id, 1_000),
+        ];
+
+        for (n, change) in cases.iter().enumerate() {
+            let mut project = Box::new(NEW);
+            change(&mut project);
+            let mut read = Box::new(NEW);
+
+            assert_eq!(
+                read_chunks(&pages(&project, &NO_FILES, 512).concat(), |tag, content| {
+                    read_project(&mut read, tag, content)
+                }),
+                Err(Bad::Damaged),
+                "case {n}"
+            );
+        }
     }
 
     #[test]
