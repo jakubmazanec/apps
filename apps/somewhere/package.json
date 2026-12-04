@@ -24,7 +24,7 @@
     "typecheck": "tsc --project tsconfig.typecheck.json"
   },
   "dependencies": {
-    "@jakubmazanec/ts-utils": "^3.0.20",
+    "@jakubmazanec/ts-utils": "^4.0.0",
     "@react-router/fs-routes": "^8.5.1",
     "@react-router/node": "^8.5.1",
     "@react-router/serve": "^8.5.1",
