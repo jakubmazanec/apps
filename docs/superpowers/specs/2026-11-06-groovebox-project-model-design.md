@@ -92,8 +92,8 @@ sound. It carries its automatic name, its engine, and its parameters as "ID = nu
 addressed by layer and engine as Sound decided. A sample sound also carries which library file it
 plays: the file's path in the library. The fingerprint of the file's audio (see "Sample files")
 joins it with the companion (see "Later, with the companion"). A file replaced by a dropped file of
-the same name keeps being found by its path, so the sound plays the new audio; the fingerprint will
-not make it missing **(owner's choice)**.
+the same name keeps being found by its path, so the sound plays the new audio; the fingerprint, once
+it comes with the companion, will not make it missing **(owner's choice)**.
 
 **Pads, notes and the selected sound refer to sounds by number.** "Deleting a sound in use" means a
 number that appears anywhere always points at a sound that exists, undo, redo and the clipboard
@@ -168,7 +168,7 @@ which promises "everything will still be there, exactly as you left it":
 - each track's selected pad, an empty one too, or the sound picked on POOL when it sits on none of
   the track's pads **(owner's choice, 2026-12-04)**, pad mode and octave;
 - the current screen and each screen's page;
-- the STEP and ROLL cursor (bar, step, and each screen's row) and view;
+- the STEP and ROLL cursor (bar, step and each screen's row) and view;
 - the sample picker's folder.
 
 Reopen a project, or restart the browser, and you see what you left: the same screen, bar and sound
@@ -186,7 +186,7 @@ Which project was open last is a device setting, so starting up opens it (Workfl
 
 **(owner's choice)** The project opens and plays. A sound whose file is gone keeps every setting and
 plays silence: its note takes a voice that sounds nothing and ends. On opening, one line reports the
-total, such as "2 SAMPLES MISSING"; on POOL the sound is marked MISSING with the file's name, and so
+total, such as "2 samples missing"; on POOL the sound is marked MISSING with the file's name, and so
 are its lane on STEP, its row in the sound picker and its name in the header, all in red (Look). On
 POOL a long file name is shortened with "…" so that the label takes at most half the row. Its Sample
 item shows the file's name; its waveform area shows only the middle line and the marks; and turning
@@ -577,9 +577,12 @@ then deletions, so the only mismatch a crash can leave is a pattern file newer t
 view file waits 10 seconds and is also saved when you switch projects. Settings follow the same
 rule, so the volume knob does not rewrite them per click. A change is any input the screen side
 takes once the project is open: a press, a release, a turn, a pad, a MIDI note, MIDI pressure or a
-drop. Delays count samples of the audio clock, as the hold and repeat times do. A file counts as
-changed when its bytes differ from those last read or written, judged by the CRC of the whole file,
-so a press that changes nothing writes nothing.
+drop; so is a change to a pattern's notes or a relinked sound that comes without an input, such as
+the takes of a count-in going in at its end. Delays count samples of the audio clock, as the hold
+and repeat times do. A file counts as changed when its bytes differ from those last read or written,
+judged by a fingerprint of the whole file, so a press that changes nothing writes nothing; a CRC of
+the whole file cannot be that check, as it does not see a change inside a chunk whose own CRC
+follows it.
 
 If storage is full, the old file is untouched and the screen says "Storage full. Not saved" in red;
 any other failure of a save says "Not saved" in red. A save that fails ends there: what it did not
