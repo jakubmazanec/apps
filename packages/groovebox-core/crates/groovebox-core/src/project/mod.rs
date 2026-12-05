@@ -169,16 +169,54 @@ impl Project {
     /// on its pad. A `const fn`, as `Project::new` is.
     pub const fn factory() -> Self {
         let mut project = Self::new();
+        project.add_factory_sounds();
+        project
+    }
+
+    /// Makes this project `Project::new()` in place, field by field, so that no whole project is
+    /// built on the stack or kept in read-only memory.
+    pub fn reset(&mut self) {
+        self.pool.clear();
+        self.tracks = [Track::new(); 4];
+        self.track = 0;
+        self.patterns.fill(Pattern {
+            bars: 1,
+            tracks: [Tree(None); 4],
+            changed: false,
+            number: 0,
+            notes: 0,
+        });
+        self.list.slots.fill(0);
+        self.list.len = 16;
+        for slot in 0..16 {
+            self.patterns[usize::from(slot)].number = slot + 1;
+            self.list.slots[usize::from(slot)] = slot;
+        }
+        self.next_number = 17;
+        self.pattern = 0;
+        self.tempo = NEW_TEMPO;
+        self.signature = FOUR_FOUR;
+        self.master = MASTER_LEVEL.default;
+        self.quantize = true;
+    }
+
+    /// Makes this project `Project::factory()` in place, as `reset` does.
+    pub fn reset_to_factory(&mut self) {
+        self.reset();
+        self.add_factory_sounds();
+    }
+
+    /// Puts each of `FACTORY_SOUNDS` in the pool and on its pad.
+    const fn add_factory_sounds(&mut self) {
         let mut index = 0;
         while index < FACTORY_SOUNDS.len() {
             let sound = &FACTORY_SOUNDS[index];
-            project.tracks[sound.track as usize].put(
+            self.tracks[sound.track as usize].put(
                 sound.pad,
-                Some(project.pool.add_synth(sound.name, sound.values())),
+                Some(self.pool.add_synth(sound.name, sound.values())),
             );
             index += 1;
         }
-        project
     }
 
     /// `Track::put` on the current track.
@@ -631,6 +669,40 @@ mod tests {
 
         assert_eq!(TRACKS, 4);
         assert_eq!(BUILT, Project::default());
+    }
+
+    #[test]
+    fn a_project_resets_in_place_to_a_new_or_the_factory_project() {
+        static BUILT: Project = Project::new();
+        let edit = |project: &mut Project| {
+            let sound = project.pool.new_synth().unwrap();
+            project.track = 3;
+            project.put(7, Some(sound));
+            project.patterns[20] = Pattern {
+                bars: 4,
+                number: 30,
+                notes: 9,
+                changed: true,
+                ..project.patterns[20]
+            };
+            project.list.push(20);
+            project.list.remove(0);
+            project.next_number = 31;
+            project.pattern = 20;
+            project.tempo = 9_000;
+            project.signature = Signature { beats: 7, unit: 8 };
+            project.master = 100;
+            project.quantize = false;
+        };
+        let mut project = Box::new(NEW);
+
+        edit(&mut project);
+        project.reset_to_factory();
+        assert!(*project == FACTORY);
+
+        edit(&mut project);
+        project.reset();
+        assert!(*project == BUILT);
     }
 
     #[test]

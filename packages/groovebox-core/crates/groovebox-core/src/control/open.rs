@@ -257,7 +257,7 @@ impl Control {
                     }
                     // OLD is never opened from its `.prev`, which a newer file replaced.
                     Ok(_) | Err(Bad::Damaged) if !prev => {
-                        self.project = const { Project::new() };
+                        self.project.reset();
                         Some(Opening::Project {
                             prev: true,
                             at: 0,
@@ -435,7 +435,7 @@ impl Control {
             return None;
         }
         self.project_number = self.settings.last_project;
-        self.project = const { Project::new() };
+        self.project.reset();
         Some(Opening::Project {
             prev: false,
             at: 0,
@@ -447,7 +447,7 @@ impl Control {
     /// Opens a fresh factory project under the next number, which the settings now name (answer
     /// 2, S12, S17). Neither its project file nor the settings are saved yet.
     fn open_fresh(&mut self) {
-        self.project = const { Project::factory() };
+        self.project.reset_to_factory();
         self.project_number = self.settings.next_project;
         self.settings.last_project = self.project_number;
         self.settings.next_project = self.project_number.saturating_add(1);

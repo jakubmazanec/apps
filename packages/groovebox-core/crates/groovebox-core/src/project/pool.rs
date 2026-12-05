@@ -200,6 +200,13 @@ impl Pool {
         }
     }
 
+    /// Empties the pool in place, as `Pool::new` makes it.
+    pub fn clear(&mut self) {
+        self.sounds.fill(Sound::UNUSED);
+        self.length = 0;
+        self.next = 1;
+    }
+
     /// Makes a synth sound that takes every default. A refusal changes nothing.
     pub fn new_synth(&mut self) -> Result<SoundNumber, PoolFull> {
         let number = self.vacancy()?;

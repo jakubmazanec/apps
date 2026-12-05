@@ -1,7 +1,6 @@
 use crate::runner::Runner;
 use groovebox_core::audio::MAX_BATCH;
 use groovebox_core::budget::IO_BUFFER;
-use groovebox_core::fingerprint::Fingerprint;
 use groovebox_core::input::Stamped;
 use groovebox_core::memory_storage::MemoryStorage;
 use groovebox_core::sample_ram::SampleRam;
@@ -299,24 +298,10 @@ impl Runner for WasmRunner {
     /// New instances on a new memory, the same store's fuel and the module's fingerprint going on
     /// from the old one's.
     fn restart(&mut self) {
-        let (old, fingerprint) = (self.memory.clone(), self.audio_fingerprint());
+        let fingerprint = self.audio_fingerprint();
         (self.memory, self.control, self.audio) = start(&mut self.store, &self.module);
-        let word = |memory: &SharedMemory, at: usize| -> [u8; 8] {
-            std::array::from_fn(|byte| {
-                // SAFETY: only the instances write the memories, during a call, and none runs now.
-                unsafe { *memory.data()[at + byte].get() }
-            })
-        };
-        // The module exports no address of its fingerprint: it is the word where the new memory
-        // holds a new fingerprint and the old one holds the old fingerprint.
-        let at = (0..self.memory.data().len())
-            .step_by(8)
-            .find(|&at| {
-                word(&self.memory, at) == Fingerprint::new().0.to_le_bytes()
-                    && word(&old, at) == fingerprint.to_le_bytes()
-            })
-            .expect("the old memory holds its fingerprint where the new one does");
-        self.write(at as u32, &fingerprint.to_le_bytes());
+        let pointer = self.call(self.control, "fingerprint_pointer", ());
+        self.write(pointer, &fingerprint.to_le_bytes());
     }
 }
 
