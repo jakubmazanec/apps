@@ -219,7 +219,10 @@ pub fn read_project(project: &mut Project, tag: Tag, content: &[u8]) -> Result<(
             }
             let number = SoundNumber(content.u32()?);
             // The pool finds a sound by its number, so the numbers ascend from 1.
-            if project.pool.sounds().last().map_or(0, |last| last.number.0) >= number.0 {
+            // A new sound takes the next number, which PROJ gave already, so each is below it.
+            if project.pool.sounds().last().map_or(0, |last| last.number.0) >= number.0
+                || number.0 >= project.pool.next()
+            {
                 return Err(Bad::Damaged);
             }
             let is_sample = content.u8()?;
@@ -516,6 +519,8 @@ mod tests {
         );
         let (tag, content, _) = take_chunk(&chunk).unwrap().unwrap();
         let mut project = Box::new(NEW);
+        // As PROJ, read first, gives it.
+        project.pool.set_next(8);
 
         read_project(&mut project, tag, content).unwrap();
 
@@ -566,7 +571,7 @@ mod tests {
             );
         };
         // Each is written with good CRCs.
-        let cases: [&dyn Fn(&mut Project); 13] = [
+        let cases: [&dyn Fn(&mut Project); 14] = [
             &|project| project.signature = Signature { beats: 0, unit: 4 },
             &|project| project.signature = Signature { beats: 17, unit: 4 },
             &|project| project.signature = Signature { beats: 4, unit: 0 },
@@ -586,6 +591,11 @@ mod tests {
             &|project| {
                 restored(project, 5);
                 restored(project, 5);
+            },
+            // A sound the next new sound would number again.
+            &|project| {
+                restored(project, 5);
+                project.pool.set_next(5);
             },
             // Between two keys of the list.
             &|project| project.tracks[0].slots[0].set(DELAY_TIME.id, 1_000),

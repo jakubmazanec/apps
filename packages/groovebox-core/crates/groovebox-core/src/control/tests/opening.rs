@@ -394,12 +394,77 @@ fn a_damaged_project_and_prev_open_a_fresh_factory_project() {
     let settings = &rig.control.settings;
     assert_eq!((settings.last_project, settings.next_project), (5, 6));
     // The old folder stays as it was, for the PROJECT screen's list.
-    assert_eq!(requests.last(), Some(&read("projects/3/project.prev")));
+    assert_eq!(
+        requests[requests.len() - 2..],
+        [
+            read("projects/3/project.prev"),
+            Request::List {
+                folder: Path::of("projects"),
+                from: 0
+            }
+        ]
+    );
     for (path, bytes) in &files {
         assert_eq!(rig.storage.files().get(path), Some(bytes), "{path}");
     }
     let files = &rig.control.files;
     assert_eq!((files.project, files.settings), (None, None));
+}
+
+#[test]
+fn a_fresh_factory_project_takes_a_number_past_every_folder() {
+    let queue = Queue::new();
+    let project_4 = saved(&two_patterns(&queue), 4);
+    let mut files = project_4.clone();
+    for path in ["projects/3/project", "projects/3/project.prev"] {
+        files.push((String::from(path), std::vec![1, 2, 3]));
+    }
+    // Settings restored from a `.prev` older than project 4 still name 4 as the next.
+    files.push(settings_at("settings", 3, 4));
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+    rig.settle(2);
+
+    assert_eq!(rig.control.project_number, 5);
+    assert!(rig.storage.files().contains_key("projects/5/project"));
+    for (path, bytes) in &project_4 {
+        assert_eq!(rig.storage.files().get(path), Some(bytes), "{path}");
+    }
+}
+
+#[test]
+fn a_fresh_factory_project_is_never_saved_when_the_projects_cannot_be_listed() {
+    let queue = Queue::new();
+    let mut files = saved(&two_patterns(&queue), 1);
+    let mut damaged = settings_at("settings", 1, 2);
+    damaged.1[HEADER + 8] ^= 1;
+    files.push(damaged);
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+    let stored = rig.storage.files().clone();
+
+    rig.step(1);
+    while rig.control.startup.is_some() || rig.control.opening.is_some() {
+        if rig.control.request
+            == Some(Request::List {
+                folder: Path::of("projects"),
+                from: 0,
+            })
+        {
+            rig.fail(0);
+        } else {
+            rig.serve(0);
+        }
+        rig.step(1);
+    }
+    rig.settle(2);
+    rig.menu(1_000, 0);
+    rig.settle(1_000_000);
+
+    assert_eq!(rig.control.project.pool.sounds().len(), 13);
+    assert_eq!(rig.storage.files(), &stored);
 }
 
 #[test]
@@ -414,7 +479,16 @@ fn an_old_project_cannot_be_opened() {
 
     let requests = rig.open();
 
-    assert_eq!(requests.last(), Some(&read("projects/3/project")));
+    assert_eq!(
+        requests[requests.len() - 2..],
+        [
+            read("projects/3/project"),
+            Request::List {
+                folder: Path::of("projects"),
+                from: 0
+            }
+        ]
+    );
     assert_eq!(rig.control.project_number, 4);
     assert_eq!(rig.control.project.pool.sounds().len(), 13);
     assert_eq!(said(&rig), Some(("Project 3 can't be opened", RECORD)));

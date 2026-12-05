@@ -176,28 +176,42 @@ impl Project {
     /// Makes this project `Project::new()` in place, field by field, so that no whole project is
     /// built on the stack or kept in read-only memory.
     pub fn reset(&mut self) {
-        self.pool.clear();
-        self.tracks = [Track::new(); 4];
-        self.track = 0;
-        self.patterns.fill(Pattern {
+        // Exhaustive, so that a new field does not build until it is reset too.
+        let Self {
+            pool,
+            tracks,
+            track,
+            patterns,
+            list,
+            next_number,
+            pattern,
+            tempo,
+            signature,
+            master,
+            quantize,
+        } = self;
+        pool.clear();
+        *tracks = [Track::new(); 4];
+        *track = 0;
+        patterns.fill(Pattern {
             bars: 1,
             tracks: [Tree(None); 4],
             changed: false,
             number: 0,
             notes: 0,
         });
-        self.list.slots.fill(0);
-        self.list.len = 16;
+        list.slots.fill(0);
+        list.len = 16;
         for slot in 0..16 {
-            self.patterns[usize::from(slot)].number = slot + 1;
-            self.list.slots[usize::from(slot)] = slot;
+            patterns[usize::from(slot)].number = slot + 1;
+            list.slots[usize::from(slot)] = slot;
         }
-        self.next_number = 17;
-        self.pattern = 0;
-        self.tempo = NEW_TEMPO;
-        self.signature = FOUR_FOUR;
-        self.master = MASTER_LEVEL.default;
-        self.quantize = true;
+        *next_number = 17;
+        *pattern = 0;
+        *tempo = NEW_TEMPO;
+        *signature = FOUR_FOUR;
+        *master = MASTER_LEVEL.default;
+        *quantize = true;
     }
 
     /// Makes this project `Project::factory()` in place, as `reset` does.

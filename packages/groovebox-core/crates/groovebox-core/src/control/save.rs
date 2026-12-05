@@ -62,6 +62,12 @@ enum Stage {
 }
 
 impl Control {
+    /// A change at `sample`, the last since the project was saved, and the first if none came before
+    /// it (S5).
+    pub(super) fn unsaved_at(&mut self, sample: u64) {
+        self.unsaved = Some((self.unsaved.map_or(sample, |(first, _)| first), sample));
+    }
+
     /// Starts a save that is due at `now`, unless a save runs, a request is out, a sample delete
     /// runs or the import is between a file's `Begin` and its `Commit`'s reply (S8). The project
     /// and its patterns are due 2 s after the last change and 10 s after the first, and at once
@@ -69,7 +75,8 @@ impl Control {
     /// 10 s after the first change (S5). The save covers the changes before it, so its marks go;
     /// changes from then on are the next save's. It writes each file whose bytes, encoded in the
     /// I/O buffer, differ from the last ones read or written good, and storage no longer holds the
-    /// notes of a pattern that is not listed or has none, as the sweep takes its file (S6).
+    /// notes of a pattern that is not listed or has none, as the sweep takes its file (S6). A
+    /// project without a number, 0, is never saved.
     pub(super) fn start_save(&mut self, now: u64, io: &mut [u8]) {
         let project = self.unsaved.is_some_and(|(first, last)| {
             now >= (last + AFTER_LAST).min(first + AFTER_FIRST)
@@ -80,7 +87,9 @@ impl Control {
             .unsaved_view
             .is_some_and(|first| now >= first + AFTER_FIRST);
         if !(project || view)
+            || self.project_number == 0
             || self.save.is_some()
+            // An untaken import request gives way: `end_save` remakes it from the import's state.
             || self.out.is_some()
             || self.delete.is_some()
             || self.import.writing()

@@ -4,6 +4,7 @@
 
 use super::pattern::{entered, notes_in, put, ready, versions};
 use super::patterns::{CLEAR_ROW, DELETE_ROW, on_patterns, pick};
+use super::record::counting_in_on_t4;
 use super::undo::shift_cancel;
 use super::*;
 use crate::library::wav::{self, Encoding};
@@ -97,6 +98,23 @@ fn a_change_saves_two_seconds_after_the_last_one() {
     assert_eq!(said(&reopened), None);
     assert_eq!(notes_of(&reopened, 0, 0), notes_of(&rig, 0, 0));
     assert_eq!(notes_of(&rig, 0, 0).len(), 2);
+}
+
+#[test]
+fn a_take_of_the_count_in_saves_two_seconds_after_it_goes_in() {
+    let queue = Queue::new();
+    let (mut rig, _) = counting_in_on_t4(&queue);
+    // Tick 7,600 snaps onto the first beat, where the take goes in with no input.
+    rig.hit(95_000, 0, 100);
+    rig.release(95_500, 0);
+    rig.step(96_000);
+
+    assert_eq!(names(&rig.settle(191_999)), Vec::<String>::new());
+    assert_eq!(names(&rig.settle(192_000)), PATTERN_1_AND_PROJECT);
+    assert_eq!(
+        in_file(stored_at(&rig, "projects/1/pattern-1").unwrap()),
+        notes_of(&rig, 0, 3)
+    );
 }
 
 #[test]

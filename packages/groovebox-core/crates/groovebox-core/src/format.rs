@@ -164,7 +164,8 @@ pub fn put_file(out: &mut [u8], tag: Tag, length: usize, content: impl FnOnce(&m
 }
 
 /// Hands the tag and content of each chunk of the whole `file` to `chunk`. A file with fewer chunks
-/// than its header counts, a cut or failing chunk, or bytes after the last chunk is damaged.
+/// than its header counts is damaged, as is one with a cut or failing chunk or with bytes after the
+/// last chunk.
 pub fn read_chunks(
     file: &[u8],
     mut chunk: impl FnMut(Tag, &[u8]) -> Result<(), Bad>,

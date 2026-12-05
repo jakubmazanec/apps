@@ -128,6 +128,7 @@ mod tests {
             curve: Some(0x0ABC),
         };
 
+        // These bytes are also a pattern file's note record, so a change here changes the format.
         // The spare bits are 0: the place's bit 15, the length's bit 31 and the curve's 14 and 15.
         assert_eq!(
             most.to_bytes(),

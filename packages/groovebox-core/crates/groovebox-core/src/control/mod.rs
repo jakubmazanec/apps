@@ -775,8 +775,7 @@ impl Control {
                     self.inputs.pop();
                     let open = self.startup.is_none() && self.opening.is_none();
                     if open && !matches!(stamped.input, Input::OutputDelay { .. }) {
-                        self.unsaved =
-                            Some((self.unsaved.map_or(sample, |(first, _)| first), sample));
+                        self.unsaved_at(sample);
                         self.unsaved_view.get_or_insert(sample);
                     }
                     if open
@@ -2830,8 +2829,8 @@ impl Control {
     }
 
     /// The first missing sound whose path is that of the file the import listed, but for case,
-    /// takes the file (S16) and sends each value it changed and what its notes play
-    /// (`send_values`); when none is left the relink ends. A
+    /// takes the file (S16), sends each value it changed and what its notes play (`send_values`)
+    /// and marks the project unsaved; when none is left the relink ends. A
     /// sound whose End is 0, as its file had one frame at most or the library knew no frame count
     /// of it, takes the file's points as a sound changing its file does (`take_file`, S8). Any other keeps its points
     /// within the file: End and Loop end at most its last frame, then Start before End and Loop
@@ -2869,6 +2868,7 @@ impl Control {
             sample,
             messages,
         );
+        self.unsaved_at(sample);
     }
 
     /// Puts out the next storage request unless one is out or a save runs, whose requests go first

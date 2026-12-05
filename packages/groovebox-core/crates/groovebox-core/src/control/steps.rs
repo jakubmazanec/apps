@@ -248,7 +248,8 @@ impl Control {
     /// moment ago waits for that report. The playing pattern's track is published, and the waiting
     /// one's as queued; another pattern's sends nothing (S14), and so does either once the waiting
     /// switch is set (`switch_set`): the takeover publishes the new pattern's trees as they are
-    /// then. Storage no longer holds the pattern's notes (S6).
+    /// then. Storage no longer holds the pattern's notes (S6), and the project is unsaved from
+    /// `sample`, also where no input changed it, as when a count-in's takes go in (S5).
     pub(super) fn replace(
         &mut self,
         pattern: u16,
@@ -265,6 +266,7 @@ impl Control {
         store.hold(tree);
         store.release(old, self.unreported);
         self.written[usize::from(pattern)] = false;
+        self.unsaved_at(sample);
         if (pattern == self.playing || Some(pattern) == self.queued) && !self.switch_set(sample) {
             self.publish(
                 track,

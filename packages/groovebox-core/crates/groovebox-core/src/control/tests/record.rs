@@ -728,7 +728,7 @@ fn a_hit_from_before_rec_is_not_recorded_even_held_into_it() {
 
 /// A rig on T4 with a synth on pad 1, armed with REC at 0 whose PLAY at 0 counts in: the
 /// pattern starts at 96,000. Its messages are taken.
-fn counting_in_on_t4(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber) {
+pub(super) fn counting_in_on_t4(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber) {
     let mut rig = Rig::new(queue);
     rig.control.project.track = 3;
     let synth = rig.synth_on(0);

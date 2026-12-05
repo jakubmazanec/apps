@@ -222,8 +222,15 @@ impl Control {
                         highest,
                     })
                 } else {
-                    self.settings.next_project = highest.saturating_add(1);
-                    self.open_last()
+                    // Unlisted folders could hold any number, so the fresh project takes none.
+                    self.settings.next_project =
+                        if matches!(reply.status, Status::Done | Status::More | Status::Missing) {
+                            self.settings.next_project.max(highest.saturating_add(1))
+                        } else {
+                            0
+                        };
+                    self.open_fresh();
+                    None
                 }
             }
             Opening::Project {
@@ -267,8 +274,10 @@ impl Control {
                     }
                     _ => {
                         self.problems.cant_open = Some(self.project_number);
-                        self.open_fresh();
-                        None
+                        Some(Opening::Projects {
+                            from: 0,
+                            highest: 0,
+                        })
                     }
                 }
             }
@@ -427,12 +436,14 @@ impl Control {
         ControlFlow::Continue(())
     }
 
-    /// Reads the project the settings name last, or opens a fresh factory project when they name
-    /// none (answer 2).
+    /// Reads the project the settings name last, or lists the projects for a fresh factory project
+    /// when they name none (answer 2).
     fn open_last(&mut self) -> Option<Opening> {
         if self.settings.last_project == 0 {
-            self.open_fresh();
-            return None;
+            return Some(Opening::Projects {
+                from: 0,
+                highest: 0,
+            });
         }
         self.project_number = self.settings.last_project;
         self.project.reset();
@@ -444,8 +455,9 @@ impl Control {
         })
     }
 
-    /// Opens a fresh factory project under the next number, which the settings now name (answer
-    /// 2, S12, S17). Neither its project file nor the settings are saved yet.
+    /// Opens a fresh factory project under the next number, which the settings now name: past every
+    /// project's folder, or 0, which is never saved, when the folders could not be listed (answer 2,
+    /// S12, S17). Neither its project file nor the settings are saved yet.
     fn open_fresh(&mut self) {
         self.project.reset_to_factory();
         self.project_number = self.settings.next_project;
