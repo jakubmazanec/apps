@@ -373,8 +373,9 @@ grid's left line, and nothing is drawn past the grid's end, as on STEP.
   restored, the settings' line, patterns damaged, patterns missing, notes of a missing sound, notes
   past an end, the library's start-up line (such as "Library too big. 3 files not loaded"), samples
   missing; then "OK closes" (dim). Patterns share a line: "Patterns 3 and 5 damaged", "Patterns 3, 5
-  and 9 damaged"; a line wider than 464 px is cut with "…". OK or CANCEL closes it **(owner's
-  choice)**.
+  and 9 damaged"; a pattern line too wide for the box becomes a count, such as "23 patterns damaged"
+  **(owner's choice, 2026-12-05)**; any other line wider than 464 px is cut with "…". OK or CANCEL
+  closes it **(owner's choice)**.
 - **The NOTE panel** is a box over the main area of STEP or ROLL, as a question's is: 124 × 77 px at
   x 178, in the middle of the main area (y 96), filled black with a 1 px outline in the line grey.
   It holds the cell's four values as parameter items, 118 px wide and 18 px apart from (181, 99),

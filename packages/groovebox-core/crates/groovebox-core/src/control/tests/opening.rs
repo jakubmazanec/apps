@@ -1042,7 +1042,7 @@ fn ok_or_cancel_closes_the_box() {
 }
 
 #[test]
-fn a_long_list_of_patterns_is_cut() {
+fn a_long_list_of_patterns_becomes_a_count() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     for position in 0..99 {
@@ -1054,10 +1054,7 @@ fn a_long_list_of_patterns_is_cut() {
     assert!(asks(
         &mut rig,
         &[
-            (
-                "Patterns 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, …",
-                RECORD
-            ),
+            ("99 patterns damaged", RECORD),
             ("1 sample missing", ACCENT),
             ("OK closes", DIM)
         ]

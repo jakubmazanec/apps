@@ -2,6 +2,7 @@ use super::bars::Change;
 use super::clipboard::Region;
 use super::held::write_length;
 use super::pages::{ItemDef, ItemKind, LIBRARY_METER, NOTE, Picture};
+use super::problems::BOX_LINE_WIDTH;
 use super::record::Rec;
 use super::samples::{self, rows};
 use super::step_view::{self, LANES_SHOWN, PAGE, cell_of};
@@ -851,7 +852,7 @@ impl Control {
                 .iter_mut()
                 .zip(self.problems.lines().chain([(Label::of("OK closes"), DIM)]))
             {
-                write!(shown.0, "{}", text::fit(line.as_str(), 464))
+                write!(shown.0, "{}", text::fit(line.as_str(), BOX_LINE_WIDTH))
                     .expect("writing to a label never fails");
                 shown.1 = color;
                 rows += 1;

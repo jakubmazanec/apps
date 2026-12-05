@@ -5,7 +5,11 @@ use crate::budget;
 use crate::label::Label;
 use crate::palette::{ACCENT, RECORD};
 use crate::screen::Color;
+use crate::ui::text;
 use core::fmt::{self, Write};
+
+/// The widest line of the problems box in pixels; a pattern line wider than this is a count.
+pub const BOX_LINE_WIDTH: i32 = 464;
 
 /// A bit for each position of the pattern list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,7 +121,8 @@ fn line(text: fmt::Arguments<'_>) -> Label<128> {
 }
 
 /// "Pattern 3 damaged", "Patterns 3 and 5 damaged" or "Patterns 3, 5 and 9 damaged" for
-/// `positions` from 1; none without any.
+/// `positions` from 1, or "23 patterns damaged" when the names are too wide for the box; none
+/// without any.
 fn patterns(positions: Positions, what: &str) -> Option<Label<128>> {
     let count = positions.iter().count();
     let mut text = line(format_args!("Pattern{}", if count == 1 { "" } else { "s" }));
@@ -130,6 +135,10 @@ fn patterns(positions: Positions, what: &str) -> Option<Label<128>> {
         write!(text, "{before}{}", position + 1).expect("writing to a label never fails");
     }
     write!(text, " {what}").expect("writing to a label never fails");
+    // A list the label cuts is wider than the box's line too.
+    if text::width(text.as_str()) > BOX_LINE_WIDTH {
+        text = line(format_args!("{count} patterns {what}"));
+    }
     (count > 0).then_some(text)
 }
 
@@ -205,6 +214,27 @@ mod tests {
         assert_eq!(said(&problems)[0].0, "Patterns 3 and 5 damaged");
         problems.damaged.add(8);
         assert_eq!(said(&problems)[0].0, "Patterns 3, 5 and 9 damaged");
+    }
+
+    #[test]
+    fn patterns_too_many_to_name_become_a_count() {
+        let mut problems = Problems::new();
+        for position in 0..17 {
+            problems.damaged.add(position);
+            problems.missing.add(position);
+        }
+        assert_eq!(
+            said(&problems)[0].0,
+            "Patterns 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 and 17 damaged"
+        );
+        assert_eq!(
+            said(&problems)[1].0,
+            "Patterns 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 and 17 missing"
+        );
+        problems.damaged.add(17);
+        problems.missing.add(17);
+        assert_eq!(said(&problems)[0].0, "18 patterns damaged");
+        assert_eq!(said(&problems)[1].0, "18 patterns missing");
     }
 
     #[test]
