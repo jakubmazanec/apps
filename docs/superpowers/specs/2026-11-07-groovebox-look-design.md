@@ -212,14 +212,14 @@ the owner "for now", expected to change with testing.
   are muted, dim and at the right end after the metronome icon, counted in the room that shortens a
   sound's name like the rest of the transport. The items are 6 px apart and the last one ends at
   x 475.
-- **A message** replaces the transport group, in red for errors (Storage full. Not saved; kick.wav
-  not imported: library full; Library can't be read; Undo lost; Restored from last save; Settings
-  restored from last save; Settings can't be read; Project 3 can't be opened; Pattern 3 damaged;
-  Pattern 5 missing; 4 notes of a missing sound dropped; 4 notes past a pattern's end dropped; Not
-  saved) and in the accent for notices (2 samples missing; Loading library; No unused sounds; Undo;
-  Redo; Nothing to undo; Kick, bar 2 copied; Kick, 6 beats copied; Kick, 1 beat copied; 3 sounds
-  copied; T2 copied; Nothing to copy; Nothing to paste; No sound selected on T4), until a later
-  press of a button clears it **(owner's choice)**:
+- **A message** replaces the transport group, in red for errors (Storage full. Not saved; Storage
+  can't be read. Not saved; kick.wav not imported: library full; Library can't be read; Undo lost;
+  Restored from last save; Settings restored from last save; Settings can't be read; Project 3 can't
+  be opened; Pattern 3 damaged; Pattern 5 missing; 4 notes of a missing sound dropped; 4 notes past
+  a pattern's end dropped; Not saved) and in the accent for notices (2 samples missing; Loading
+  library; No unused sounds; Undo; Redo; Nothing to undo; Kick, bar 2 copied; Kick, 6 beats copied;
+  Kick, 1 beat copied; 3 sounds copied; T2 copied; Nothing to copy; Nothing to paste; No sound
+  selected on T4), until a later press of a button clears it **(owner's choice)**:
   - The presses that clear it are the 22 function buttons, a step and an encoder push. The press
     that caused the message does not count, and the clearing press still acts. Pads, MIDI notes,
     turns and the volume do not clear it.

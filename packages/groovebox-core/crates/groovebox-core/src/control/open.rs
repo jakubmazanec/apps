@@ -3,7 +3,8 @@
 //! S15).
 
 use super::Control;
-use super::problems::SettingsProblem;
+use super::problems::{Problems, SettingsProblem};
+use super::view::View;
 use crate::fingerprint::Fingerprint;
 use crate::format::{Bad, HEADER, read_chunks, read_header, take_chunk};
 use crate::library::name;
@@ -153,7 +154,8 @@ impl Control {
     /// to send, and breaks once the project is open. A `Read` asks for the whole buffer from the
     /// first byte not yet taken, and a file ends at the first `Read` that gives less. The settings
     /// tell the audio part each device value it does not hold yet. A fresh factory project is open
-    /// at once: the audio part holds it from power-on.
+    /// at once: the audio part holds it from power-on. A failed request lets go of what was read
+    /// and opens a fresh factory project that is never saved (owner's choice, 2026-12-05).
     pub(super) fn opening_reply(
         &mut self,
         reply: Reply,
@@ -165,6 +167,28 @@ impl Control {
         let page = &io[..reply.value.min(io.len() as u64) as usize];
         let ended = page.len() < io.len();
         let next = match self.opening.take().expect("the opening runs") {
+            // A failed request says nothing of its file, so what opens instead must not replace it.
+            _ if !matches!(reply.status, Status::Done | Status::More | Status::Missing) => {
+                for tree in self
+                    .project
+                    .patterns
+                    .iter()
+                    .flat_map(|pattern| pattern.tracks)
+                {
+                    store.release(tree, None);
+                }
+                self.view = View::new();
+                self.problems = Problems {
+                    storage_failed: true,
+                    library: self.problems.library,
+                    ..Problems::new()
+                };
+                // Unlisted folders could hold any number, so the fresh project takes none.
+                self.settings.next_project = 0;
+                self.open_fresh();
+                self.playing = self.project.pattern;
+                None
+            }
             Opening::Settings { prev, damaged } => {
                 let read = match reply.status {
                     Status::Done => read_settings(page).map_err(Some),
@@ -222,13 +246,8 @@ impl Control {
                         highest,
                     })
                 } else {
-                    // Unlisted folders could hold any number, so the fresh project takes none.
                     self.settings.next_project =
-                        if matches!(reply.status, Status::Done | Status::More | Status::Missing) {
-                            self.settings.next_project.max(highest.saturating_add(1))
-                        } else {
-                            0
-                        };
+                        self.settings.next_project.max(highest.saturating_add(1));
                     self.open_fresh();
                     None
                 }
@@ -456,8 +475,8 @@ impl Control {
     }
 
     /// Opens a fresh factory project under the next number, which the settings now name: past every
-    /// project's folder, or 0, which is never saved, when the folders could not be listed (answer 2,
-    /// S12, S17). Neither its project file nor the settings are saved yet.
+    /// project's folder, or 0, which is never saved, when a request of the opening failed (answer
+    /// 2, S12, S17). Neither its project file nor the settings are saved yet.
     fn open_fresh(&mut self) {
         self.project.reset_to_factory();
         self.project_number = self.settings.next_project;

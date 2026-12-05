@@ -33,6 +33,8 @@ pub enum SettingsProblem {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Problems {
+    /// Whether a request of the opening failed, so that nothing is saved until the next start.
+    pub storage_failed: bool,
     /// The project that could not be opened.
     pub cant_open: Option<u32>,
     /// Whether the project opened from its `.prev`.
@@ -54,6 +56,7 @@ pub struct Problems {
 impl Problems {
     pub const fn new() -> Self {
         Self {
+            storage_failed: false,
             cant_open: None,
             restored: false,
             settings: None,
@@ -70,6 +73,8 @@ impl Problems {
     pub fn lines(&self) -> impl Iterator<Item = (Label<128>, Color)> + '_ {
         let red = |text| (text, RECORD);
         [
+            self.storage_failed
+                .then(|| red(Label::of("Storage can't be read. Not saved"))),
             self.cant_open
                 .map(|number| red(line(format_args!("Project {number} can't be opened")))),
             self.restored
@@ -168,10 +173,12 @@ mod tests {
         problems.settings = Some(SettingsProblem::Restored);
         problems.restored = true;
         problems.cant_open = Some(3);
+        problems.storage_failed = true;
 
         assert_eq!(
             said(&problems),
             [
+                ("Storage can't be read. Not saved", RECORD),
                 ("Project 3 can't be opened", RECORD),
                 ("Restored from last save", RECORD),
                 ("Settings restored from last save", RECORD),
@@ -185,7 +192,7 @@ mod tests {
             .map(|(text, color)| (String::from(text), color))
         );
         problems.settings = Some(SettingsProblem::Unreadable);
-        assert_eq!(said(&problems)[2].0, "Settings can't be read");
+        assert_eq!(said(&problems)[3].0, "Settings can't be read");
         assert_eq!(said(&Problems::new()), []);
     }
 

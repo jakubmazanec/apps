@@ -445,26 +445,143 @@ fn a_fresh_factory_project_is_never_saved_when_the_projects_cannot_be_listed() {
     let mut rig = holding(&queue, &files);
     let stored = rig.storage.files().clone();
 
-    rig.step(1);
-    while rig.control.startup.is_some() || rig.control.opening.is_some() {
-        if rig.control.request
-            == Some(Request::List {
-                folder: Path::of("projects"),
-                from: 0,
-            })
-        {
-            rig.fail(0);
-        } else {
-            rig.serve(0);
-        }
-        rig.step(1);
-    }
+    open_failing(
+        &mut rig,
+        Request::List {
+            folder: Path::of("projects"),
+            from: 0,
+        },
+    );
+    // The settings' line found before is not shown.
+    assert_eq!(said(&rig), Some((STORAGE_FAILED, RECORD)));
     rig.settle(2);
     rig.menu(1_000, 0);
     rig.settle(1_000_000);
 
     assert_eq!(rig.control.project.pool.sounds().len(), 13);
     assert_eq!(rig.storage.files(), &stored);
+}
+
+const STORAGE_FAILED: &str = "Storage can't be read. Not saved";
+
+/// Serves every request of the start-up and the opening as `open` does, but fails `failed`. Gives
+/// the requests.
+fn open_failing(rig: &mut Rig<'_>, failed: Request) -> Vec<Request> {
+    rig.step(1);
+    let mut requests = Vec::new();
+    while rig.control.startup.is_some() || rig.control.opening.is_some() {
+        requests.push(if rig.control.request == Some(failed) {
+            rig.fail(0)
+        } else {
+            rig.serve(0)
+        });
+        rig.step(1);
+    }
+    requests
+}
+
+#[test]
+fn a_failed_request_opens_a_fresh_factory_project_and_touches_nothing() {
+    let queue = Queue::new();
+    let mut source = two_patterns(&queue);
+    // A view that is not a new one, so that a view read before the failure shows.
+    source.control.project.pattern = 1;
+    source.control.view.screen = view::Screen::Roll;
+    let mut files = saved(&source, 3);
+    files.push(settings_at("settings", 3, 4));
+    let good = file(&mut files, "projects/3/project").clone();
+    files.push((String::from("projects/3/project.prev"), good));
+    let mut damaged = files.clone();
+    file(&mut damaged, "projects/3/pattern-2")[HEADER + 12 + 16 + 12] ^= 1;
+    let mut unnamed = files.clone();
+    unnamed.push((String::from("projects/3/pattern-99"), std::vec![1, 2, 3]));
+    let no_project = std::vec![settings_at("settings", 0, 4)];
+    for (files, failed) in [
+        (&files, read("settings")),
+        (&files, read("projects/3/project")),
+        (&files, read("projects/3/view")),
+        (
+            &files,
+            Request::List {
+                folder: Path::of("projects/3"),
+                from: 0,
+            },
+        ),
+        (&files, read("projects/3/pattern-2")),
+        (
+            &damaged,
+            Request::Rename {
+                from: Path::of("projects/3/pattern-2"),
+                to: Path::of("projects/3/pattern-2.damaged"),
+            },
+        ),
+        (
+            &unnamed,
+            Request::Delete {
+                path: Path::of("projects/3/pattern-99"),
+            },
+        ),
+        (
+            &no_project,
+            Request::List {
+                folder: Path::of("projects"),
+                from: 0,
+            },
+        ),
+    ] {
+        let queue = Queue::new();
+        let mut rig = holding(&queue, files);
+        let stored = rig.storage.files().clone();
+
+        let requests = open_failing(&mut rig, failed);
+
+        assert_eq!(requests.last(), Some(&failed));
+        let control = &rig.control;
+        assert_eq!(control.project_number, 0, "{failed:?}");
+        assert_eq!(control.project.pool.sounds().len(), 13, "{failed:?}");
+        assert_eq!(control.view.screen, view::Screen::Step, "{failed:?}");
+        assert_eq!(ready(&rig), NOTE_BLOCKS, "{failed:?}");
+        assert_eq!(said(&rig), Some((STORAGE_FAILED, RECORD)), "{failed:?}");
+        rig.tap(1_000, Button::Step(0));
+        rig.menu(2_000, 1);
+        assert_eq!(rig.settle(1_000_000), [], "{failed:?}");
+        // The note went into the fresh project's pattern 1, which plays.
+        assert_eq!(
+            (
+                rig.control.project.pattern,
+                rig.control.project.patterns[0].notes
+            ),
+            (0, 1),
+            "{failed:?}"
+        );
+        assert_eq!(rig.storage.files(), &stored, "{failed:?}");
+    }
+}
+
+#[test]
+fn a_failed_request_and_the_library_line_open_the_box() {
+    let files = [
+        settings_at("settings", 3, 4),
+        (
+            String::from("samples/plain.wav"),
+            wav::sine(440.0, 0.5, 44_100, Encoding::Int16, 1),
+        ),
+    ];
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    open_failing(&mut rig, read("settings"));
+
+    assert_eq!(rig.control.view.question, Some(Question::Problems));
+    assert_eq!(said(&rig), None);
+    assert!(asks(
+        &mut rig,
+        &[
+            (STORAGE_FAILED, RECORD),
+            ("1 file not loaded", RECORD),
+            ("OK closes", DIM)
+        ]
+    ));
 }
 
 #[test]

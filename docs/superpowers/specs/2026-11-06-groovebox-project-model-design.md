@@ -623,6 +623,11 @@ missing samples, which is in the accent (Look):
   missing paths, each once: "2 samples missing" or "1 sample missing"; nothing is loaded on opening,
   since the library is already in RAM.
 
+When storage fails a request while opening (a missing file is not a failure), the opening stops: a
+fresh factory project opens and "Storage can't be read. Not saved" in red takes the place of the
+problems found so far. Nothing is saved until the next start, so every file stays as it was
+**(owner's choice, 2026-12-05)**.
+
 Several problems at once: one shows in the header; two or more show in one box, a line each, closed
 with OK or CANCEL **(owner's choice)**.
 
