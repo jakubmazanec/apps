@@ -31,8 +31,10 @@ struct Player<'a> {
     /// The (sample, reply) of the `reply` lines. Without any, each of the storage's own replies is
     /// stamped with the end of the step after which its request went out.
     replies: Vec<(u64, Reply)>,
-    /// The files dropped so far.
+    /// The files dropped since the device started.
     dropped: u32,
+    /// The sample of the latest restart, from which the device counts its samples.
+    since: u64,
     position: u64,
     audio: Fingerprint,
     finite: bool,
@@ -49,9 +51,20 @@ struct Player<'a> {
 impl Player<'_> {
     fn queue(&mut self, input: Stamped) {
         assert!(
-            self.runner.queue_input(input),
+            self.runner.queue_input(Stamped {
+                sample: input.sample - self.since,
+                ..input
+            }),
             "the input queue refused {input:?}: the scene queues too many inputs before a step"
         );
+    }
+
+    /// Renders up to `sample`, then the device starts again there.
+    fn restart(&mut self, sample: u64) {
+        self.render_to(sample);
+        self.runner.restart();
+        self.since = sample;
+        self.dropped = 0;
     }
 
     /// Writes a dropped file into the next numbered folder of `tmp/`.
@@ -89,11 +102,16 @@ impl Player<'_> {
         self.render_to(until);
         while self
             .applied
-            .next_if(|&(number, sample)| self.runner.replay_applied(number, sample))
+            .next_if(|&(number, sample)| self.runner.replay_applied(number, sample - self.since))
             .is_some()
         {}
-        self.runner.step(until);
-        self.reports.extend(self.runner.take_applied());
+        self.runner.step(until - self.since);
+        self.reports.extend(
+            self.runner
+                .take_applied()
+                .into_iter()
+                .map(|(number, sample)| (number, sample + self.since)),
+        );
         if let Some((number, request)) = self.runner.take_request() {
             let reply = Reply {
                 number,
@@ -109,7 +127,7 @@ impl Player<'_> {
             };
             if let Some((sample, reply)) = stamped {
                 assert!(
-                    self.runner.queue_reply(sample, reply),
+                    self.runner.queue_reply(sample - self.since, reply),
                     "the reply queue refused {reply:?}"
                 );
             }
@@ -128,7 +146,9 @@ impl Player<'_> {
 /// Plays a parsed scene on a fresh runner, with a storage that holds the scene's files. A scene
 /// with `step` lines replays its lines in order; one without steps steps after every batch of
 /// `MAX_BATCH` samples and writes each dropped file and queues each input just before the first
-/// step after it. After every step it carries out the request that went out.
+/// step after it. After every step it carries out the request that went out. At a `restart` line
+/// it renders up to its sample and puts a new device in the runner, which counts its samples from
+/// there; frames, audio and reports keep the scene's samples.
 ///
 /// Panics when the scene cannot be played as written: a step or the end off the 32-sample schedule
 /// or before the audio position; more inputs before a step than the input queue holds.
@@ -166,6 +186,7 @@ pub fn play(scene: &[SceneLine], runner: &mut dyn Runner) -> Outcome {
             })
             .collect(),
         dropped: 0,
+        since: 0,
         position: 0,
         audio: Fingerprint::new(),
         finite: true,
@@ -191,6 +212,7 @@ pub fn play(scene: &[SceneLine], runner: &mut dyn Runner) -> Outcome {
                     ..
                 } => player.drop_file(path, bytes),
                 SceneLine::Step(until) => player.step(until),
+                SceneLine::Restart(sample) => player.restart(sample),
                 SceneLine::End(end) => player.render_to(end),
                 _ => {}
             }
@@ -225,7 +247,17 @@ pub fn play(scene: &[SceneLine], runner: &mut dyn Runner) -> Outcome {
             .collect();
         drops.sort_by_key(|&(sample, ..)| sample);
         let mut drops = drops.into_iter().peekable();
+        let restarts: Vec<u64> = scene
+            .iter()
+            .filter_map(|line| match *line {
+                SceneLine::Restart(sample) => Some(sample),
+                _ => None,
+            })
+            .collect();
         while player.position < end {
+            if restarts.contains(&player.position) {
+                player.restart(player.position);
+            }
             let until = (player.position + MAX_BATCH as u64).min(end);
             while let Some((_, path, bytes)) = drops.next_if(|&(sample, ..)| sample < until) {
                 player.drop_file(path, bytes);
@@ -336,6 +368,10 @@ mod tests {
         fn front_screen(&mut self) -> Vec<u8> {
             self.runner.front_screen()
         }
+
+        fn restart(&mut self) {
+            self.runner.restart();
+        }
     }
 
     fn loaded(request: &Request) -> Option<Path> {
@@ -362,8 +398,9 @@ mod tests {
         input 1082 press down\ninput 1084 release down\ninput 1088 press ok\n\
         input 1096 release ok\n";
 
-    /// The steps of the start-up on an empty storage: it empties `tmp/` and lists `samples/`.
-    const START_UP: &str = "step 128\nstep 256\n";
+    /// The steps of the start-up on an empty storage: it empties `tmp/` and lists `samples/`, then
+    /// the opening reads `settings` and `settings.prev` and lists `projects/`.
+    const START_UP: &str = "step 128\nstep 256\nstep 384\nstep 512\nstep 640\n";
 
     #[test]
     fn applied_records_steer_late_messages() {
@@ -422,9 +459,10 @@ mod tests {
 
     #[test]
     fn a_scene_with_files_loads_them_at_start_up() {
-        // A step for each request: emptying `tmp/`, the listing, then each file's head and audio.
+        // A step for each request: emptying `tmp/`, the listing, each file's head and audio, then
+        // the opening's three.
         let steps = "step 128\nframe 128\nstep 256\nstep 384\nstep 512\nstep 640\nstep 768\n\
-            frame 768\nstep 896\nframe 896\nend 896";
+            frame 768\nstep 896\nstep 1024\nstep 1152\nstep 1280\nframe 1280\nend 1280";
         let mut runner = Recording::new(NativeRunner::default());
 
         let files = play(
@@ -460,7 +498,12 @@ mod tests {
 
         assert_eq!(
             runner.files(read),
-            ["samples/ours.wav", "samples/plain.wav"]
+            [
+                "samples/ours.wav",
+                "samples/plain.wav",
+                "settings",
+                "settings.prev"
+            ]
         );
         assert_eq!(runner.files(loaded), ["samples/ours.wav"]);
     }
@@ -507,7 +550,12 @@ mod tests {
 
         assert_eq!(
             runner.files(read),
-            ["tmp/1/kick.wav", "tmp/2/drums/snare.wav"]
+            [
+                "settings",
+                "settings.prev",
+                "tmp/1/kick.wav",
+                "tmp/2/drums/snare.wav"
+            ]
         );
         // The import wrote both files and emptied `tmp/`.
         assert_eq!(dropped.storage, stored.storage);
@@ -519,11 +567,12 @@ mod tests {
 
     #[test]
     fn recorded_replies_replay_at_their_samples() {
-        let steps = "step 128\nframe 128\nstep 256\nstep 1152\nframe 1152\nstep 2432\n\
-            frame 2432\nend 2432";
-        // The listing's reply 2,048 samples after its step.
+        let steps = "step 128\nframe 128\nstep 256\nstep 384\nstep 512\nstep 640\nstep 1152\n\
+            frame 1152\nstep 2432\nstep 2560\nstep 2688\nstep 2816\nframe 2816\nend 2816";
+        // The listing's reply 2,048 samples after its step, then the opening's three.
         let scene = parse(&format!(
-            "groovebox-scene 1\nreply 0 128 missing\nreply 1 2304 missing\n{steps}"
+            "groovebox-scene 1\nreply 0 128 missing\nreply 1 2304 missing\n\
+            reply 2 2432 missing\nreply 3 2560 missing\nreply 4 2688 missing\n{steps}"
         ))
         .unwrap();
 
@@ -598,6 +647,52 @@ mod tests {
             assert_eq!(outcome.storage, batches.storage, "{schedule}");
             assert_eq!(last_frame(&outcome), last_frame(&batches), "{schedule}");
         }
+    }
+
+    /// A tap of step 1, which puts a note of T1's Kick on it, then a restart 3 s later, once the
+    /// save 2 s after the tap has written it, and frames before the restart and after the
+    /// second start-up.
+    const RESTARTED: &str = "groovebox-scene 1\ninput 1100 press step-1\n\
+        input 1200 release step-1\nframe 145152\nrestart 145152\nframe 149248\nend 149248";
+
+    #[test]
+    fn a_restart_opens_what_was_saved() {
+        let mut runner = Recording::new(NativeRunner::default());
+
+        let outcome = play(&parse(RESTARTED).unwrap(), &mut runner);
+
+        assert_eq!(
+            runner.files(read),
+            [
+                "settings",
+                "settings.prev",
+                "settings",
+                "projects/1/project",
+                "projects/1/view",
+                "projects/1/pattern-1"
+            ]
+        );
+        let step = 1 << Lights::STEP;
+        assert_eq!(
+            outcome
+                .lights
+                .iter()
+                .map(|&(sample, lights)| (sample, lights & step))
+                .collect::<Vec<_>>(),
+            [(145_152, step), (149_248, step)]
+        );
+        assert_eq!(outcome.frames[1].1, outcome.frames[0].1);
+    }
+
+    #[test]
+    fn a_restart_gives_the_same_frames_in_both_builds() {
+        let scene = parse(RESTARTED).unwrap();
+        let mut wasm = fresh();
+
+        let outcome = play(&scene, &mut wasm);
+
+        assert_eq!(outcome, play(&scene, &mut NativeRunner::default()));
+        assert_eq!(wasm.audio_fingerprint(), outcome.audio);
     }
 
     #[test]

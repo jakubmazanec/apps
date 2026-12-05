@@ -1,0 +1,34 @@
+groovebox-scene 1
+# Two 40 MB files at 48 kHz: rain.wav loads, and wind.wav finds too few free blocks.
+file samples/rain.wav ours 440 417 1
+file samples/wind.wav ours 220 417 1
+# T4, which the factory project leaves empty, then MENU + step 3 shows SOUND's Pad page for its
+# empty pad 1. OK, down onto New sample and OK open the sample picker on rain.wav; down onto
+# wind.wav and OK choose it, a file not loaded, so the new sound is missing.
+input 3200 press t4
+input 4800 release t4
+input 6400 press menu
+input 8000 press step-3
+input 9600 release step-3
+input 11200 release menu
+input 12800 press ok
+input 14400 release ok
+input 16000 press down
+input 17600 release down
+input 19200 press ok
+input 20800 release ok
+input 22400 press down
+input 24000 release down
+input 25600 press ok
+input 27200 release ok
+# 3 s later the project is saved and the device starts again. wind.wav is still not loaded, so its
+# sound stays missing beside the library's own problem.
+restart 171264
+# Frame: the box with "Library too big. 1 file not loaded" and "1 sample missing".
+frame 180864
+# OK closes it.
+# Frame: the project after OK.
+input 184064 press ok
+input 185664 release ok
+frame 188416
+end 190464

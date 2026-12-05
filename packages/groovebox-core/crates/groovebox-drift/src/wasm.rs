@@ -1,6 +1,7 @@
 use crate::runner::Runner;
 use groovebox_core::audio::MAX_BATCH;
 use groovebox_core::budget::IO_BUFFER;
+use groovebox_core::fingerprint::Fingerprint;
 use groovebox_core::input::Stamped;
 use groovebox_core::memory_storage::MemoryStorage;
 use groovebox_core::sample_ram::SampleRam;
@@ -17,6 +18,8 @@ use wasmtime::{
 /// instructions take one unit.
 pub struct WasmRunner {
     store: Store<()>,
+    /// The module, which a restart instantiates again.
+    module: Module,
     memory: SharedMemory,
     control: Instance,
     audio: Instance,
@@ -39,37 +42,19 @@ impl WasmRunner {
         let engine = Engine::new(&config).expect("the engine takes shared memories");
         let module = Module::from_file(&engine, path)
             .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
-        let memory = SharedMemory::new(
-            &engine,
-            module
-                .imports()
-                .find_map(|import| import.ty().memory().cloned())
-                .expect("the module imports its memory"),
-        )
-        .expect("the memory is shared");
         let mut store = Store::new(&engine, ());
         store.set_fuel(u64::MAX).expect("the engine consumes fuel");
-        let mut instantiate = || {
-            Instance::new(&mut store, &module, &[memory.clone().into()])
-                .expect("the module instantiates")
-        };
-        let (control, audio) = (instantiate(), instantiate());
-        let mut runner = Self {
+        let (memory, control, audio) = start(&mut store, &module);
+        Self {
             store,
+            module,
             memory,
             control,
             audio,
             stashed: 0,
             busiest: 0,
             ram: SampleRam::boxed(),
-        };
-        let top: i32 = runner.call(control, "audio_stack_top", ());
-        audio
-            .get_global(&mut runner.store, "__stack_pointer")
-            .expect("the module exports its stack pointer")
-            .set(&mut runner.store, Val::I32(top))
-            .expect("the stack pointer is a mutable i32");
-        runner
+        }
     }
 
     /// The module's own fingerprint of everything it rendered.
@@ -118,6 +103,34 @@ impl WasmRunner {
             unsafe { *cell.get() = *byte };
         }
     }
+}
+
+/// Instantiates `module` as the page does it: a control instance, then an audio instance with its
+/// own stack, on a new shared memory.
+fn start(store: &mut Store<()>, module: &Module) -> (SharedMemory, Instance, Instance) {
+    let memory = SharedMemory::new(
+        store.engine(),
+        module
+            .imports()
+            .find_map(|import| import.ty().memory().cloned())
+            .expect("the module imports its memory"),
+    )
+    .expect("the memory is shared");
+    let mut instantiate = || {
+        Instance::new(&mut *store, module, &[memory.clone().into()])
+            .expect("the module instantiates")
+    };
+    let (control, audio) = (instantiate(), instantiate());
+    let top = control
+        .get_typed_func::<(), i32>(&mut *store, "audio_stack_top")
+        .and_then(|function| function.call(&mut *store, ()))
+        .unwrap_or_else(|error| panic!("audio_stack_top: {error:?}"));
+    audio
+        .get_global(&mut *store, "__stack_pointer")
+        .expect("the module exports its stack pointer")
+        .set(&mut *store, Val::I32(top))
+        .expect("the stack pointer is a mutable i32");
+    (memory, control, audio)
 }
 
 /// A fresh runner of the stable build, for the tests.
@@ -281,6 +294,29 @@ impl Runner for WasmRunner {
         let mut pixels = vec![0; WIDTH * HEIGHT];
         self.read(screen, &mut pixels);
         pixels
+    }
+
+    /// New instances on a new memory, the same store's fuel and the module's fingerprint going on
+    /// from the old one's.
+    fn restart(&mut self) {
+        let (old, fingerprint) = (self.memory.clone(), self.audio_fingerprint());
+        (self.memory, self.control, self.audio) = start(&mut self.store, &self.module);
+        let word = |memory: &SharedMemory, at: usize| -> [u8; 8] {
+            std::array::from_fn(|byte| {
+                // SAFETY: only the instances write the memories, during a call, and none runs now.
+                unsafe { *memory.data()[at + byte].get() }
+            })
+        };
+        // The module exports no address of its fingerprint: it is the word where the new memory
+        // holds a new fingerprint and the old one holds the old fingerprint.
+        let at = (0..self.memory.data().len())
+            .step_by(8)
+            .find(|&at| {
+                word(&self.memory, at) == Fingerprint::new().0.to_le_bytes()
+                    && word(&old, at) == fingerprint.to_le_bytes()
+            })
+            .expect("the old memory holds its fingerprint where the new one does");
+        self.write(at as u32, &fingerprint.to_le_bytes());
     }
 }
 

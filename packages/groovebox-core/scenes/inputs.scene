@@ -1,8 +1,12 @@
 groovebox-scene 1
 # One input of each kind, spread over the scene.
-# The first two steps serve the start-up on an empty storage, which then opens the project.
+# The first five steps serve the start-up on an empty storage and the opening, which then opens
+# the project.
 step 128
 step 256
+step 384
+step 512
+step 640
 input 1124 pad-hit 3 100
 step 1152
 frame 1152

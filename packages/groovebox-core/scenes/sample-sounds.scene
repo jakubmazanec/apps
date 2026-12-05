@@ -8,7 +8,7 @@ file samples/pad.wav ours 220 2 2
 # T4, which the factory project leaves empty, then MENU + step 3 shows SOUND's Pad page for its
 # empty pad 1. OK, down onto New sample and OK open the sample picker at the top level on its first
 # row, drums/, playing nothing.
-input 1600 press t4
+input 2000 press t4
 input 2400 release t4
 input 3200 press menu
 input 4800 press step-3

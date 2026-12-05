@@ -109,4 +109,8 @@ impl Runner for NativeRunner {
     fn front_screen(&mut self) -> Vec<u8> {
         self.control().front_screen().pixels().to_vec()
     }
+
+    fn restart(&mut self) {
+        *self = Self::default();
+    }
 }

@@ -36,4 +36,8 @@ pub trait Runner {
 
     /// The pixels of the front screen in row order.
     fn front_screen(&mut self) -> Vec<u8>;
+
+    /// Puts a new device in place of this one, as a restart does: its samples count from 0 again.
+    /// The runner's own counts go on.
+    fn restart(&mut self);
 }

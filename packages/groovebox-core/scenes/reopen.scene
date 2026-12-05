@@ -1,0 +1,65 @@
+groovebox-scene 1
+# A project closed and reopened with its view intact, its recording saved while it went on. MENU +
+# step 9 shows PATTERN, PAGE + step 2 its Bars page and push 1 the Length picker on 1 bar; down
+# onto 2 bars and OK choose it. MENU + step 1 shows STEP.
+input 1600 press menu
+input 3200 press step-9
+input 4800 release step-9
+input 6400 release menu
+input 8000 press page
+input 9600 press step-2
+input 11200 release step-2
+input 12800 release page
+input 14400 press push-1
+input 16000 release push-1
+input 17600 press down
+input 19200 release down
+input 20800 press ok
+input 22400 release ok
+input 24000 press menu
+input 25600 press step-1
+input 27200 release step-1
+input 28800 release menu
+# REC arms and PLAY counts in one bar, so the pattern starts at 134,400. Kick on pad 1 of T1 is hit
+# on the four beats of bar 1 and on beats 1 and 3 of bar 2. The project saves 2 s after the last
+# hit, in the second pass, while REC still records. STOP ends the take.
+input 32000 press rec
+input 33600 release rec
+input 38400 press play
+input 40000 release play
+input 134400 pad-hit 0 120
+input 138400 pad-release 0
+input 158400 pad-hit 0 90
+input 162400 pad-release 0
+input 182400 pad-hit 0 100
+input 186400 pad-release 0
+input 206400 pad-hit 0 90
+input 210400 pad-release 0
+input 230400 pad-hit 0 120
+input 234400 pad-release 0
+input 278400 pad-hit 0 100
+input 282400 pad-release 0
+input 480000 press stop
+input 481600 release stop
+# T2, a hit on its empty pad 5, ROLL, and SHIFT + right moves the cursor to bar 2.
+input 486400 press t2
+input 488000 release t2
+input 489600 pad-hit 4 100
+input 491200 pad-release 4
+input 492800 press roll
+input 494400 release roll
+input 496000 press shift
+input 497600 press right
+input 499200 release right
+input 500800 release shift
+# 11 s after the last change the view and the settings are saved too, and the device starts again.
+# Frame: ROLL on bar 2 of T2 with pad 5 selected, before the restart.
+frame 1028864
+restart 1028864
+# The second start opens project 1 where it was left.
+# Frame: the same screen after the restart.
+frame 1041664
+# PLAY plays the recorded beat, two bars of it.
+input 1049600 press play
+input 1051200 release play
+end 1241600

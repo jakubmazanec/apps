@@ -260,6 +260,13 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
   },
   {title: 'The question deleting pattern 1', frame: 'pattern-list/frame-230016.png'},
   {title: 'The list after deleting pattern 1', frame: 'pattern-list/frame-306432.png'},
+  {
+    title: 'ROLL on bar 2 of T2 with pad 5 selected, before a restart',
+    frame: 'reopen/frame-1028864.png',
+  },
+  {title: 'A project reopened where it was left', frame: 'reopen/frame-1041664.png'},
+  {title: 'Two problems on opening', frame: 'open-problems/frame-180864.png'},
+  {title: 'Two problems on opening, after OK', frame: 'open-problems/frame-188416.png'},
   {title: 'Every glyph of the font', frame: 'gallery/font.png', approved: 'font.png'},
   {
     title: 'Every named colour of the palette',

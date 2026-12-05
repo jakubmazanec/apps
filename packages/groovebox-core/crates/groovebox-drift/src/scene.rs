@@ -46,6 +46,8 @@ pub enum SceneLine {
         sample: u64,
         reply: Reply,
     },
+    /// The device starts again at this sample with the storage as it is.
+    Restart(u64),
 }
 
 fn decimal<T: FromStr>(number: usize, word: &str) -> Result<T, String> {
@@ -280,8 +282,9 @@ fn source(number: usize, path: &str, words: &[&str]) -> Result<Vec<u8>, String> 
 }
 
 /// Parses a scene file. Besides the shape of each line, it checks the header, the ranges of the
-/// values of inputs, that `end` comes once and last, that `expect-audio` is at the end and that
-/// each frame follows a step. Errors name the line.
+/// values of inputs, that `end` comes once and last, that `expect-audio` is at the end, that each
+/// frame follows a step and that a restart in a scene without steps comes between two batches.
+/// Errors name the line.
 pub fn parse(text: &str) -> Result<Vec<SceneLine>, String> {
     let mut items = text
         .lines()
@@ -421,6 +424,7 @@ pub fn parse(text: &str) -> Result<Vec<SceneLine>, String> {
                 sample: decimal(number, sample)?,
             },
             ["frame", sample] => SceneLine::Frame(decimal(number, sample)?),
+            ["restart", sample] => SceneLine::Restart(decimal(number, sample)?),
             ["expect-audio", sample, fingerprint] => {
                 if fingerprint.len() != 16
                     || !fingerprint
@@ -471,6 +475,15 @@ pub fn parse(text: &str) -> Result<Vec<SceneLine>, String> {
             SceneLine::Frame(sample) if !steps.is_empty() && !steps.contains(&sample) => {
                 return Err(format!("line {number}: the frame has no step at {sample}"));
             }
+            SceneLine::Restart(sample)
+                if steps.is_empty()
+                    && (!sample.is_multiple_of(MAX_BATCH as u64) || sample >= end) =>
+            {
+                return Err(format!(
+                    "line {number}: a restart in a scene without steps must be on a multiple of \
+                    {MAX_BATCH} before the end"
+                ));
+            }
             SceneLine::ExpectAudio { sample, .. } if sample != end => {
                 return Err(format!(
                     "line {number}: expect-audio is not at the end, {end}"
@@ -492,7 +505,8 @@ mod tests {
         let text = "groovebox-scene 1\n# A comment.\n\ninput 100 pad-hit 0 127\n\
             input 300 pad-release 11\nstep 128\napplied 0 128\nframe 128\nstorage 5000\n\
             file samples/a.wav base64 AAEC/w==\ndrop 64 drums/b.wav base64 AA==\n\
-            reply 0 128 done 3\nreply 1 256 missing\nexpect-audio 512 0123456789abcdef\nend 512\n";
+            reply 0 128 done 3\nreply 1 256 missing\nrestart 384\n\
+            expect-audio 512 0123456789abcdef\nend 512\n";
 
         assert_eq!(
             parse(text),
@@ -540,6 +554,7 @@ mod tests {
                         value: 0
                     }
                 },
+                SceneLine::Restart(384),
                 SceneLine::ExpectAudio {
                     sample: 512,
                     fingerprint: 0x0123_4567_89ab_cdef
@@ -808,6 +823,8 @@ mod tests {
             ("groovebox-scene 1\nend 128\nstep 128", "line 3"),
             ("groovebox-scene 1\nframe 0\nend 128", "line 2"),
             ("groovebox-scene 1\nframe 256\nend 128", "line 2"),
+            ("groovebox-scene 1\nrestart 100\nend 256", "line 2"),
+            ("groovebox-scene 1\nrestart 256\nend 256", "line 2"),
             ("groovebox-scene 1\nstep 128\nframe 256\nend 512", "line 3"),
             (
                 "groovebox-scene 1\nfile a.wav base64 AAE\nend 128",
