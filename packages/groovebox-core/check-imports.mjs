@@ -24,6 +24,7 @@ const FUNCTIONS = [
   'palette_pointer',
   'lights_pointer',
   'position_pointer',
+  'fingerprint_pointer',
   'wake_pointer',
   'audio_stack_top',
   'audio_position',

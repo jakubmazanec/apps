@@ -41,7 +41,7 @@ input 278400 pad-hit 0 100
 input 282400 pad-release 0
 input 480000 press stop
 input 481600 release stop
-# T2, a hit on its empty pad 5, ROLL, and SHIFT + right moves the cursor to bar 2.
+# T2, a hit on its empty pad 5, ROLL and SHIFT + right moves the cursor to bar 2.
 input 486400 press t2
 input 488000 release t2
 input 489600 pad-hit 4 100
