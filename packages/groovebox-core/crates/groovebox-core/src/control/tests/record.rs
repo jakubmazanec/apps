@@ -36,6 +36,7 @@ pub(super) fn shows_header(control: &Control, transport: [&str; 3], record: Opti
         &transport.map(|text| Piece { text, color: TEXT }),
         record,
         false,
+        control.floppy(control.now),
         "",
     );
     draw_strip(&mut expected, &[None; 4]);

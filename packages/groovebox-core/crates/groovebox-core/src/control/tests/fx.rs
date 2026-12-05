@@ -123,6 +123,7 @@ fn delay_page(tempo: &str, items: &[ItemView; 5], cursor: i32) -> Screen {
         &["P1", "1/1", tempo].map(|text| Piece { text, color: TEXT }),
         None,
         false,
+        false,
         "",
     );
     for (y, item) in (17..).step_by(18).zip(items) {

@@ -15,6 +15,8 @@ use crate::store::{Store, Tree};
 /// (S5).
 const AFTER_LAST: u64 = 96_000;
 const AFTER_FIRST: u64 = 480_000;
+/// The samples the floppy shows at least, from the save's first request: half a second.
+const FLOPPY_AT_LEAST: u64 = 24_000;
 
 /// What the save still writes after its file, the file and the request it waits for (S7).
 pub(super) struct Save {
@@ -131,6 +133,16 @@ impl Control {
             stage: Stage::Beginning,
         };
         self.next_file(save, if project { 0 } else { u16::MAX });
+        // A save that found nothing to write sent no request.
+        if self.save.is_some() {
+            self.floppy_until = now.saturating_add(FLOPPY_AT_LEAST);
+        }
+    }
+
+    /// Whether the header shows the floppy at `sample`: from a save's first request until it ends
+    /// and at least half a second from that request.
+    pub(super) fn floppy(&self, sample: u64) -> bool {
+        self.save.is_some() || sample < self.floppy_until
     }
 
     /// Takes the reply to the save's request, with `io` as the request left it, and moves on. After

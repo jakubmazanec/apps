@@ -116,6 +116,7 @@ fn header_shows(rig: &Rig<'_>, transport: [&str; 3]) -> bool {
         &transport.map(|text| Piece { text, color: TEXT }),
         None,
         false,
+        false,
         "",
     );
     let rows = WIDTH * (HEADER_LINE as usize + 1);

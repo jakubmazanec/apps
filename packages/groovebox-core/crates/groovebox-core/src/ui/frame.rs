@@ -4,8 +4,8 @@ use crate::{
     ui::{
         item::{ItemView, draw_item},
         layout::{
-            HEADER_LINE, HEADER_RIGHT, HEADER_ROW, METRONOME_WIDTH, PIECE_GAP, RECORD_WIDTH,
-            STRIP_CELLS, STRIP_ITEM, STRIP_LINE, TEXT_X,
+            FLOPPY_WIDTH, HEADER_LINE, HEADER_RIGHT, HEADER_ROW, METRONOME_WIDTH, PIECE_GAP,
+            RECORD_WIDTH, STRIP_CELLS, STRIP_ITEM, STRIP_LINE, TEXT_X, rect,
         },
         text,
     },
@@ -20,15 +20,17 @@ pub struct Piece<'a> {
 
 /// Draws the header: the `left` pieces from the left edge 6 pixels apart and the line under them
 /// all. The right group is laid out from the right edge inwards, 6 pixels apart: `mute` in the dim
-/// colour unless it is empty (S5), with `metronome` the metronome's icon, a dim triangle on the
-/// capitals' rows (S9), with `record` the record dot in its colour, a disc on the same rows (S6),
-/// then the `right` pieces from the last to the first.
+/// colour unless it is empty (S5), with `floppy` the save mark, a dim floppy on the capitals' rows,
+/// with `metronome` the metronome's icon, a dim triangle on the same rows (S9), with `record` the
+/// record dot in its colour, a disc on the same rows (S6), then the `right` pieces from the last to
+/// the first.
 pub fn draw_header(
     canvas: &mut impl Canvas,
     left: &[Piece],
     right: &[Piece],
     record: Option<Color>,
     metronome: bool,
+    floppy: bool,
     mute: &str,
 ) {
     let mut x = TEXT_X;
@@ -40,6 +42,17 @@ pub fn draw_header(
     if !mute.is_empty() {
         text::draw_right(canvas, x, HEADER_ROW, mute, DIM);
         x -= text::width(mute) + PIECE_GAP;
+    }
+    if floppy {
+        let left = x + 1 - FLOPPY_WIDTH;
+        let top = HEADER_ROW + 3;
+        canvas.hline(left, top, 6, DIM);
+        canvas.fill_rect(rect(left + 2, top + 1, 3, 2), DIM);
+        canvas.hline(left, top + 3, 7, DIM);
+        canvas.hline(left, top + 6, 7, DIM);
+        canvas.vline(left, top, 7, DIM);
+        canvas.vline(left + 6, top + 1, 6, DIM);
+        x -= FLOPPY_WIDTH + PIECE_GAP;
     }
     if metronome {
         // Its sides spread a column every 2 rows from the apex down to its base.
@@ -107,6 +120,7 @@ mod tests {
             &[],
             None,
             false,
+            false,
             "",
         );
 
@@ -132,6 +146,7 @@ mod tests {
             &[piece("Storage full. Not saved", RECORD)],
             None,
             false,
+            false,
             "",
         );
 
@@ -148,6 +163,7 @@ mod tests {
             &[piece("Step", ACCENT)],
             &[piece("P1", TEXT), piece("1/1", TEXT), piece("120.0", TEXT)],
             None,
+            false,
             false,
             "",
         );
@@ -168,6 +184,7 @@ mod tests {
             &[piece("P1", TEXT), piece("1/1", TEXT), piece("120.0", TEXT)],
             None,
             true,
+            false,
             "",
         );
 
@@ -193,6 +210,7 @@ mod tests {
             &[piece("P1", TEXT), piece("1/1", TEXT), piece("120.0", TEXT)],
             None,
             true,
+            false,
             "Mute 2 4",
         );
 
@@ -201,6 +219,71 @@ mod tests {
         assert_eq!(span(&screen, 400..=422, 4..=10, DIM), Some((416, 422)));
         // The tempo ends 6 pixels before the icon.
         assert_eq!(span(&screen, 380..=415, 4..=10, TEXT), Some((381, 409)));
+    }
+
+    const FLOPPY: [&str; 7] = [
+        "######.", "#.###.#", "#.###.#", "#######", "#.....#", "#.....#", "#######",
+    ];
+
+    #[test]
+    fn the_floppy_ends_the_transport() {
+        let mut screen = Screen::new();
+
+        draw_header(
+            &mut screen,
+            &[piece("Step", ACCENT)],
+            &[piece("P1", TEXT), piece("1/1", TEXT), piece("120.0", TEXT)],
+            None,
+            false,
+            true,
+            "",
+        );
+
+        // A dim floppy on the capitals' rows 4 to 10, ending at x 475, and nothing else dim.
+        assert_eq!(picture(&screen, 469..=475, 4..=10, DIM), FLOPPY);
+        assert_eq!(ink(&screen, DIM), 34);
+        // The tempo ends 6 pixels before it.
+        assert_eq!(span(&screen, 431..=479, 4..=10, TEXT), Some((434, 462)));
+    }
+
+    #[test]
+    fn the_floppy_sits_between_the_muted_tracks_and_the_metronome_icon() {
+        let transport = [piece("P1", TEXT), piece("1/1", TEXT), piece("120.0", TEXT)];
+        let mut without = Screen::new();
+        let mut with = Screen::new();
+
+        draw_header(
+            &mut without,
+            &[piece("Step", ACCENT)],
+            &transport,
+            None,
+            false,
+            true,
+            "Mute 2 4",
+        );
+        draw_header(
+            &mut with,
+            &[piece("Step", ACCENT)],
+            &transport,
+            None,
+            true,
+            true,
+            "Mute 2 4",
+        );
+
+        // The dim text ends at x 475, with the floppy 6 pixels before it at 416 to 422.
+        assert_eq!(span(&without, 423..=479, 4..=10, DIM), Some((429, 475)));
+        assert_eq!(picture(&without, 416..=422, 4..=10, DIM), FLOPPY);
+        assert_eq!(span(&without, 380..=415, 4..=10, TEXT), Some((381, 409)));
+        // The metronome's icon comes 6 pixels before the floppy, the tempo 6 pixels before that.
+        assert_eq!(picture(&with, 416..=422, 4..=10, DIM), FLOPPY);
+        assert_eq!(
+            picture(&with, 403..=409, 4..=10, DIM),
+            [
+                "...#...", "...#...", "..#.#..", "..#.#..", ".#...#.", ".#...#.", "#######"
+            ]
+        );
+        assert_eq!(span(&with, 367..=402, 4..=10, TEXT), Some((368, 396)));
     }
 
     #[test]
@@ -214,6 +297,7 @@ mod tests {
             &transport,
             Some(RECORD),
             true,
+            false,
             "Mute 3",
         );
 
@@ -237,6 +321,7 @@ mod tests {
             &transport,
             Some(DIM),
             true,
+            false,
             "Mute 3",
         );
         assert_eq!(

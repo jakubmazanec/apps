@@ -967,6 +967,7 @@ fn while_playing_the_bar_names_the_playing_bar() {
         &["P1", "1/1 ▶1", "120.0"].map(|text| Piece { text, color: TEXT }),
         None,
         false,
+        false,
         "",
     );
     draw_strip(&mut expected, &[None; 4]);

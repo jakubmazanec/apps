@@ -26,9 +26,10 @@ use crate::screen::{Canvas, HEIGHT, WIDTH};
 use crate::ui::frame::{Piece, draw_header, draw_strip};
 use crate::ui::item::{Bar, ItemView, draw_cursor, draw_item};
 use crate::ui::layout::{
-    CHAIN_FIRST, HEADER_RIGHT, ITEM_HEIGHT, ITEM_PITCH, LIST_VISIBLE, METER_Y, METRONOME_WIDTH,
-    PAGE_FIRST, PAGE_VISIBLE, PAGE_WIDTH, PAGE_X, PICTURE, PIECE_GAP, RECORD_WIDTH, ROW_FIRST,
-    ROW_PITCH, ROW_WIDTH, ROW_X, SAMPLES_VISIBLE, TEXT_INSET, TEXT_X, rect,
+    CHAIN_FIRST, FLOPPY_WIDTH, HEADER_RIGHT, ITEM_HEIGHT, ITEM_PITCH, LIST_VISIBLE, METER_Y,
+    METRONOME_WIDTH, PAGE_FIRST, PAGE_VISIBLE, PAGE_WIDTH, PAGE_X, PICTURE, PIECE_GAP,
+    RECORD_WIDTH, ROW_FIRST, ROW_PITCH, ROW_WIDTH, ROW_X, SAMPLES_VISIBLE, TEXT_INSET, TEXT_X,
+    rect,
 };
 use crate::ui::list::{Row, draw_rows};
 use crate::ui::plot::draw_line;
@@ -68,10 +69,10 @@ impl Control {
     /// the rest of the text fits there, and a message still too wide for it loses its end to a "…".
     /// While neither shows, the transport is on the right (`transport`, S11), with the record dot
     /// after the tempo, dim while REC is armed and red while it is on (S6), ending with the
-    /// metronome's icon while the metronome is on (S9) and then "Mute" and the numbers of the muted
-    /// tracks in the dim colour while any is (S5), and the sound's name loses its end to a "…"
-    /// where the pieces would come closer than 6 pixels to that group (S12). A page without a name,
-    /// as MIX's, is left out of the header (S7).
+    /// metronome's icon while the metronome is on (S9), the floppy while a save shows (`floppy`)
+    /// and then "Mute" and the numbers of the muted tracks in the dim colour while any is (S5), and
+    /// the sound's name loses its end to a "…" where the pieces would come closer than 6 pixels to
+    /// that group (S12). A page without a name, as MIX's, is left out of the header (S7).
     ///
     /// The main area shows the page's items with the cursor and the page's picture, the tiles while
     /// MENU or PAGE is held, or the picker while one is open. STEP shows its lanes and ROLL its rows
@@ -127,6 +128,7 @@ impl Control {
                     color: ACCENT,
                 }],
                 None,
+                false,
                 false,
                 "",
             );
@@ -243,6 +245,7 @@ impl Control {
             Rec::On => Some(RECORD),
         };
         let metronome = self.settings.get(METRONOME.id) == 1;
+        let floppy = self.floppy(self.now);
         let mut mute = Label::<12>::new();
         if self.project.tracks.iter().any(|track| track.muted()) {
             mute.push_str("Mute");
@@ -277,6 +280,7 @@ impl Control {
                         } else {
                             0
                         }
+                        - if floppy { FLOPPY_WIDTH + PIECE_GAP } else { 0 }
                         - if mute.as_str().is_empty() {
                             0
                         } else {
@@ -299,6 +303,7 @@ impl Control {
                 .map_or(transport.as_slice(), core::slice::from_ref),
             record.filter(|_| message.is_none()),
             message.is_none() && metronome,
+            message.is_none() && floppy,
             if message.is_none() { mute.as_str() } else { "" },
         );
 

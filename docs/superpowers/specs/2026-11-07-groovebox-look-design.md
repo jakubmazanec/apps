@@ -208,10 +208,14 @@ the owner "for now", expected to change with testing.
   one decimal (120.0); then only while they apply: a record dot after the tempo, dim while armed
   (the count-in included) and red while recording, a disc 7 px wide whose rows are 3, 5, 7, 7, 7, 5
   and 3 px wide, centred, on the same rows as the metronome icon; a small metronome icon while the
-  metronome is on, dim, 7 px wide and drawn on the capitals' rows 4 to 10; "Mute 2 4" while tracks
-  are muted, dim and at the right end after the metronome icon, counted in the room that shortens a
-  sound's name like the rest of the transport. The items are 6 px apart and the last one ends at
-  x 475.
+  metronome is on, dim, 7 px wide and drawn on the capitals' rows 4 to 10; a floppy while the
+  project saves, dim, 7 px wide and drawn on the same rows after the metronome icon (rows `######.`,
+  `#.###.#`, `#.###.#`, `#######`, `#.....#`, `#.....#`, `#######`), lit from the first request of a
+  save until the save ends and at least half a second (24,000 samples) from that request, so a very
+  quick save shows as a short blink, never lit by a save that finds nothing to write, and hidden
+  while a message replaces the transport **(owner's choice, 2026-12-05)**; "Mute 2 4" while tracks
+  are muted, dim and at the right end after the floppy, counted in the room that shortens a sound's
+  name like the rest of the transport. The items are 6 px apart and the last one ends at x 475.
 - **A message** replaces the transport group, in red for errors (Storage full. Not saved; Storage
   can't be read. Not saved; kick.wav not imported: library full; Library can't be read; Undo lost;
   Restored from last save; Settings restored from last save; Settings can't be read; Project 3 can't

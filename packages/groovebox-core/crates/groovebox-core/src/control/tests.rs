@@ -244,7 +244,7 @@ fn drawn(
             .collect()
     });
     let mut screen = Screen::new();
-    draw_header(&mut screen, &left, &right, None, false, "");
+    draw_header(&mut screen, &left, &right, None, false, false, "");
     main(&mut screen);
     draw_strip(&mut screen, strip);
     screen

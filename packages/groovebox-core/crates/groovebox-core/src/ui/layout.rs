@@ -30,6 +30,8 @@ pub const HEADER_RIGHT: i32 = 475;
 /// The width of the metronome's icon, which ends the header's right group while the metronome is
 /// on.
 pub const METRONOME_WIDTH: i32 = 7;
+/// The width of the save mark, a floppy that comes before the metronome's icon while a save shows.
+pub const FLOPPY_WIDTH: i32 = 7;
 /// The width of the record dot, which comes before the metronome's icon while REC is armed or on.
 pub const RECORD_WIDTH: i32 = 7;
 

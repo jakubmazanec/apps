@@ -11,6 +11,7 @@ use crate::library::wav::{self, Encoding};
 use crate::project::file::{read_settings, write_project};
 use crate::store::file::PatternReader;
 use crate::store::note::Note;
+use crate::ui::layout::HEADER_LINE;
 use std::format;
 use std::string::String;
 use view::Screen;
@@ -647,4 +648,113 @@ fn a_restored_project_saves_at_once_and_keeps_its_prev() {
     );
     assert_eq!(stored_at(&rig, "projects/1/project"), Some(&good));
     assert_eq!(stored_at(&rig, "projects/1/project.prev"), Some(&good));
+}
+
+/// Whether the header shows the floppy, a dim picture 7 pixels wide that ends at x 475.
+fn shows_floppy(rig: &Rig<'_>) -> bool {
+    span(&picture(&rig.control), 463..=479, 4..=10, DIM) == Some((469, 475))
+}
+
+#[test]
+fn the_floppy_shows_from_the_first_request_until_the_save_ends() {
+    let queue = Queue::new();
+    let (mut rig, _) = with_a_synth(&queue);
+    rig.tap(1_000, Button::Step(0));
+    rig.step(97_000);
+    assert!(!shows_floppy(&rig));
+
+    rig.step(97_001);
+    assert_eq!(names(&[rig.serve(97_001)]), ["Begin projects/1/pattern-1"]);
+    assert!(shows_floppy(&rig));
+
+    // The save waits for its reply a second and a half.
+    rig.step(170_000);
+    assert!(shows_floppy(&rig));
+    rig.settle(170_000);
+    assert!(rig.control.save.is_none());
+    assert!(!shows_floppy(&rig));
+}
+
+#[test]
+fn the_floppy_shows_half_a_second_after_the_first_request_of_a_quick_save() {
+    let queue = Queue::new();
+    let (mut rig, _) = with_a_synth(&queue);
+    rig.tap(1_000, Button::Step(0));
+
+    assert_eq!(names(&rig.settle(97_001)), PATTERN_1_AND_PROJECT);
+    assert!(rig.control.save.is_none());
+    assert!(shows_floppy(&rig));
+    rig.step(97_001 + 23_999);
+    assert!(shows_floppy(&rig));
+    rig.step(97_001 + 24_000);
+    assert!(!shows_floppy(&rig));
+}
+
+#[test]
+fn the_floppy_never_shows_for_a_save_that_writes_nothing() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.menu(1_000, 1);
+    rig.menu(2_000, 0);
+
+    assert_eq!(names(&rig.settle(98_100)), Vec::<String>::new());
+    assert!(!shows_floppy(&rig));
+
+    // The view file is the first to change: the rig's storage holds none yet.
+    assert_eq!(names(&rig.settle(481_000)).len(), 3);
+    assert!(shows_floppy(&rig));
+}
+
+#[test]
+fn a_message_hides_the_floppy() {
+    let queue = Queue::new();
+    let (mut rig, _) = with_a_synth(&queue);
+    rig.tap(1_000, Button::Step(0));
+    rig.step(97_002);
+    assert_eq!(names(&[rig.fail(97_002)]), ["Begin projects/1/pattern-1"]);
+    rig.step(97_003);
+
+    assert_eq!(said(&rig), Some(("Not saved", RECORD)));
+    assert!(!shows_floppy(&rig));
+    rig.control.message = None;
+    assert!(shows_floppy(&rig));
+}
+
+#[test]
+fn a_long_sound_name_stops_short_of_the_floppy() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let synth = rig.synth_on(0);
+    let long: String = ('a'..='z').cycle().take(40).collect();
+    let name = &mut rig.control.project.pool.get_mut(synth).unwrap().name;
+    *name = Label::new();
+    name.push_str(&long);
+    rig.control.floppy_until = 1_000;
+    // SOUND's Volume envelope page, whose name is among the longest.
+    rig.menu(10, 2);
+    rig.page(20, 4);
+
+    rig.step(30);
+
+    // The floppy and its gap take 13 pixels, as the metronome's icon does.
+    let cut = format!("{}…", &long[..33]);
+    let mut expected = crate::screen::Screen::new();
+    draw_header(
+        &mut expected,
+        &[
+            ("Sound", ACCENT),
+            ("Volume envelope", TEXT),
+            ("T1", TEXT),
+            (&cut, TEXT),
+            ("Pads", DIM),
+        ]
+        .map(|(text, color)| Piece { text, color }),
+        &["P1", "1/1", "120.0"].map(|text| Piece { text, color: TEXT }),
+        None,
+        false,
+        true,
+        "",
+    );
+    let rows = WIDTH * (HEADER_LINE as usize + 1);
+    assert!(picture(&rig.control).pixels()[..rows] == expected.pixels()[..rows]);
 }

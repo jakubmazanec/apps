@@ -246,6 +246,9 @@ pub struct Control {
     unsaved: Option<(u64, u64)>,
     /// The first change since the view and the settings were last saved.
     unsaved_view: Option<u64>,
+    /// The sample before which the header shows the floppy whatever the save does: half a second
+    /// after the latest save's first request (`floppy`).
+    floppy_until: u64,
     /// The import's job, which takes the dropped files once the project is open.
     import: Import,
     /// The delete's job while it runs: the file it deletes and what it waits for. Deletes run one
@@ -386,6 +389,7 @@ impl Control {
             },
             unsaved: None,
             unsaved_view: None,
+            floppy_until: 0,
             import: Import::new(),
             delete: None,
             relinking: None,
@@ -592,6 +596,7 @@ impl Control {
                 control.player.at(sample).map(|(bar, _)| bar),
                 control.music_x(sample),
                 control.rec,
+                control.floppy(sample),
                 (matches!(control.view.screen, Screen::Step | Screen::Roll)
                     && control.erases.iter().any(Option::is_some))
                 .then(|| control.player.at(sample))

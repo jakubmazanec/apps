@@ -128,6 +128,7 @@ fn the_header_names_the_muted_tracks_after_the_metronome() {
         &["P1", "1/1", "120.0"].map(|text| Piece { text, color: TEXT }),
         None,
         true,
+        false,
         "Mute 2 4",
     );
     draw_strip(&mut expected, &[None; 4]);
@@ -248,6 +249,7 @@ fn mix(mute: &str, items: &[ItemView<'static>; 5], cursor: i32) -> Screen {
         &MIX_HEADER.map(|(text, color)| Piece { text, color }),
         &["P1", "1/1", "120.0"].map(|text| Piece { text, color: TEXT }),
         None,
+        false,
         false,
         mute,
     );

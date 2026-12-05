@@ -916,6 +916,7 @@ fn an_arrow_into_another_bar_stops_following() {
         &["P1", "2/4 ▶4", "120.0"].map(|text| Piece { text, color: TEXT }),
         None,
         false,
+        rig.control.floppy(290_000),
         "",
     );
     draw_strip(&mut expected, &[None; 4]);

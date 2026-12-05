@@ -47,7 +47,7 @@ fn t2_drawn(
         .collect();
     let right = ["P1", "1/4", "120.0"].map(|text| Piece { text, color: TEXT });
     let mut screen = Screen::new();
-    draw_header(&mut screen, &left, &right, None, false, "");
+    draw_header(&mut screen, &left, &right, None, false, false, "");
     main(&mut screen);
     draw_strip(&mut screen, strip);
     screen

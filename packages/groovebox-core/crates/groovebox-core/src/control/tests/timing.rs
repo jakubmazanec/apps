@@ -75,7 +75,7 @@ fn timing(tempo: &str, filled: u64, cursor: i32) -> Screen {
             .collect()
     });
     let mut screen = Screen::new();
-    draw_header(&mut screen, &left, &right, None, false, "");
+    draw_header(&mut screen, &left, &right, None, false, false, "");
     for (y, item) in (17..).step_by(18).zip(cells.iter().flatten()) {
         draw_item(&mut screen, 2, y, 160, item, true, None);
     }
@@ -97,6 +97,7 @@ fn with_the_metronome(mut screen: Screen, header: &[(&str, Color)]) -> Screen {
         &["P1", "1/1", "120.0"].map(|text| Piece { text, color: TEXT }),
         None,
         true,
+        false,
         "",
     );
     screen
@@ -684,7 +685,7 @@ pub(super) const THREE_FOUR: Signature = Signature { beats: 3, unit: 4 };
 
 /// The header of PATTERN's Bars page on T1 in PADS mode with `sound` selected, with `bar` as the
 /// transport's bar ("1/4" or "2/4 ▶3"), at 120 BPM.
-fn bars_header(sound: (&str, Color), bar: &str) -> Screen {
+fn bars_header(sound: (&str, Color), bar: &str, floppy: bool) -> Screen {
     let [left, right]: [Vec<Piece>; 2] = [
         &[
             ("Pattern", ACCENT),
@@ -702,7 +703,7 @@ fn bars_header(sound: (&str, Color), bar: &str) -> Screen {
             .collect()
     });
     let mut screen = Screen::new();
-    draw_header(&mut screen, &left, &right, None, false, "");
+    draw_header(&mut screen, &left, &right, None, false, floppy, "");
     screen
 }
 
@@ -710,7 +711,8 @@ fn bars_header(sound: (&str, Color), bar: &str) -> Screen {
 /// `bar` as the transport's bar.
 fn bars_header_shows(control: &Control, sound: (&str, Color), bar: &str) -> bool {
     let rows = WIDTH * (HEADER_LINE as usize + 1);
-    picture(control).pixels()[..rows] == bars_header(sound, bar).pixels()[..rows]
+    let expected = bars_header(sound, bar, control.floppy(control.now));
+    picture(control).pixels()[..rows] == expected.pixels()[..rows]
 }
 
 /// PATTERN's Bars page of a stopped project with `sound` selected and the cursor on item `cursor`,
@@ -739,7 +741,11 @@ pub(super) fn bars_page(
             alert: false,
         },
     ];
-    let mut screen = bars_header(sound, &format!("1/{}", length.split(' ').next().unwrap()));
+    let mut screen = bars_header(
+        sound,
+        &format!("1/{}", length.split(' ').next().unwrap()),
+        false,
+    );
     for (y, item) in (17..).step_by(18).zip(&items) {
         draw_item(&mut screen, 2, y, 160, item, true, None);
     }
@@ -760,7 +766,7 @@ pub(super) fn bars_page(
 /// A new project's PATTERN Bars page under a picker of `rows`, which shows row `scroll` first,
 /// with its highlight on row `item`, over an empty strip.
 fn bars_picker(rows: &[&str], scroll: usize, item: usize) -> Screen {
-    let mut screen = bars_header(PAD_1, "1/1");
+    let mut screen = bars_header(PAD_1, "1/1", false);
     let rows: Vec<Row> = rows.iter().map(|left| row(left, None)).collect();
     draw_rows(&mut screen, 17, 16, &rows, scroll, Some(item), 0);
     draw_strip(&mut screen, &[None; 4]);
