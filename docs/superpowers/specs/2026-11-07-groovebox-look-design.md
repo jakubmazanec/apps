@@ -610,6 +610,10 @@ stamp. The core decides taps and holds; the shell never does.
   status line says "Click to start" until then. It starts the row with the buttons, which sits under
   the pads or, when the rows are beside the screen, under the encoders; at real size it sits under
   the device.
+- **One tab at a time.** Two tabs would save over each other's project, so only one tab runs the
+  groovebox. A second tab says "Open in another tab" in the status line, where "Click to start"
+  would be, and does nothing else; when the first tab is closed, it says "Click to start" and works
+  as usual **(owner's choice, 2026-12-05)**.
 - **Mouse (owner's choice).** Clicking a drawn key presses it, releasing lets go, so holding the
   mouse button holds the key. A pad or a key on the panel is held from mouse down to mouse up,
   wherever the pointer goes. A pad is hit at velocity 127 with no pressure. A mouse cannot hold one

@@ -61,6 +61,29 @@ function download(blob: Blob, name: string) {
   URL.revokeObjectURL(link.href);
 }
 
+// Two tabs would write over each other's project in the storage, so one tab at a time runs the
+// groovebox. The others wait for the lock, which the tab holds until the returned function is
+// called or the page is gone
+async function takeLock(whileWaiting: () => void) {
+  let taken = Promise.withResolvers<() => void>();
+  let hold = async () =>
+    new Promise<void>((resolve) => {
+      taken.resolve(resolve);
+    });
+
+  void navigator.locks.request('groovebox', {ifAvailable: true}, async (free) => {
+    if (free) {
+      return hold();
+    }
+
+    whileWaiting();
+
+    return navigator.locks.request('groovebox', hold);
+  });
+
+  return taken.promise;
+}
+
 export async function runShell({
   panel: container,
   row,
@@ -80,6 +103,9 @@ export async function runShell({
   switchView: HTMLButtonElement;
   setSize: HTMLButtonElement;
 }): Promise<{core: Core; start: () => Promise<AudioContext>; stop: () => void}> {
+  let release = await takeLock(() => {
+    status.textContent = 'Open in another tab';
+  });
   let core = await bootCore(wasmUrl);
   let {memory, worker, addresses} = core;
   let position = new BigUint64Array(memory.buffer, addresses.position, 1);
@@ -660,6 +686,7 @@ export async function runShell({
       card.remove();
       worker.terminate();
       void audio?.then(async (started) => started.close());
+      release();
     },
   };
 }

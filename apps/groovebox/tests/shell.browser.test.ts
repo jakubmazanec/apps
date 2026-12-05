@@ -358,6 +358,40 @@ describe(runShell, () => {
     expect(crossOriginIsolated).toBe(true);
   });
 
+  test('a tab waits while another holds the lock, and goes on once it is free', async () => {
+    let freed = Promise.withResolvers<undefined>();
+    let held = Promise.withResolvers<undefined>();
+    let compile = vitest.spyOn(WebAssembly, 'compile');
+
+    onTestFinished(() => {
+      compile.mockRestore();
+    });
+    // The other tab, which holds the lock until the test frees it
+    void navigator.locks.request('groovebox', async () => {
+      held.resolve(undefined);
+      await freed.promise;
+    });
+    await held.promise;
+
+    let elements = mount();
+    let running = runShell(elements);
+
+    onTestFinished(async () => {
+      freed.resolve(undefined);
+      (await running).stop();
+    });
+
+    await expect.poll(() => elements.status.textContent).toBe('Open in another tab');
+
+    expect(compile).not.toHaveBeenCalled();
+
+    freed.resolve(undefined);
+    await running;
+
+    expect(elements.status.textContent).toBe('Click to start');
+    expect(compile).toHaveBeenCalledTimes(1);
+  });
+
   test('boots, runs the audio and draws the header of STEP', async () => {
     let {core} = await runMounted();
 
