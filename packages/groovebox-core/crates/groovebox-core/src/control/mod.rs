@@ -11,6 +11,7 @@ pub mod pages;
 mod patterns;
 mod pool;
 mod problems;
+mod projects;
 mod record;
 pub(crate) mod roll;
 pub mod samples;
@@ -66,6 +67,7 @@ use notes::{Notes, Source};
 use open::{Opening, ROOM, SavedFiles};
 use pages::{ItemDef, ItemKind, MENU, NOTE, PageDef, Pages, Picture, TIMING, pages};
 use problems::Problems;
+use projects::ProjectList;
 use record::Rec;
 use roll::{HIGHEST, ROLL_COLUMNS, ROLL_PIXELS};
 use samples::Deleting;
@@ -233,6 +235,8 @@ pub struct Control {
     audio_sounds: bool,
     /// The open project's number, its folder `projects/<n>`.
     project_number: u32,
+    /// The projects the PROJECT screen lists, read at start-up (S2).
+    projects: ProjectList,
     /// What the opening found wrong (S16).
     problems: Problems,
     /// Whether storage holds each slot's current notes under its number (S6).
@@ -380,6 +384,7 @@ impl Control {
             save: None,
             audio_sounds: false,
             project_number: 0,
+            projects: ProjectList::new(),
             problems: Problems::new(),
             written: [false; budget::PATTERNS],
             files: SavedFiles {

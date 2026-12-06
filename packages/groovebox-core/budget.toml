@@ -3,6 +3,8 @@
 working_memory = 2_228_224
 # The most patterns a project lists (owner's choice, 2026-12-02).
 patterns = 999
+# The most projects the PROJECT screen lists.
+projects = 999
 pool_sounds = 1_024
 voices = 32
 # The busiest 128-sample render batch of scenes/worst-case.scene in operations: the fuel wasmtime

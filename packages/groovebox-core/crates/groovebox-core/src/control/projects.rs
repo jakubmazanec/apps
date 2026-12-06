@@ -1,0 +1,134 @@
+use crate::budget;
+
+/// The projects the PROJECT screen lists, in number order, each with whether it is OLD (S1, S2).
+pub(super) struct ProjectList {
+    numbers: [u32; budget::PROJECTS],
+    old: [bool; budget::PROJECTS],
+    len: u16,
+}
+
+impl ProjectList {
+    pub const fn new() -> Self {
+        Self {
+            numbers: [0; budget::PROJECTS],
+            old: [false; budget::PROJECTS],
+            len: 0,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        usize::from(self.len)
+    }
+
+    /// The number and OLD mark of the project at `position`, from 0.
+    pub fn get(&self, position: usize) -> (u32, bool) {
+        (self.numbers[position], self.old[position])
+    }
+
+    /// Where `number` is listed, or where it would go.
+    fn search(&self, number: u32) -> Result<usize, usize> {
+        self.numbers[..self.len()].binary_search(&number)
+    }
+
+    pub fn position(&self, number: u32) -> Option<usize> {
+        self.search(number).ok()
+    }
+
+    /// Adds `number` in number order; false when it is listed already or 999 are.
+    pub fn add(&mut self, number: u32) -> bool {
+        let Err(at) = self.search(number) else {
+            return false;
+        };
+        if self.len() == budget::PROJECTS {
+            return false;
+        }
+        let end = self.len();
+        self.numbers.copy_within(at..end, at + 1);
+        self.old.copy_within(at..end, at + 1);
+        (self.numbers[at], self.old[at]) = (number, false);
+        self.len += 1;
+        true
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the PROJECT screen's DELETE takes it")
+    )]
+    pub fn remove(&mut self, number: u32) {
+        let Some(at) = self.position(number) else {
+            return;
+        };
+        let end = self.len();
+        self.numbers.copy_within(at + 1..end, at);
+        self.old.copy_within(at + 1..end, at);
+        self.len -= 1;
+    }
+
+    pub fn mark_old(&mut self, number: u32) {
+        if let Some(at) = self.position(number) {
+            self.old[at] = true;
+        }
+    }
+
+    /// 0 with none listed.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the PROJECT screen's NEW takes it")
+    )]
+    pub fn highest(&self) -> u32 {
+        self.numbers[..self.len()].last().copied().unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn projects_are_listed_in_number_order() {
+        let mut list = ProjectList::new();
+
+        for number in [7, 2, 30] {
+            assert!(list.add(number));
+        }
+
+        assert_eq!(list.len(), 3);
+        assert_eq!([0, 1, 2].map(|position| list.get(position).0), [2, 7, 30]);
+    }
+
+    #[test]
+    fn a_listed_number_is_added_once() {
+        let mut list = ProjectList::new();
+
+        assert!(list.add(5));
+        assert!(!list.add(5));
+
+        assert_eq!(list.len(), 1);
+    }
+
+    #[test]
+    fn the_list_holds_999() {
+        let mut list = ProjectList::new();
+
+        assert!((1..=999).all(|number| list.add(number)));
+
+        assert!(!list.add(1_000));
+        assert_eq!(list.len(), 999);
+    }
+
+    #[test]
+    fn remove_and_highest() {
+        let mut list = ProjectList::new();
+        assert_eq!(list.highest(), 0);
+        for number in [7, 2, 30] {
+            list.add(number);
+        }
+
+        list.remove(30);
+
+        assert_eq!((list.highest(), list.len()), (7, 2));
+        list.remove(7);
+        list.remove(2);
+        assert_eq!(list.highest(), 0);
+    }
+}

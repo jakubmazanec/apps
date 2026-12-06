@@ -249,7 +249,7 @@ fn stored<'a>(rig: &'a Rig<'_>) -> Vec<&'a str> {
 }
 
 /// The requests of the opening of the seeded project 1 (S10, S19).
-fn opening_project_1() -> [Request; 4] {
+fn opening_project_1() -> [Request; 6] {
     let read = |file| Request::Read {
         file: path(file),
         at: 0,
@@ -257,6 +257,15 @@ fn opening_project_1() -> [Request; 4] {
     };
     [
         read("settings"),
+        Request::List {
+            folder: path("projects"),
+            from: 0,
+        },
+        Request::Read {
+            file: path("projects/1/project"),
+            at: 0,
+            length: crate::format::HEADER as u32,
+        },
         read("projects/1/project"),
         read("projects/1/view"),
         Request::List {
@@ -354,7 +363,16 @@ fn the_list_comes_page_by_page() {
         folder: path("samples"),
         from,
     };
-    assert_eq!(lists, [list(0), list(42), list(84), opening_project_1()[3]]);
+    assert_eq!(
+        lists,
+        [
+            list(0),
+            list(42),
+            list(84),
+            opening_project_1()[1],
+            opening_project_1()[5]
+        ]
+    );
     assert_eq!(rig.control.library.used(), 100 * 2_048);
 }
 
@@ -1864,8 +1882,8 @@ fn samples_opens_on_its_first_row_after_a_listing_of_several_pages() {
     let lists = requests
         .iter()
         .filter(|request| matches!(request, Request::List { .. }));
-    // Two pages of `samples/` and the opening's of `projects/1/`.
-    assert_eq!(lists.count(), 3);
+    // Two pages of `samples/` and the opening's of `projects/` and `projects/1/`.
+    assert_eq!(lists.count(), 4);
     assert_eq!(
         rig.control.view.samples,
         SamplesView {

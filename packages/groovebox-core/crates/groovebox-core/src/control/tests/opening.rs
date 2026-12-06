@@ -154,6 +154,23 @@ fn read(file: &str) -> Request {
     }
 }
 
+/// The read of a project file's header, which marks an OLD project.
+fn header(file: &str) -> Request {
+    Request::Read {
+        file: Path::of(file),
+        at: 0,
+        length: HEADER as u32,
+    }
+}
+
+/// The projects the PROJECT screen lists, in number order, each with its OLD mark.
+fn listed_projects(rig: &Rig<'_>) -> Vec<(u32, bool)> {
+    let projects = &rig.control.projects;
+    (0..projects.len())
+        .map(|position| projects.get(position))
+        .collect()
+}
+
 #[test]
 fn an_empty_storage_opens_the_factory_project_as_project_1() {
     let queue = Queue::new();
@@ -272,9 +289,85 @@ fn the_last_project_opens_where_it_was_left() {
 }
 
 #[test]
-fn the_requests_of_an_opening() {
+fn the_opening_lists_every_project() {
     let queue = Queue::new();
-    let mut rig = holding(&queue, &two_patterns_files());
+    let source = Rig::new(&queue);
+    let mut files: Files = [1, 3, 12]
+        .into_iter()
+        .flat_map(|number| saved(&source, number))
+        .collect();
+    files.push((String::from("projects/notes/x"), std::vec![1]));
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+
+    assert_eq!(listed_projects(&rig), [(1, false), (3, false), (12, false)]);
+}
+
+#[test]
+fn an_old_project_is_marked() {
+    let queue = Queue::new();
+    let mut files = saved(&two_patterns(&queue), 3);
+    file(&mut files, "projects/3/project")[4] = 2;
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+
+    assert_eq!(rig.control.projects.get(1), (3, true));
+    assert_eq!(listed_projects(&rig), [(1, false), (3, true)]);
+}
+
+#[test]
+fn a_project_without_a_good_file_is_listed_plain() {
+    let files = [(String::from("projects/3/view"), std::vec![1, 2, 3])];
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+
+    assert_eq!(listed_projects(&rig), [(1, false), (3, false)]);
+}
+
+#[test]
+fn the_next_number_passes_every_folder() {
+    let files = [
+        (String::from("projects/9/project"), std::vec![1, 2, 3]),
+        settings_at("settings", 1, 2),
+    ];
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+
+    assert_eq!(rig.control.settings.next_project, 10);
+}
+
+#[test]
+fn a_next_number_raised_by_the_folders_is_saved_at_once() {
+    let files = [
+        (String::from("projects/9/project"), std::vec![1, 2, 3]),
+        settings_at("settings", 1, 2),
+    ];
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+    rig.settle(2);
+
+    assert_eq!(
+        rig.storage.files().get("settings"),
+        Some(&settings_at("settings", 1, 10).1)
+    );
+}
+
+#[test]
+fn the_requests_of_an_opening() {
+    let mut files = two_patterns_files();
+    files.push((String::from("projects/12/project"), std::vec![1, 2, 3]));
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
 
     let requests = rig.open();
 
@@ -282,6 +375,13 @@ fn the_requests_of_an_opening() {
         requests[2..],
         [
             read("settings"),
+            Request::List {
+                folder: Path::of("projects"),
+                from: 0
+            },
+            header("projects/1/project"),
+            header("projects/3/project"),
+            header("projects/12/project"),
             read("projects/3/project"),
             read("projects/3/view"),
             Request::List {
@@ -393,17 +493,8 @@ fn a_damaged_project_and_prev_open_a_fresh_factory_project() {
     assert_eq!(said(&rig), Some(("Project 3 can't be opened", RECORD)));
     let settings = &rig.control.settings;
     assert_eq!((settings.last_project, settings.next_project), (5, 6));
-    // The old folder stays as it was, for the PROJECT screen's list.
-    assert_eq!(
-        requests[requests.len() - 2..],
-        [
-            read("projects/3/project.prev"),
-            Request::List {
-                folder: Path::of("projects"),
-                from: 0
-            }
-        ]
-    );
+    // The old folder stays as it was, for the PROJECT screen's list, which the start-up knows.
+    assert_eq!(requests.last(), Some(&read("projects/3/project.prev")));
     for (path, bytes) in &files {
         assert_eq!(rig.storage.files().get(path), Some(bytes), "{path}");
     }
@@ -596,16 +687,7 @@ fn an_old_project_cannot_be_opened() {
 
     let requests = rig.open();
 
-    assert_eq!(
-        requests[requests.len() - 2..],
-        [
-            read("projects/3/project"),
-            Request::List {
-                folder: Path::of("projects"),
-                from: 0
-            }
-        ]
-    );
+    assert_eq!(requests.last(), Some(&read("projects/3/project")));
     assert_eq!(rig.control.project_number, 4);
     assert_eq!(rig.control.project.pool.sounds().len(), 13);
     assert_eq!(said(&rig), Some(("Project 3 can't be opened", RECORD)));
@@ -652,6 +734,9 @@ fn settings_that_cannot_be_read_take_defaults() {
                 folder: Path::of("projects"),
                 from: 0
             },
+            header("projects/1/project"),
+            header("projects/2/project"),
+            header("projects/7/project"),
         ]
     );
     // Folders 1 (seeded), 2 and 7.

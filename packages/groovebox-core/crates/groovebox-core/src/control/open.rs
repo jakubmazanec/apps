@@ -47,6 +47,11 @@ pub(super) enum Opening {
         from: u32,
         highest: u32,
     },
+    /// The first `HEADER` bytes of the project file of the project at list position `position`,
+    /// which mark it OLD (S2).
+    Headers {
+        position: u16,
+    },
     /// The project file, or its `.prev` with `prev`, from byte `at`: the chunks left, none before
     /// its header is read, and the fingerprint of the bytes before `at`.
     Project {
@@ -211,7 +216,10 @@ impl Control {
                         } else {
                             self.files.settings = Some(Fingerprint::of(page));
                         }
-                        self.open_last()
+                        Some(Opening::Projects {
+                            from: 0,
+                            highest: 0,
+                        })
                     }
                     // OLD settings take their defaults: a `.prev` is never read over a newer file.
                     Err(bad) if !prev && bad != Some(Bad::Old) => Some(Opening::Settings {
@@ -235,8 +243,12 @@ impl Control {
                         if let Some(number) = core::str::from_utf8(path)
                             .ok()
                             .and_then(|path| path.split('/').next()?.parse::<u32>().ok())
+                            .filter(|&number| number > 0)
                         {
                             highest = highest.max(number);
+                            // shortcut: past 999 project folders those after the 999th in path
+                            // order go unlisted; list them in pages if a device ever holds more
+                            self.projects.add(number);
                         }
                     }
                 }
@@ -246,11 +258,21 @@ impl Control {
                         highest,
                     })
                 } else {
-                    self.settings.next_project =
-                        self.settings.next_project.max(highest.saturating_add(1));
-                    self.open_fresh();
-                    None
+                    if self.settings.next_project <= highest {
+                        self.settings.next_project = highest.saturating_add(1);
+                        // Saved at once, else the highest folder, deleted before the next save,
+                        // would have its number reused after a restart.
+                        self.files.settings = None;
+                    }
+                    self.next_header(0)
                 }
+            }
+            Opening::Headers { position } => {
+                if reply.status == Status::Done && matches!(read_header(page), Err(Bad::Old)) {
+                    self.projects
+                        .mark_old(self.projects.get(usize::from(position)).0);
+                }
+                self.next_header(position + 1)
             }
             Opening::Project {
                 prev,
@@ -293,10 +315,8 @@ impl Control {
                     }
                     _ => {
                         self.problems.cant_open = Some(self.project_number);
-                        Some(Opening::Projects {
-                            from: 0,
-                            highest: 0,
-                        })
+                        self.open_fresh();
+                        None
                     }
                 }
             }
@@ -425,6 +445,20 @@ impl Control {
                 folder: Path::of("projects"),
                 from,
             },
+            Opening::Headers { position } => {
+                let mut file = Path::new();
+                write!(
+                    file,
+                    "projects/{}/project",
+                    self.projects.get(usize::from(position)).0
+                )
+                .expect("writing to a label never fails");
+                Request::Read {
+                    file,
+                    at: 0,
+                    length: HEADER as u32,
+                }
+            }
             Opening::Project { prev, at, .. } => Request::Read {
                 file: self.in_project(format_args!("project{}", if prev { ".prev" } else { "" })),
                 at,
@@ -455,14 +489,22 @@ impl Control {
         ControlFlow::Continue(())
     }
 
-    /// Reads the project the settings name last, or lists the projects for a fresh factory project
-    /// when they name none (answer 2).
+    /// Waits for the header of the project at list position `position`, or once the headers are
+    /// read opens the last project.
+    fn next_header(&mut self, position: u16) -> Option<Opening> {
+        if usize::from(position) < self.projects.len() {
+            Some(Opening::Headers { position })
+        } else {
+            self.open_last()
+        }
+    }
+
+    /// Reads the project the settings name last, or opens a fresh factory project when they name
+    /// none (answer 2).
     fn open_last(&mut self) -> Option<Opening> {
         if self.settings.last_project == 0 {
-            return Some(Opening::Projects {
-                from: 0,
-                highest: 0,
-            });
+            self.open_fresh();
+            return None;
         }
         self.project_number = self.settings.last_project;
         self.project.reset();
@@ -483,6 +525,9 @@ impl Control {
         self.settings.last_project = self.project_number;
         self.settings.next_project = self.project_number.saturating_add(1);
         self.files.settings = None;
+        if self.project_number != 0 {
+            self.projects.add(self.project_number);
+        }
     }
 
     /// Fits each sample sound to the library's file at its path ignoring case, as a relink fits
