@@ -647,6 +647,13 @@ fn a_failed_save_keeps_you_where_you_were() {
         value: 0,
     };
     assert_eq!(rig.control.queue_reply(2_000, full), Ok(()));
+    // The reply that ends the switch redraws at once.
+    assert!(rig.step(2_001));
+    assert!(rig.control.switch.is_none());
+    assert!(!shows(
+        &rig.control,
+        &drawn(&[], Some(("Opening Project 2", ACCENT)), |_| {}, &[None; 4])
+    ));
     rig.finish(2_000);
 
     assert_eq!(said(&rig), Some(("Storage full. Not saved", RECORD)));
@@ -1203,4 +1210,53 @@ fn a_file_importing_when_open_comes_imports_after_the_switch() {
     assert!(rig.control.save.is_none() && !rig.control.save_now);
     assert!(matches!(rig.control.request, Some(Request::List { .. })));
     imports_after_the_switch(&mut rig, 700_000);
+}
+
+#[test]
+fn a_held_minus_does_nothing_while_a_project_opens() {
+    // Project 2 left on MIX, where - lowers T1's level.
+    let (queue_1, queue_2) = (Queue::new(), Queue::new());
+    let mut source = project_2(&queue_2);
+    source.control.view.screen = Screen::Mix;
+    let mut files = saved(&project_1(&queue_1), 1);
+    files.extend(saved(&source, 2));
+    files.push(settings_at("settings", 1, 5));
+    let queue = Queue::new();
+    let mut rig = opened_on(&queue, &files);
+    rig.menu(1_000, 6);
+    rig.tap(1_010, Button::Down);
+    rig.tap(1_020, Button::Ok);
+    // - held on Open, whose highlight it cannot move, from before OK until long after the switch.
+    rig.press(1_030, Button::Minus);
+    rig.tap(1_040, Button::Ok);
+    rig.let_go(1_000_000, Button::Minus);
+    rig.step(1_100);
+    assert!(rig.control.switch.is_some());
+
+    // Each request is served 3,000 samples after the one before, so - would repeat throughout.
+    let mut sample = 2_000;
+    while rig.control.switch.is_some() {
+        if rig.control.request.is_some() {
+            rig.serve(sample);
+        }
+        report(&mut rig, sample);
+        sample += 3_000;
+        rig.step(sample);
+    }
+
+    assert_eq!(rig.control.project_number, 2);
+    assert_eq!(rig.control.view.screen, Screen::Project);
+    assert_eq!(
+        rig.control.project.tracks[0].value(TRACK_LEVEL.id),
+        TRACK_LEVEL.default
+    );
+    let levels = rig
+        .sent()
+        .into_iter()
+        .filter(|message| {
+            matches!(message.kind, MessageKind::SetParam { id, .. } if id == TRACK_LEVEL.id)
+        })
+        .count();
+    // The sending's own, one for each track.
+    assert_eq!(levels, 4);
 }

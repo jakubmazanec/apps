@@ -380,9 +380,8 @@ impl Control {
                         } else if note.bar >= record.bars || u32::from(note.place) >= bar_ticks {
                             past_end += 1;
                         } else {
-                            // shortcut: a project whose notes outgrow the note memory, possible
-                            // only after the budget shrinks, panics in take; stop at the reserve
-                            // and count the rest as dropped if a budget ever shrinks
+                            // shortcut: in key order leaves fill half, so plain notes edited past
+                            // about 70% of the note memory panic in take; fill leaves if that big
                             let curve = (!points.is_empty()).then(|| {
                                 let block = store.take();
                                 let bytes = store.block_mut(block);

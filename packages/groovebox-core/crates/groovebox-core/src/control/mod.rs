@@ -879,7 +879,10 @@ impl Control {
                 }
                 Event::Repeat(button) => {
                     // Each repeat makes the same move as the press.
-                    self.nudge(button, sample, messages, versions, store);
+                    // A switch drops it, as it drops the inputs (S7).
+                    if self.switch.is_none() {
+                        self.nudge(button, sample, messages, versions, store);
+                    }
                     self.buttons.repeated(button);
                 }
             }
