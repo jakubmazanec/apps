@@ -86,15 +86,6 @@ impl ProjectList {
             self.old[at] = true;
         }
     }
-
-    /// 0 with none listed.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the PROJECT screen's NEW takes it")
-    )]
-    pub fn highest(&self) -> u32 {
-        self.numbers[..self.len()].last().copied().unwrap_or(0)
-    }
 }
 
 /// The folder of project `number`.
@@ -254,7 +245,7 @@ impl Control {
     /// to S14). The source folder's `List` pages sum its files' sizes, which with the storage
     /// reserve must fit in the free bytes, else "Storage full. Not copied" in red. Then each file in
     /// list order, named by a `List` from its entry, is begun in the copy's folder, read a buffer at
-    /// a time and appended up to the first `Read` that gives less, and committed. The first page of
+    /// a time and appended up to the first `Read` that gives less and committed. The first page of
     /// `project` or `project.prev` gets the copy's number in a `PROJ` chunk that is good, with its
     /// CRC anew (S13). Once done the header says "Copied to Project 7" in the accent and the list
     /// gains it; a failed request says "Storage full. Not copied" or "Not copied" in red and deletes
@@ -459,18 +450,17 @@ mod tests {
     }
 
     #[test]
-    fn remove_and_highest() {
+    fn remove_takes_a_number_out() {
         let mut list = ProjectList::new();
-        assert_eq!(list.highest(), 0);
         for number in [7, 2, 30] {
             list.add(number);
         }
 
         list.remove(30);
 
-        assert_eq!((list.highest(), list.len()), (7, 2));
+        assert_eq!(list.len(), 2);
         list.remove(7);
         list.remove(2);
-        assert_eq!(list.highest(), 0);
+        assert_eq!(list.len(), 0);
     }
 }

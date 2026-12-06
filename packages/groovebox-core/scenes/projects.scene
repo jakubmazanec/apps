@@ -38,7 +38,7 @@ input 43840 release down
 input 45440 press ok
 input 47040 release ok
 frame 51200
-# Down twice onto Project 3, OK and two presses of down onto Delete, and OK ask about it.
+# Down twice onto Project 3, OK, two presses of down onto Delete, then OK asks about it.
 # Frame: the question "Delete Project 3?" and "OK deletes, Cancel keeps".
 input 52800 press down
 input 54400 release down

@@ -1234,7 +1234,7 @@ fn a_file_importing_when_open_comes_imports_after_the_switch() {
     imports_after_the_switch(&mut rig, 700_000);
 }
 
-/// The files of `two_projects_files` where project 2 has kick.wav as a second sound, and kick.wav.
+/// The files of `two_projects_files`, but project 2 has kick.wav as its second sound; kick.wav is one.
 fn kick_files() -> Vec<(String, Vec<u8>)> {
     let kick = converted_with(4_800, 1, 48, None);
     let (queue_1, queue_2) = (Queue::new(), Queue::new());
@@ -1366,7 +1366,7 @@ fn a_held_minus_does_nothing_while_a_project_opens() {
     assert_eq!(levels, 4);
 }
 
-/// What NEW makes the audio part hear: the stop, a new project's sounds, none, and every value.
+/// What NEW makes the audio part hear: the stop, a new project's sounds, none and every value.
 fn sent_by_new() -> Vec<MessageKind> {
     let mut sent = std::vec![MessageKind::Silence, MessageKind::ClearSounds];
     sent.extend(every_value_of(&const { Project::new() }));
@@ -1572,8 +1572,8 @@ fn an_arrow_held_from_the_new_row_does_nothing_while_a_project_is_made() {
 }
 
 /// Project 2's files under `number`, as COPY finds them (S12): the files of patterns 1 and 3, a
-/// damaged pattern 5, the project file of `project_2` with a new project's as its `.prev`, and a
-/// view.
+/// damaged pattern 5, a view and the project file of `project_2` with a new project's as its
+/// `.prev`.
 fn project_2_files(number: u32) -> Vec<(String, Vec<u8>)> {
     let (queue_1, queue_2) = (Queue::new(), Queue::new());
     let project = |rig: &Rig<'_>| saved(rig, number).swap_remove(0).1;
