@@ -556,7 +556,8 @@ writes its own number there, not the one it was copied from. The project file ho
 pads, each track's effects and mix, tempo, signature, QUANTIZE, the master level and each pattern's
 record: internal number, position, length, "changed" and note count. GRID and SWING join the list
 with their features. It is a few kilobytes; a pattern file is 16 bytes per note plus its curves. The
-PROJECT screen is drawn from the folder names alone; a name chunk is reserved for typed names later.
+PROJECT screen is drawn from the folder names and the start of each project file; a name chunk is
+reserved for typed names later.
 
 ### Saving
 
@@ -606,8 +607,9 @@ missing samples, which is in the accent (Look):
   nothing is said;
 - a project file that fails its check is replaced by its `.prev` copy, with "Restored from last
   save"; when both fail, both are gone or the file is OLD, the message is "Project 3 can't be
-  opened" and a fresh factory project opens under the next number (see "Starting up"), while the old
-  folder stays untouched; a restored project and a fresh factory project are saved at once;
+  opened" and, at start-up, a fresh factory project opens under the next number (see "Starting up";
+  a failed OPEN keeps you in the project you had, see "Switching projects"), while the old folder
+  stays untouched; a restored project and a fresh factory project are saved at once;
 - a pattern file that fails its check is renamed `pattern-<k>.damaged`, kept for a later tool, and
   the pattern is empty, with "Pattern 3 damaged";
 - a pattern whose record says it has notes but whose file is gone shows "Pattern 5 missing"; no
@@ -720,7 +722,7 @@ even if its folder is deleted before the next save.
 **Opening a project** reads its project, view and pattern files and nothing else: every sample is
 already in RAM, so every sound plays at once. A sample that is not in the library makes its sound
 MISSING, and one line reports the total. A project always opens stopped and disarmed, on the screen,
-page, bar and sound the view file names.
+page, bar and sound the view file names (OPEN shows PROJECT instead; see "Switching projects").
 
 **Switching projects.** OPEN and NEW stop playback as STOP does, with recording turned off, and save
 the open project, its view and the settings at once, then open the other. A failed save ends the
@@ -748,9 +750,10 @@ the accent, the list gains it and the settings are saved at once. When a request
 says "Storage full. Not copied" for a full storage and otherwise "Not copied", in red, and the
 half-made folder is deleted; the number stays used.
 
-DELETE asks "Delete Project 3?" and then removes the folder with everything in it; the open project
-cannot be deleted (Workflow A). The row goes at the reply whatever the storage answers, and a folder
-the storage kept comes back at the next start. Undo does not cover it.
+DELETE asks "Delete Project 3?", then "OK deletes, Cancel keeps"; OK removes the folder with
+everything in it; the open project cannot be deleted (Workflow A). The row goes at the reply
+whatever the storage answers, and a folder the storage kept comes back at the next start. Undo does
+not cover it.
 
 **The library.** A drop on the shell reaches the core as one message **(owner's choice)**. The
 browser copies all of the drop's .wav files into `tmp/`, numbered in the order dropped, and then
