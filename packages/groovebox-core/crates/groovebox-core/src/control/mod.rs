@@ -150,10 +150,11 @@ struct Switch {
     closed: bool,
 }
 
-/// What a switch opens.
+/// What a switch opens: a listed project, or an empty one under the next number (S10).
 #[derive(Clone, Copy)]
 enum To {
     Project(u32),
+    New(u32),
 }
 
 /// An event of `step`, in this order on equal samples.
@@ -723,8 +724,10 @@ impl Control {
                 // A request out or waiting is another job's, whose reply would reach the opening,
                 // and the blocks of the project left are free before the next one is read (S8).
                 if self.out.is_none() && self.request.is_none() && !store.waiting() {
-                    let To::Project(number) = switch.to;
-                    let opening = self.open_project(number);
+                    let opening = match switch.to {
+                        To::Project(number) => self.open_project(number),
+                        To::New(number) => self.open_new(number, until),
+                    };
                     let _ = self.wait_for(Some(opening), io);
                 }
             }
@@ -1920,13 +1923,13 @@ impl Control {
                                 .position(number)
                                 .is_some_and(|position| !self.projects.get(position).1)
                         {
-                            self.stop(sample, messages, versions, store);
-                            self.switch = Some(Switch {
-                                to: To::Project(number),
-                                from: self.project_number,
-                                closed: false,
-                            });
-                            self.save_now = true;
+                            self.begin_switch(
+                                To::Project(number),
+                                sample,
+                                messages,
+                                versions,
+                                store,
+                            );
                         }
                         return;
                     }
@@ -2151,7 +2154,9 @@ impl Control {
                 self.ok_in_samples(sample, messages);
             }
             Button::Ok if self.view.screen == Screen::Pool => self.ok_in_pool(),
-            Button::Ok if self.view.screen == Screen::Project => self.ok_in_projects(),
+            Button::Ok if self.view.screen == Screen::Project => {
+                self.ok_in_projects(sample, messages, versions, store);
+            }
             Button::Ok if self.on_patterns() => {
                 self.ok_in_patterns(sample, messages, versions, store);
             }
@@ -2898,18 +2903,21 @@ impl Control {
     /// saved at once (S12, S17). PROJECT's cursor lands on the open project, as the view file does
     /// not keep it. A switch ends there: PROJECT shows with its cursor on the row of the project it
     /// opened, or could not open (S4, answer 3), the settings name the open project and the next
-    /// save writes everything at once (S9); the import or a delete it held back goes on.
+    /// save writes everything at once (S9); the import or a delete it held back goes on. A new
+    /// project stays on STEP (S10).
     fn opened(&mut self, sample: u64, messages: &mut Producer<'_, Message, MESSAGE_QUEUE>) {
         let switch = self.switch.take();
-        self.land_on_project(match switch {
-            Some(Switch {
-                to: To::Project(number),
-                ..
-            }) => number,
-            None => self.project_number,
-        });
-        if switch.is_some() {
+        if let Some(Switch {
+            to: To::Project(number),
+            ..
+        }) = switch
+        {
             self.view.screen = Screen::Project;
+            self.land_on_project(number);
+        } else {
+            self.land_on_project(self.project_number);
+        }
+        if switch.is_some() {
             self.settings.last_project = self.project_number;
             self.save_now = true;
             self.put_request();

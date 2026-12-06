@@ -1,10 +1,14 @@
 //! The PROJECT screen: New, then a picker for each project of the list (Workflow A).
 
-use super::Control;
 use super::view::{Cursor, Picker, moved, scrolled};
+use super::{Control, Switch, To};
 use crate::budget;
 use crate::input::Button;
+use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
+use crate::palette::RECORD;
+use crate::queue::Producer;
 use crate::storage::Path;
+use crate::store::Store;
 use crate::ui::layout::LIST_VISIBLE;
 use core::fmt::Write;
 
@@ -143,13 +147,52 @@ impl Control {
     }
 
     /// OK on PROJECT: on a project it opens the project's picker (S5), taking the arrows, - and +
-    /// that are held, as a picker does. On New it does nothing yet.
-    pub(super) fn ok_in_projects(&mut self) {
-        if let Some(position) = self.view.projects.item.checked_sub(1) {
-            self.view
-                .highlight(Picker::Project(self.projects.get(position).0), 0);
-            self.end_held_repeats();
+    /// that are held, as a picker does. On New it switches to an empty project under the next
+    /// number, or with 999 listed says so and does nothing else (S10, answer 1).
+    pub(super) fn ok_in_projects(
+        &mut self,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        match self.view.projects.item.checked_sub(1) {
+            Some(position) => {
+                self.view
+                    .highlight(Picker::Project(self.projects.get(position).0), 0);
+                self.end_held_repeats();
+            }
+            None if self.busy() => {}
+            None if self.projects.len() == budget::PROJECTS => {
+                self.say("999 projects at most", RECORD);
+            }
+            None => self.begin_switch(
+                To::New(self.settings.next_project),
+                sample,
+                messages,
+                versions,
+                store,
+            ),
         }
+    }
+
+    /// Starts the switch to `to`: it stops as STOP does, and the open project, its view and the
+    /// settings are saved at once, before the close (S7).
+    pub(super) fn begin_switch(
+        &mut self,
+        to: To,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        self.stop(sample, messages, versions, store);
+        self.switch = Some(Switch {
+            to,
+            from: self.project_number,
+            closed: false,
+        });
+        self.save_now = true;
     }
 }
 

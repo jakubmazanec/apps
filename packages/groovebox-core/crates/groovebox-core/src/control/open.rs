@@ -537,6 +537,20 @@ impl Control {
         }
     }
 
+    /// Makes an empty project under `number`, the settings' next one, which they skip from now
+    /// on (S3, S10). With nothing to read the opening goes straight to the sending, which sends
+    /// every value after a switch.
+    pub(super) fn open_new(&mut self, number: u32, sample: u64) -> Opening {
+        self.project_number = number;
+        self.project.reset();
+        self.settings.next_project = number.saturating_add(1);
+        self.projects.add(number);
+        Opening::Sending {
+            sample,
+            part: Part::Clear,
+        }
+    }
+
     /// Opens a fresh factory project under the next number, which the settings now name: past every
     /// project's folder, or 0, which is never saved, when a request of the opening failed (answer
     /// 2, S12, S17). Neither its project file nor the settings are saved yet.

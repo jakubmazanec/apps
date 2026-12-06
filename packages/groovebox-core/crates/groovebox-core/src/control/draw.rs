@@ -126,7 +126,7 @@ impl Control {
             let mut text = Label::<32>::new();
             match self.switch {
                 Some(Switch {
-                    to: To::Project(number),
+                    to: To::Project(number) | To::New(number),
                     ..
                 }) => write!(text, "Opening Project {number}")
                     .expect("writing to a label never fails"),

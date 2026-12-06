@@ -11,8 +11,8 @@ use super::*;
 use crate::format::{HEADER, write_header};
 use crate::library::wav::{self, Encoding};
 use crate::param::{DELAY_TIME, MASTER_LEVEL};
-use crate::project::FOUR_FOUR;
 use crate::project::file::read_settings;
+use crate::project::{FOUR_FOUR, Project};
 use crate::sequencer::Meter;
 use crate::store::curve::Curve;
 use crate::store::note::Note;
@@ -20,7 +20,7 @@ use crate::store::{NOTE_BLOCKS, Tree};
 use crate::ui::list::{Row, draw_rows};
 use std::format;
 use std::string::String;
-use view::{Cursor, Picker, Question, Screen};
+use view::{Cursor, Picker, Question, Screen, StepCursor};
 
 /// The header of PROJECT on T1 in PADS mode with pad 1 empty.
 const PROJECT_HEADER: [(&str, Color); 4] =
@@ -803,6 +803,39 @@ fn inputs_wait_for_the_switch() {
     assert!(rig.control.project.tracks[1].muted());
 }
 
+/// What the sending sends of `project` once its sounds are sent (S11): every track's level and
+/// mute, every slot's effect, the master level, the tempo and the meter, the last three as a new
+/// project has them: 120 BPM in 4/4 with 1 bar.
+fn every_value_of(project: &Project) -> Vec<MessageKind> {
+    let mut sent = Vec::new();
+    for track in 0..4 {
+        sent.extend([
+            set(Target::Track(track), TRACK_LEVEL.id, TRACK_LEVEL.default),
+            set(Target::Track(track), MUTE.id, 0),
+        ]);
+        for slot in 0..6 {
+            sent.push(MessageKind::SlotEffect {
+                track,
+                slot,
+                effect: project.tracks[usize::from(track)].slots[usize::from(slot)].effect,
+            });
+        }
+    }
+    sent.extend([
+        set(Target::Project, MASTER_LEVEL.id, MASTER_LEVEL.default),
+        set(Target::Project, TEMPO.id, 12_000),
+        MessageKind::Meter {
+            meter: Meter {
+                tick: 0,
+                bar: 0,
+                bars: 1,
+                signature: FOUR_FOUR,
+            },
+        },
+    ]);
+    sent
+}
+
 #[test]
 fn the_audio_part_hears_only_the_new_project() {
     let queue = Queue::new();
@@ -821,32 +854,7 @@ fn the_audio_part_hears_only_the_new_project() {
         MessageKind::NewSound { sound: synth },
         set(Target::Sound(synth), CUTOFF.id, 5_000),
     ];
-    for track in 0..4 {
-        expected.extend([
-            set(Target::Track(track), TRACK_LEVEL.id, TRACK_LEVEL.default),
-            set(Target::Track(track), MUTE.id, 0),
-        ]);
-        for slot in 0..6 {
-            expected.push(MessageKind::SlotEffect {
-                track,
-                slot,
-                effect: source.control.project.tracks[usize::from(track)].slots[usize::from(slot)]
-                    .effect,
-            });
-        }
-    }
-    expected.extend([
-        set(Target::Project, MASTER_LEVEL.id, MASTER_LEVEL.default),
-        set(Target::Project, TEMPO.id, 12_000),
-        MessageKind::Meter {
-            meter: Meter {
-                tick: 0,
-                bar: 0,
-                bars: 1,
-                signature: FOUR_FOUR,
-            },
-        },
-    ]);
+    expected.extend(every_value_of(&source.control.project));
     assert_eq!(
         sent.iter().map(|message| message.kind).collect::<Vec<_>>(),
         expected
@@ -1259,4 +1267,209 @@ fn a_held_minus_does_nothing_while_a_project_opens() {
         .count();
     // The sending's own, one for each track.
     assert_eq!(levels, 4);
+}
+
+/// What NEW makes the audio part hear: the stop, a new project's sounds, none, and every value.
+fn sent_by_new() -> Vec<MessageKind> {
+    let mut sent = std::vec![MessageKind::Silence, MessageKind::ClearSounds];
+    sent.extend(every_value_of(&const { Project::new() }));
+    sent
+}
+
+/// Shows PROJECT, moves up from the open project's row, the first, to New and presses OK there,
+/// from `sample` to 100 samples later.
+fn pick_new(rig: &mut Rig<'_>, sample: u64) {
+    rig.menu(sample, 6);
+    rig.tap(sample + 10, Button::Up);
+    rig.tap(sample + 20, Button::Ok);
+    rig.step(sample + 100);
+}
+
+#[test]
+fn new_opens_an_empty_project_on_step() {
+    let mut files = two_projects_files();
+    files.retain(|(path, _)| !path.starts_with("projects/2/"));
+    files.push((String::from("projects/4/project"), std::vec![1, 2, 3]));
+    let queue = Queue::new();
+    let mut rig = opened_on(&queue, &files);
+
+    pick_new(&mut rig, 1_000);
+    rig.finish(2_000);
+
+    let project = &rig.control.project;
+    assert_eq!(rig.control.project_number, 5);
+    assert!(project.pool.sounds().is_empty());
+    assert_eq!((project.signature, project.tempo), (FOUR_FOUR, 12_000));
+    assert_eq!(project.track, 0);
+    assert_eq!(rig.control.view.screen, Screen::Step);
+    assert_eq!(listed(&rig), [1, 4, 5]);
+    let stored = rig.storage.files();
+    assert!(stored.contains_key("projects/5/project"));
+    let settings = read_settings(&stored["settings"]).unwrap();
+    assert_eq!((settings.last_project, settings.next_project), (5, 6));
+    assert_eq!(rig.control.settings.next_project, 6);
+}
+
+#[test]
+fn new_saves_the_project_left_first() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    let settings = rig.storage.files()["settings"].clone();
+    // T1's level on MIX.
+    rig.menu(1_000, 4);
+    rig.turn(1_010, 0, -1);
+    rig.step(1_020);
+    let level = rig.control.project.tracks[0].value(TRACK_LEVEL.id);
+    assert_ne!(level, TRACK_LEVEL.default);
+
+    pick_new(&mut rig, 1_100);
+    let requests = rig.finish(2_000);
+
+    let made = requests
+        .iter()
+        .position(|request| {
+            matches!(request, Request::Begin { file } if file.as_str().starts_with("projects/5/"))
+        })
+        .unwrap();
+    // The settings, which still name project 1, are as they were.
+    assert_eq!(
+        names(&requests[..made]),
+        [
+            "Begin projects/1/project",
+            "Append",
+            "Rename projects/1/project projects/1/project.prev",
+            "Commit",
+            "List projects/1",
+            "Begin projects/1/view",
+            "Append",
+            "Commit",
+        ]
+    );
+    // A start on project 1 finds the level.
+    let mut files: Vec<_> = rig
+        .storage
+        .files()
+        .iter()
+        .filter(|(path, _)| *path != "settings")
+        .map(|(path, bytes)| (path.clone(), bytes.clone()))
+        .collect();
+    files.push((String::from("settings"), settings));
+    let queue = Queue::new();
+    let restarted = opened_on(&queue, &files);
+    assert_eq!(restarted.control.project_number, 1);
+    assert_eq!(
+        restarted.control.project.tracks[0].value(TRACK_LEVEL.id),
+        level
+    );
+}
+
+#[test]
+fn new_resets_the_audio_part() {
+    // Project 1 has a synth, a muted T2, another delay time, 100 BPM and 3/4.
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+
+    pick_new(&mut rig, 1_000);
+    rig.finish(2_000);
+
+    let sent: Vec<_> = rig.sent().into_iter().map(|message| message.kind).collect();
+    assert_eq!(sent, sent_by_new());
+    // Only T1's empty version of the project left, and no tree of the new one.
+    let versions = versions(&mut rig);
+    assert_eq!(
+        versions
+            .iter()
+            .map(|version| (version.track, version.tree))
+            .collect::<Vec<_>>(),
+        [(0, Tree(None))]
+    );
+}
+
+#[test]
+fn with_999_projects_new_says_so() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+    for number in 1..=999 {
+        rig.control.projects.add(number);
+    }
+    assert_eq!(rig.control.projects.len(), 999);
+    rig.sent();
+
+    pick_new(&mut rig, 1_000);
+
+    assert_eq!(said(&rig), Some(("999 projects at most", RECORD)));
+    assert!(rig.control.switch.is_none());
+    assert_eq!(rig.control.project_number, 1);
+    assert_eq!(rig.sent(), []);
+    assert_eq!(rig.control.take_request(), None);
+    assert_eq!(rig.control.projects.len(), 999);
+}
+
+#[test]
+fn new_after_deleting_the_highest_skips_its_number() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+    pick_delete(&mut rig, 10, 2);
+    rig.tap(200, Button::Ok);
+    rig.settle(210);
+    assert_eq!(listed(&rig), [1, 2]);
+
+    pick_new(&mut rig, 1_000);
+    rig.finish(2_000);
+
+    assert_eq!(rig.control.project_number, 5);
+    assert_eq!(listed(&rig), [1, 2, 5]);
+    assert!(rig.storage.files().contains_key("projects/5/project"));
+}
+
+#[test]
+fn new_does_nothing_while_a_delete_runs() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+    pick_delete(&mut rig, 10, 1);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+
+    pick_new(&mut rig, 300);
+
+    assert!(rig.control.switch.is_none());
+    assert_eq!(rig.settle(500), [delete_request(2)]);
+    assert_eq!(rig.control.project_number, 1);
+}
+
+#[test]
+fn an_arrow_held_from_the_new_row_does_nothing_while_a_project_is_made() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    rig.menu(1_000, 6);
+    rig.tap(1_010, Button::Up);
+    // Right goes to the last row, and Left brings the cursor back to New for OK. Right stays held.
+    rig.press(1_020, Button::Right);
+    rig.tap(1_030, Button::Left);
+    rig.tap(1_040, Button::Ok);
+    rig.let_go(1_000_000, Button::Right);
+    rig.step(1_100);
+    assert!(rig.control.switch.is_some());
+
+    // The opening waits for the report of T1's empty version after the close, with STEP showing,
+    // so Right would repeat on STEP there.
+    let mut sample = 2_000;
+    while !rig.control.switch.is_some_and(|switch| switch.closed) {
+        if rig.control.request.is_some() {
+            rig.serve(sample);
+        }
+        sample += 3_000;
+        rig.step(sample);
+    }
+    for _ in 0..10 {
+        sample += 3_000;
+        rig.step(sample);
+    }
+    rig.finish(sample);
+
+    assert_eq!(rig.control.project_number, 5);
+    assert_eq!(rig.control.view.screen, Screen::Step);
+    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 0 });
+    let sent: Vec<_> = rig.sent().into_iter().map(|message| message.kind).collect();
+    assert_eq!(sent, sent_by_new());
 }
