@@ -1,7 +1,7 @@
 //! The PROJECT screen: New and the listed projects, and the picker of a project.
 
 use super::library::row;
-use super::opening::settings_at;
+use super::opening::{holding, saved, settings_at};
 use super::*;
 use crate::format::{HEADER, write_header};
 use crate::ui::list::{Row, draw_rows};
@@ -111,7 +111,8 @@ fn the_list_draws_new_and_the_projects() {
 fn showing_project_lands_on_the_open_project() {
     let queue = Queue::new();
     let mut rig = three_projects(&queue);
-    assert_eq!(rig.control.view.projects, Cursor { item: 0, scroll: 0 });
+    // The opening landed it on the open project already, so it starts elsewhere.
+    rig.control.view.projects = Cursor { item: 3, scroll: 0 };
 
     rig.menu(10, 6);
     rig.step(30);
@@ -217,4 +218,22 @@ fn ok_on_a_project_opens_its_picker() {
 
     assert_eq!(rig.control.view.picker, None);
     assert_eq!(rig.control.view.projects.item, 2);
+}
+
+#[test]
+fn a_start_on_project_lands_on_the_open_project() {
+    let source_queue = Queue::new();
+    let mut source = Rig::new(&source_queue);
+    source.control.view.screen = view::Screen::Project;
+    let mut files = saved(&source, 2);
+    files.push(settings_at("settings", 2, 5));
+    files.extend([1, 4].map(|number| (format!("projects/{number}/project"), std::vec![1, 2, 3])));
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+
+    assert_eq!(rig.control.project_number, 2);
+    assert_eq!(rig.control.view.screen, view::Screen::Project);
+    assert_eq!(rig.control.view.projects, Cursor { item: 2, scroll: 0 });
 }

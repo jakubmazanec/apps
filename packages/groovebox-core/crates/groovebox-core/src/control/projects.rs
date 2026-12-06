@@ -98,6 +98,20 @@ impl Control {
         };
     }
 
+    /// Puts PROJECT's cursor on the open project's row, scrolled as far as it must, or on New
+    /// while the open project is not listed (S4).
+    pub(super) fn land_on_open_project(&mut self) {
+        let item = self
+            .projects
+            .position(self.project_number)
+            .map_or(0, |position| position + 1);
+        let cursor = &mut self.view.projects;
+        *cursor = Cursor {
+            item,
+            scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
+        };
+    }
+
     /// OK on PROJECT: on a project it opens the project's picker (S5), taking the arrows, - and +
     /// that are held, as a picker does. On New it does nothing yet.
     pub(super) fn ok_in_projects(&mut self) {

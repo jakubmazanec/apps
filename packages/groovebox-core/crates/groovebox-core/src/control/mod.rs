@@ -78,7 +78,7 @@ use step_view::{
 use undo::Kept;
 use view::{
     Cursor, PatternAction, Pick, Picker, Question, Screen, StepCursor, View, menu_tiles, moved,
-    page_tiles, scrolled,
+    page_tiles,
 };
 
 pub const INPUT_QUEUE: usize = 64;
@@ -2101,15 +2101,7 @@ impl Control {
             self.land_on_selection();
         }
         if screen == Screen::Project {
-            let item = self
-                .projects
-                .position(self.project_number)
-                .map_or(0, |position| position + 1);
-            let cursor = &mut self.view.projects;
-            *cursor = Cursor {
-                item,
-                scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
-            };
+            self.land_on_open_project();
         }
     }
 
@@ -2804,8 +2796,10 @@ impl Control {
     /// The project is open: the header's message is the only line of what the opening found wrong
     /// (`Problems::lines`), with two or more the question box shows them all, and the import takes
     /// the files dropped meanwhile. A project or settings file without a good copy in storage is
-    /// saved at once (S12, S17).
+    /// saved at once (S12, S17). PROJECT's cursor lands on the open project, as the view file does
+    /// not keep it.
     fn opened(&mut self, sample: u64, messages: &mut Producer<'_, Message, MESSAGE_QUEUE>) {
+        self.land_on_open_project();
         if self.files.project.is_none() || self.files.settings.is_none() {
             self.unsaved = Some((sample, sample));
         }

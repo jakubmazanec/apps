@@ -27,7 +27,7 @@ type Files = Vec<(String, Vec<u8>)>;
 /// The files of the project `rig` holds, saved as project `number`: its project file, its view and
 /// the file of each listed pattern with notes.
 #[allow(unsafe_code)]
-fn saved(rig: &Rig<'_>, number: u32) -> Files {
+pub(super) fn saved(rig: &Rig<'_>, number: u32) -> Files {
     let control = &rig.control;
     let mut out = std::vec![0; budget::IO_BUFFER];
     let mut project = Vec::new();
@@ -79,7 +79,10 @@ pub(super) fn settings_at(path: &str, last: u32, next: u32) -> (String, Vec<u8>)
 }
 
 /// A rig before its first step whose storage holds `files`, and the seeded ones it does not name.
-fn holding<'a>(queue: &'a Queue<Message, MESSAGE_QUEUE>, files: &[(String, Vec<u8>)]) -> Rig<'a> {
+pub(super) fn holding<'a>(
+    queue: &'a Queue<Message, MESSAGE_QUEUE>,
+    files: &[(String, Vec<u8>)],
+) -> Rig<'a> {
     let files: Vec<_> = files
         .iter()
         .map(|(path, bytes)| (path.as_str(), bytes.clone()))
