@@ -192,7 +192,10 @@ impl Control {
                 self.settings.next_project = 0;
                 self.open_fresh();
                 self.playing = self.project.pattern;
-                None
+                self.resend.then_some(Opening::Sending {
+                    sample,
+                    part: Part::Clear,
+                })
             }
             Opening::Settings { prev, damaged } => {
                 let read = match reply.status {
@@ -208,6 +211,7 @@ impl Control {
                             of(Scope::Device),
                             Target::Device,
                             |entry| heard.get(entry.id),
+                            false,
                             sample,
                             messages,
                         );
@@ -315,8 +319,21 @@ impl Control {
                     }
                     _ => {
                         self.problems.cant_open = Some(self.project_number);
-                        self.open_fresh();
-                        None
+                        match self
+                            .switch
+                            .map(|switch| switch.from)
+                            .filter(|&from| from != self.project_number)
+                        {
+                            // You stay in the project you had (answer 3).
+                            Some(from) => Some(self.open_project(from)),
+                            None => {
+                                self.open_fresh();
+                                self.resend.then_some(Opening::Sending {
+                                    sample,
+                                    part: Part::Clear,
+                                })
+                            }
+                        }
                     }
                 }
             }
@@ -425,7 +442,7 @@ impl Control {
     }
 
     /// Waits for the request of `next`, or breaks without one.
-    fn wait_for(&mut self, next: Option<Opening>, io: &[u8]) -> ControlFlow<()> {
+    pub(super) fn wait_for(&mut self, next: Option<Opening>, io: &[u8]) -> ControlFlow<()> {
         let Some(opening) = next else {
             return ControlFlow::Break(());
         };
@@ -506,14 +523,19 @@ impl Control {
             self.open_fresh();
             return None;
         }
-        self.project_number = self.settings.last_project;
+        Some(self.open_project(self.settings.last_project))
+    }
+
+    /// Reads project `number` into an empty project from its project file on (S9).
+    pub(super) fn open_project(&mut self, number: u32) -> Opening {
+        self.project_number = number;
         self.project.reset();
-        Some(Opening::Project {
+        Opening::Project {
             prev: false,
             at: 0,
             chunks: None,
             fingerprint: Fingerprint::new().0,
-        })
+        }
     }
 
     /// Opens a fresh factory project under the next number, which the settings now name: past every
@@ -588,7 +610,9 @@ impl Control {
 
     /// Sends `part` of the opened project, stamped `sample`, and gives the part after it, none
     /// once the project is sent. The audio part holds a new project's values (S18), so each
-    /// sound, track value and slot value goes only where it differs from them.
+    /// sound, track value and slot value goes only where it differs from them. After a switch it
+    /// holds the project left's instead (`resend`, S11): every track value, slot effect, the master
+    /// level, the tempo and the meter go, and `resend` clears once the project is sent.
     pub(super) fn send_part(
         &mut self,
         part: Part,
@@ -621,6 +645,7 @@ impl Control {
                     of(Scope::Track),
                     Target::Track(track),
                     |entry| entry.default,
+                    self.resend,
                     sample,
                     messages,
                 );
@@ -632,7 +657,7 @@ impl Control {
             Part::Slot { track, slot } => {
                 let effect =
                     self.project.tracks[usize::from(track)].slots[usize::from(slot)].effect;
-                if effect != Track::new().slots[usize::from(slot)].effect {
+                if self.resend || effect != Track::new().slots[usize::from(slot)].effect {
                     self.send(
                         sample,
                         MessageKind::SlotEffect {
@@ -643,10 +668,12 @@ impl Control {
                         messages,
                     );
                 }
+                // A `SlotEffect` starts the slot at its defaults.
                 self.send_unlike(
                     of(Scope::Slot),
                     Target::Slot { track, slot },
                     |entry| entry.default,
+                    false,
                     sample,
                     messages,
                 );
@@ -664,6 +691,7 @@ impl Control {
                     [&MASTER_LEVEL, &TEMPO],
                     Target::Project,
                     |entry| entry.default,
+                    self.resend,
                     sample,
                     messages,
                 );
@@ -671,7 +699,7 @@ impl Control {
             }
             Part::Pattern => {
                 let pattern = self.project.patterns[usize::from(self.playing)];
-                if (pattern.bars, self.project.signature) != (1, FOUR_FOUR) {
+                if self.resend || (pattern.bars, self.project.signature) != (1, FOUR_FOUR) {
                     self.send_meter(sample, messages, store);
                 }
                 for (track, tree) in (0..).zip(pattern.tracks) {
@@ -679,23 +707,26 @@ impl Control {
                         self.publish(track, tree, false, sample, versions, store);
                     }
                 }
+                self.resend = false;
                 None
             }
         }
     }
 
-    /// Sends a `SetParam` of `target` for each of `entries` whose value is not `unlike`'s.
+    /// Sends a `SetParam` of `target` for each of `entries` whose value is not `unlike`'s, or for
+    /// each of them with `every`.
     fn send_unlike(
         &mut self,
         entries: impl IntoIterator<Item = &'static Entry>,
         target: Target,
         unlike: impl Fn(&Entry) -> i32,
+        every: bool,
         sample: u64,
         messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
     ) {
         for entry in entries {
             let value = self.value_of(target, entry.id);
-            if value != unlike(entry) {
+            if every || value != unlike(entry) {
                 self.send(
                     sample,
                     MessageKind::SetParam {

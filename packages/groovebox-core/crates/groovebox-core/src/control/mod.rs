@@ -50,7 +50,7 @@ use crate::screen::Color;
 use crate::sequencer::{ERASES, Run, Sequencer};
 use crate::storage::{Reply, Request};
 use crate::store::note::Key;
-use crate::store::{RESERVE, Store};
+use crate::store::{RESERVE, Store, Tree};
 use crate::ui::layout::{LIST_VISIBLE, PICTURE};
 use crate::ui::step::{Mark, NOTE_WIDTH, NOTE_X, pixel};
 use crate::ui::text::SCROLL_PIXEL;
@@ -127,7 +127,6 @@ enum Entry<'a> {
     /// Deletes the pattern in this slot.
     DeletePattern(u16),
     /// Opens the project with this number.
-    #[expect(dead_code, reason = "the PROJECT screen's OPEN takes it")]
     OpenProject(u32),
     /// Copies the project with this number.
     #[expect(dead_code, reason = "the PROJECT screen's COPY takes it")]
@@ -140,6 +139,21 @@ enum Entry<'a> {
     /// Clears the slot that FX Chain is on and starts this effect there at its defaults, unless
     /// the slot holds it already (S15).
     Effect(Effect),
+}
+
+/// The switch to another project while it runs (S7 to S10): what it opens, the project it left and
+/// whether the close let go of that one yet (S8).
+#[derive(Clone, Copy)]
+struct Switch {
+    to: To,
+    from: u32,
+    closed: bool,
+}
+
+/// What a switch opens.
+#[derive(Clone, Copy)]
+enum To {
+    Project(u32),
 }
 
 /// An event of `step`, in this order on equal samples.
@@ -270,6 +284,12 @@ pub struct Control {
     /// The project delete's job while it runs: the project's number and what it waits for, its
     /// turn to send the `Delete` or its reply. No PROJECT action starts meanwhile (`busy`).
     deleting_project: Option<(u32, Deleting)>,
+    /// The switch while it runs (S7 to S10).
+    switch: Option<Switch>,
+    /// The next save writes the project, the view and the settings at once (S3, S7, S9, S12).
+    save_now: bool,
+    /// The audio part holds another project's values, so the sending sends every value (S11).
+    resend: bool,
     /// The sample of the event at which the import listed a file, and the file, while missing
     /// sounds of its path wait to take it (`relink`).
     relinking: Option<(u64, FileId)>,
@@ -409,6 +429,9 @@ impl Control {
             import: Import::new(),
             delete: None,
             deleting_project: None,
+            switch: None,
+            save_now: false,
+            resend: false,
             relinking: None,
             unsent: Ring::new(),
             unsent_at: 0,
@@ -682,6 +705,29 @@ impl Control {
                 redraw = true;
                 continue;
             }
+            // Once its save ended good; no paste, trim, removal or unsent message runs here (S8).
+            if let Some(switch) = self.switch
+                && !self.save_now
+                && self.save.is_none()
+                && self.opening.is_none()
+            {
+                if !switch.closed {
+                    self.close(until, versions, store);
+                    self.switch = Some(Switch {
+                        closed: true,
+                        ..switch
+                    });
+                    redraw = true;
+                    continue;
+                }
+                // A request out or waiting is another job's, whose reply would reach the opening,
+                // and the blocks of the project left are free before the next one is read (S8).
+                if self.out.is_none() && self.request.is_none() && !store.waiting() {
+                    let To::Project(number) = switch.to;
+                    let opening = self.open_project(number);
+                    let _ = self.wait_for(Some(opening), io);
+                }
+            }
             let events = [
                 self.replies
                     .peek()
@@ -797,7 +843,8 @@ impl Control {
                 }
                 Event::Input(stamped) => {
                     self.inputs.pop();
-                    let open = self.startup.is_none() && self.opening.is_none();
+                    let open =
+                        self.startup.is_none() && self.opening.is_none() && self.switch.is_none();
                     if open && !matches!(stamped.input, Input::OutputDelay { .. }) {
                         self.unsaved_at(sample);
                         self.unsaved_view.get_or_insert(sample);
@@ -813,6 +860,21 @@ impl Control {
                         )
                     {
                         self.input(stamped, messages, versions, store);
+                    } else {
+                        // A hold that began before a switch ends without acting, so that no
+                        // button stays held and no note sounds after it.
+                        match stamped.input {
+                            Input::ButtonRelease { button } => {
+                                self.buttons.release(button, sample);
+                            }
+                            Input::PadRelease { pad } => {
+                                self.end(Source::Pad(pad), sample, messages, versions, store);
+                            }
+                            Input::NoteOff { note } => {
+                                self.end(Source::Midi(note), sample, messages, versions, store);
+                            }
+                            _ => {}
+                        }
                     }
                 }
                 Event::Repeat(button) => {
@@ -1847,7 +1909,25 @@ impl Control {
                         }
                         return;
                     }
-                    Entry::OpenProject(_) | Entry::CopyProject(_) => {
+                    Entry::OpenProject(number) => {
+                        if !self.busy()
+                            && number != self.project_number
+                            && self
+                                .projects
+                                .position(number)
+                                .is_some_and(|position| !self.projects.get(position).1)
+                        {
+                            self.stop(sample, messages, versions, store);
+                            self.switch = Some(Switch {
+                                to: To::Project(number),
+                                from: self.project_number,
+                                closed: false,
+                            });
+                            self.save_now = true;
+                        }
+                        return;
+                    }
+                    Entry::CopyProject(_) => {
                         return;
                     }
                     Entry::DeleteProject(number) => {
@@ -2117,7 +2197,7 @@ impl Control {
             self.land_on_selection();
         }
         if screen == Screen::Project {
-            self.land_on_open_project();
+            self.land_on_project(self.project_number);
         }
     }
 
@@ -2813,9 +2893,24 @@ impl Control {
     /// (`Problems::lines`), with two or more the question box shows them all, and the import takes
     /// the files dropped meanwhile. A project or settings file without a good copy in storage is
     /// saved at once (S12, S17). PROJECT's cursor lands on the open project, as the view file does
-    /// not keep it.
+    /// not keep it. A switch ends there: PROJECT shows with its cursor on the row of the project it
+    /// opened, or could not open (S4, answer 3), the settings name the open project and the next
+    /// save writes everything at once (S9); the import or a delete it held back goes on.
     fn opened(&mut self, sample: u64, messages: &mut Producer<'_, Message, MESSAGE_QUEUE>) {
-        self.land_on_open_project();
+        let switch = self.switch.take();
+        self.land_on_project(match switch {
+            Some(Switch {
+                to: To::Project(number),
+                ..
+            }) => number,
+            None => self.project_number,
+        });
+        if switch.is_some() {
+            self.view.screen = Screen::Project;
+            self.settings.last_project = self.project_number;
+            self.save_now = true;
+            self.put_request();
+        }
         if self.files.project.is_none() || self.files.settings.is_none() {
             self.unsaved = Some((sample, sample));
         }
@@ -2833,6 +2928,44 @@ impl Control {
             self.view.question = Some(Question::Problems);
         }
         self.start_import(sample, messages);
+    }
+
+    /// Lets go of the project left (S8): the audio part hears an empty version for each track of
+    /// the playing pattern with notes, every tree is let go of once that is reported
+    /// (`unreported`), and so are the undo and the redo (`forget`) and the clipboard, which hold
+    /// its notes and name its sounds; COPY's region goes too. Storage holds no file of the next
+    /// project yet (`written`, `files`), and what the opening finds wrong and the view start anew.
+    /// The settings keep their fingerprint, as they are the device's.
+    pub(super) fn close(
+        &mut self,
+        sample: u64,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        for (track, tree) in (0..).zip(self.project.patterns[usize::from(self.playing)].tracks) {
+            if tree != Tree(None) {
+                self.publish(track, Tree(None), false, sample, versions, store);
+            }
+        }
+        for pattern in &mut self.project.patterns {
+            for tree in core::mem::replace(&mut pattern.tracks, [Tree(None); 4]) {
+                store.release(tree, self.unreported);
+            }
+        }
+        self.forget(store);
+        for &tree in self.clip.take().iter().flat_map(|clip| clip.trees()) {
+            store.release(tree, self.unreported);
+        }
+        self.copying = None;
+        // The action ends, so the next project's first change keeps its undo.
+        self.open = false;
+        self.playing = 0;
+        self.written = [false; budget::PATTERNS];
+        (self.files.project, self.files.view) = (None, None);
+        self.problems = Problems::new();
+        self.view = View::new();
+        self.audio_sounds = true;
+        self.resend = true;
     }
 
     /// Starts the import on the files waiting once the project is open, unless it runs already.
@@ -2923,13 +3056,19 @@ impl Control {
         self.unsaved_at(sample);
     }
 
-    /// Puts out the next storage request unless one is out or a save runs, whose requests go first
-    /// (S8): a delete's `Delete` once its turn has come, which is at the first gap between the
-    /// import's requests, and otherwise the import's request, unless a delete's waits to be
-    /// taken. A converted file first settles where it goes, unless it replaces a file while a
-    /// delete runs (`Import::settle`).
+    /// Whether a switch holds every other job back from the storage: from the start of its save
+    /// until it ends. Before that the import or a delete may have to end for the save to start.
+    fn switching(&self) -> bool {
+        self.switch.is_some() && !self.save_now
+    }
+
+    /// Puts out the next storage request unless one is out, a save runs, whose requests go first
+    /// (S8), or a switch holds it back (`switching`): a delete's `Delete` once its turn has come,
+    /// which is at the first gap between the import's requests, and otherwise the import's
+    /// request, unless a delete's waits to be taken. A converted file first settles where it goes,
+    /// unless it replaces a file while a delete runs (`Import::settle`).
     fn put_request(&mut self) {
-        if self.out.is_some() || self.save.is_some() {
+        if self.out.is_some() || self.save.is_some() || self.switching() {
             return;
         }
         match (self.delete, self.deleting_project) {

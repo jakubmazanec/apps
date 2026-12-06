@@ -30,7 +30,7 @@ pub(super) enum Clipboard {
 
 impl Clipboard {
     /// The trees it holds.
-    fn trees(&self) -> &[Tree] {
+    pub(super) fn trees(&self) -> &[Tree] {
         match self {
             Self::Notes(clip) => core::slice::from_ref(&clip.tree),
             Self::Pattern { tracks, .. } => tracks,

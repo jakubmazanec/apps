@@ -7,7 +7,7 @@ use super::record::Rec;
 use super::samples::{self, rows};
 use super::step_view::{self, LANES_SHOWN, PAGE, cell_of};
 use super::view::{PatternAction, Picker, Question, Screen};
-use super::{Control, Entry, HeaderMessage, ShownNotes};
+use super::{Control, Entry, HeaderMessage, ShownNotes, Switch, To};
 use crate::audio::delay::ticks_in_use;
 use crate::budget;
 use crate::font::ADVANCE;
@@ -118,15 +118,25 @@ impl Control {
     /// they do not fit, as far as the samples since the cursor landed say; the strip never scrolls.
     ///
     /// Until the project opens, through the start-up and the opening, the header holds only the
-    /// message "Loading library" in the accent, and the main area and the strip are empty.
+    /// message "Loading library" in the accent, and the main area and the strip are empty; through a
+    /// switch its message is "Opening Project 3" instead (S7).
     pub fn draw(&self, canvas: &mut impl Canvas) {
         canvas.fill_rect(rect(0, 0, WIDTH as i32, HEIGHT as i32), BACKGROUND);
-        if self.startup.is_some() || self.opening.is_some() {
+        if self.startup.is_some() || self.opening.is_some() || self.switch.is_some() {
+            let mut text = Label::<32>::new();
+            match self.switch {
+                Some(Switch {
+                    to: To::Project(number),
+                    ..
+                }) => write!(text, "Opening Project {number}")
+                    .expect("writing to a label never fails"),
+                None => text.push_str("Loading library"),
+            }
             draw_header(
                 canvas,
                 &[],
                 &[Piece {
-                    text: "Loading library",
+                    text: text.as_str(),
                     color: ACCENT,
                 }],
                 None,

@@ -1192,7 +1192,7 @@ fn kinds(rig: &mut Rig<'_>) -> Vec<MessageKind> {
     rig.sent().into_iter().map(|message| message.kind).collect()
 }
 
-fn set(target: Target, id: ParamId, value: i32) -> MessageKind {
+pub(super) fn set(target: Target, id: ParamId, value: i32) -> MessageKind {
     MessageKind::SetParam { target, id, value }
 }
 

@@ -103,12 +103,12 @@ impl Control {
         };
     }
 
-    /// Puts PROJECT's cursor on the open project's row, scrolled as far as it must, or on New
-    /// while the open project is not listed (S4).
-    pub(super) fn land_on_open_project(&mut self) {
+    /// Puts PROJECT's cursor on project `number`'s row, scrolled as far as it must, or on New
+    /// while that project is not listed (S4).
+    pub(super) fn land_on_project(&mut self, number: u32) {
         let item = self
             .projects
-            .position(self.project_number)
+            .position(number)
             .map_or(0, |position| position + 1);
         let cursor = &mut self.view.projects;
         *cursor = Cursor {
@@ -117,10 +117,10 @@ impl Control {
         };
     }
 
-    /// Whether a PROJECT action must do nothing: a project delete runs, or the open project has no
-    /// number, as after a storage failure (S5).
+    /// Whether a PROJECT action must do nothing: a switch or a project delete runs, or the open
+    /// project has no number, as after a storage failure (S5).
     pub(super) fn busy(&self) -> bool {
-        self.deleting_project.is_some() || self.project_number == 0
+        self.switch.is_some() || self.deleting_project.is_some() || self.project_number == 0
     }
 
     /// The storage's reply to the `Delete` of project `number`: whatever it answers, the row goes,

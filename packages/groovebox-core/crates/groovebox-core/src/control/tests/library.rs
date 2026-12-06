@@ -172,6 +172,26 @@ impl<'a> Rig<'a> {
         }
         requests
     }
+
+    /// Steps and serves at `sample`, hearing the report of every message and version sent, until
+    /// no request is out and no switch runs, panicking after 10,000 rounds. Gives the requests.
+    pub(super) fn finish(&mut self, sample: u64) -> Vec<Request> {
+        let mut requests = Vec::new();
+        let mut heard = 0;
+        for _ in 0..10_000 {
+            while heard < self.control.next_number {
+                self.applied(heard, sample);
+                heard += 1;
+            }
+            self.step(sample + 1);
+            if self.control.request.is_some() {
+                requests.push(self.serve(sample));
+            } else if self.control.out.is_none() && self.control.switch.is_none() {
+                return requests;
+            }
+        }
+        panic!("the jobs still run after 10,000 rounds");
+    }
 }
 
 /// A file as the device converts it: `frames` frames of silence in `channels` channels.

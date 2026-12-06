@@ -1,14 +1,26 @@
 //! The PROJECT screen: New and the listed projects, and the picker of a project.
 
+use super::copy::shift_copy;
 use super::erase::asks;
 use super::library::row;
-use super::opening::{holding, saved, settings_at};
+use super::opening::{holding, saved, set, settings_at};
+use super::pattern::{entered, notes_in, put, ready, versions};
+use super::saving::names;
+use super::undo::{put_each, report, shift_cancel};
 use super::*;
 use crate::format::{HEADER, write_header};
+use crate::library::wav::{self, Encoding};
+use crate::param::{DELAY_TIME, MASTER_LEVEL};
+use crate::project::FOUR_FOUR;
+use crate::project::file::read_settings;
+use crate::sequencer::Meter;
+use crate::store::curve::Curve;
+use crate::store::note::Note;
+use crate::store::{NOTE_BLOCKS, Tree};
 use crate::ui::list::{Row, draw_rows};
 use std::format;
 use std::string::String;
-use view::{Cursor, Picker, Question};
+use view::{Cursor, Picker, Question, Screen};
 
 /// The header of PROJECT on T1 in PADS mode with pad 1 empty.
 const PROJECT_HEADER: [(&str, Color); 4] =
@@ -429,4 +441,766 @@ fn nothing_happens_without_a_project_number() {
     pick_delete(&mut rig, 10, 1);
 
     assert_eq!(rig.control.view.question, None);
+}
+
+/// Project 1: a synth on T1's pad 1 with a note in pattern 1, T2 muted and the delay in T1's slot 1
+/// at another time, at 100 BPM in 3/4.
+fn project_1(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
+    let mut rig = Rig::new(queue);
+    let synth = rig.synth_on(0);
+    put(&mut rig, 0, 0, &[entered(0, synth, 60)]);
+    let project = &mut rig.control.project;
+    project.tracks[1].set(MUTE.id, 1);
+    project.tracks[0].slots[0].set(DELAY_TIME.id, 1_920);
+    project.tempo = 10_000;
+    project.signature = Signature { beats: 3, unit: 4 };
+    rig
+}
+
+/// Project 2: a synth of its own with a lower cutoff on T1's pad 1, two notes in pattern 2 and
+/// nothing in T1's slot 1, left on ROLL with pattern 2 and T3 current.
+fn project_2(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
+    let mut rig = Rig::new(queue);
+    let synth = rig.synth_on(0);
+    rig.control
+        .project
+        .pool
+        .get_mut(synth)
+        .unwrap()
+        .set(CUTOFF.id, 5_000);
+    put(
+        &mut rig,
+        1,
+        0,
+        &[entered(4, synth, 62), entered(8, synth, 64)],
+    );
+    let project = &mut rig.control.project;
+    project.tracks[0].slots[0] = Slot::new(Effect::Empty);
+    (project.pattern, project.track) = (1, 2);
+    rig.control.view.screen = Screen::Roll;
+    rig
+}
+
+/// The files of `project_1` and `project_2` as projects 1 and 2, with settings naming 1 last and
+/// 5 next.
+fn two_projects_files() -> Vec<(String, Vec<u8>)> {
+    let (queue_1, queue_2) = (Queue::new(), Queue::new());
+    let mut files = saved(&project_1(&queue_1), 1);
+    files.extend(saved(&project_2(&queue_2), 2));
+    files.push(settings_at("settings", 1, 5));
+    files
+}
+
+/// A rig on `files` with its project open, the opening's messages taken and its versions heard.
+fn opened_on<'a>(queue: &'a Queue<Message, MESSAGE_QUEUE>, files: &[(String, Vec<u8>)]) -> Rig<'a> {
+    let mut rig = holding(queue, files);
+    rig.open();
+    rig.sent();
+    report(&mut rig, 0);
+    rig
+}
+
+/// A rig with project 1 open, whose storage holds project 2 too (`two_projects_files`).
+fn two_projects(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
+    opened_on(queue, &two_projects_files())
+}
+
+/// Shows PROJECT, taps `moves` from the open project's row and picks Open in that row's picker,
+/// from `sample` to 100 samples later.
+fn pick_open(rig: &mut Rig<'_>, sample: u64, moves: &[Button]) {
+    rig.menu(sample, 6);
+    for (at, &button) in (1..).zip(moves.iter().chain(&[Button::Ok, Button::Ok])) {
+        rig.tap(sample + 10 * at, button);
+    }
+    rig.step(sample + 100);
+}
+
+/// The notes of T1 of the pattern in `slot`.
+fn t1_of(rig: &Rig<'_>, slot: usize) -> Vec<Note> {
+    notes_in(rig, rig.control.project.patterns[slot].tracks[0])
+}
+
+/// Each sound of the pool with its values.
+fn sounds(rig: &Rig<'_>) -> Vec<(SoundNumber, Vec<i32>)> {
+    rig.control
+        .project
+        .pool
+        .sounds()
+        .iter()
+        .map(|sound| (sound.number, sound.values.to_vec()))
+        .collect()
+}
+
+#[test]
+fn open_shows_the_other_project_on_project() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+
+    pick_open(&mut rig, 1_000, &[Button::Down]);
+    rig.finish(2_000);
+
+    let source_queue = Queue::new();
+    let source = project_2(&source_queue);
+    let project = &rig.control.project;
+    assert_eq!(rig.control.project_number, 2);
+    assert_eq!(sounds(&rig), sounds(&source));
+    assert_eq!(t1_of(&rig, 1), t1_of(&source, 1));
+    assert_eq!(project.tempo, 12_000);
+    assert_eq!((project.pattern, project.track), (1, 2));
+    assert_eq!(rig.control.view.screen, Screen::Project);
+    assert_eq!(rig.control.view.projects, Cursor { item: 2, scroll: 0 });
+    // Once the floppy of the save that follows is gone.
+    rig.step(100_000);
+    let pieces = |pieces: &[&'static str], colors: &[Color]| -> Vec<Piece<'static>> {
+        pieces
+            .iter()
+            .zip(colors)
+            .map(|(&text, &color)| Piece { text, color })
+            .collect()
+    };
+    let mut expected = crate::screen::Screen::new();
+    draw_header(
+        &mut expected,
+        &pieces(&["Project", "T3", "1", "Pads"], &[ACCENT, TEXT, DIM, DIM]),
+        &pieces(&["P2", "1/1", "120.0"], &[TEXT; 3]),
+        None,
+        false,
+        false,
+        "",
+    );
+    let rows = [
+        row("New", None),
+        row("Project 1", None),
+        row("Project 2", Some("open")),
+    ];
+    draw_rows(&mut expected, 17, 16, &rows, 0, Some(2), 0);
+    draw_strip(&mut expected, &[None; 4]);
+    assert!(shows(&rig.control, &expected));
+    assert_eq!(rig.control.settings.last_project, 2);
+    let stored = read_settings(&rig.storage.files()["settings"]).unwrap();
+    assert_eq!(stored.last_project, 2);
+}
+
+#[test]
+fn open_saves_the_project_left_first() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    let settings = rig.storage.files()["settings"].clone();
+    // T1's level on MIX.
+    rig.menu(1_000, 4);
+    rig.turn(1_010, 0, -1);
+
+    pick_open(&mut rig, 1_100, &[Button::Down]);
+    let requests = rig.finish(2_000);
+
+    let read = requests
+        .iter()
+        .position(|request| {
+            matches!(request, Request::Read { file, .. } if file.as_str().starts_with("projects/2/"))
+        })
+        .unwrap();
+    // The settings, which still name project 1, are as they were.
+    assert_eq!(
+        names(&requests[..read]),
+        [
+            "Begin projects/1/project",
+            "Append",
+            "Rename projects/1/project projects/1/project.prev",
+            "Commit",
+            "List projects/1",
+            "Begin projects/1/view",
+            "Append",
+            "Commit",
+        ]
+    );
+    // A start on project 1 shows PROJECT, as its view file says.
+    let mut files: Vec<_> = rig
+        .storage
+        .files()
+        .iter()
+        .filter(|(path, _)| *path != "settings")
+        .map(|(path, bytes)| (path.clone(), bytes.clone()))
+        .collect();
+    files.push((String::from("settings"), settings));
+    let queue = Queue::new();
+    let restarted = opened_on(&queue, &files);
+    assert_eq!(restarted.control.project_number, 1);
+    assert_eq!(restarted.control.view.screen, Screen::Project);
+}
+
+#[test]
+fn a_failed_save_keeps_you_where_you_were() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    rig.menu(1_000, 4);
+    rig.turn(1_010, 0, -1);
+    pick_open(&mut rig, 1_100, &[Button::Down]);
+    while rig.control.request != Some(Request::Commit) {
+        rig.serve(2_000);
+        rig.step(2_001);
+    }
+
+    let (number, _) = rig.control.take_request().unwrap();
+    let full = Reply {
+        number,
+        status: Status::Full,
+        value: 0,
+    };
+    assert_eq!(rig.control.queue_reply(2_000, full), Ok(()));
+    rig.finish(2_000);
+
+    assert_eq!(said(&rig), Some(("Storage full. Not saved", RECORD)));
+    assert_eq!(rig.control.project_number, 1);
+    assert_eq!(rig.control.project.pool.sounds().len(), 1);
+    assert_eq!(rig.control.view.screen, Screen::Project);
+    // The inputs are taken again, the first press of OK too.
+    rig.tap(3_000, Button::Ok);
+    rig.step(3_010);
+    assert_eq!(
+        rig.control.view.picker,
+        Some((Picker::Project(2), Cursor { item: 0, scroll: 0 }))
+    );
+}
+
+#[test]
+fn open_stops_and_disarms() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    rig.control.settings.set(COUNT_IN.id, 0);
+    rig.tap(1_000, Button::Rec);
+    rig.tap(1_010, Button::Play);
+    rig.step(1_020);
+    assert_eq!(rig.control.rec, Rec::On);
+    rig.sent();
+
+    pick_open(&mut rig, 2_000, &[Button::Down]);
+
+    assert!(
+        rig.sent()
+            .iter()
+            .any(|message| message.kind == MessageKind::Stop)
+    );
+    assert_eq!(rig.control.rec, Rec::Off);
+    assert_eq!(rig.control.player.run(), None);
+    rig.finish(3_000);
+    assert_eq!(rig.control.project_number, 2);
+}
+
+#[test]
+fn a_switch_in_the_count_in_with_a_step_held() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    let synth = rig.track().selected_sound.unwrap();
+    // Two notes tapped in on T1: the second action lets go of the first one's undo, whose blocks
+    // wait for a report that does not come, so the paste of T1, copied, onto T2 waits.
+    rig.tap(1_000, Button::Step(4));
+    rig.tap(1_050, Button::Step(5));
+    rig.press(1_100, Button::Copy);
+    rig.tap(1_110, Button::T1);
+    rig.let_go(1_120, Button::Copy);
+    rig.tap(1_200, Button::T2);
+    shift_copy(&mut rig, 1_300);
+    assert!(rig.control.paste.is_some());
+    // Armed, PLAY counts in a bar, to 96,400, and a hit on T1 just before its end waits to go in.
+    rig.tap(9_000, Button::Rec);
+    rig.tap(10_000, Button::Play);
+    rig.tap(10_100, Button::T1);
+    rig.hit(95_400, 0, 100);
+    rig.menu(95_500, 6);
+    rig.press(95_510, Button::Step(2));
+    rig.tap(95_520, Button::Down);
+    rig.tap(95_530, Button::Ok);
+    rig.tap(95_540, Button::Ok);
+    rig.let_go(95_550, Button::Step(2));
+    rig.release(95_560, 0);
+    report(&mut rig, 1_400);
+    rig.step(95_535);
+    // As OK on Open comes the paste ran, PLAY counts in and step 3 is held.
+    assert!(rig.control.paste.is_none() && rig.control.player.counting_in(95_535));
+    assert_eq!(
+        rig.control
+            .held_steps()
+            .map(|(step, _)| step)
+            .collect::<Vec<_>>(),
+        [2]
+    );
+
+    rig.finish(96_000);
+
+    let source_queue = Queue::new();
+    let source = project_2(&source_queue);
+    assert_eq!(rig.control.project_number, 2);
+    assert_eq!(t1_of(&rig, 1), t1_of(&source, 1));
+    assert!(
+        rig.control
+            .project
+            .patterns
+            .iter()
+            .all(|pattern| pattern.tracks[1] == Tree(None))
+    );
+    assert_eq!(rig.control.held_steps().next(), None);
+    assert_eq!(rig.control.notes.held_pads().next(), None);
+    // Project 1's file holds the whole paste, which ran before OK, and no take.
+    let mut saved = Vec::new();
+    crate::store::file::PatternReader::new()
+        .take(
+            &rig.storage.files()["projects/1/pattern-1"],
+            |track, note, _| saved.push((track, note)),
+        )
+        .unwrap();
+    assert_eq!(
+        saved,
+        [
+            (0, entered(0, synth, 60)),
+            (0, entered(4, synth, 60)),
+            (0, entered(5, synth, 60)),
+            (1, entered(0, synth, 60)),
+            (1, entered(4, synth, 60)),
+            (1, entered(5, synth, 60))
+        ]
+    );
+}
+
+#[test]
+fn inputs_wait_for_the_switch() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    // A change, so that the switch's save writes project 1's file, at its `Begin`'s reply.
+    rig.menu(500, 4);
+    rig.turn(510, 0, -1);
+    pick_open(&mut rig, 1_000, &[Button::Down]);
+
+    rig.turn(1_200, 0, 3);
+    rig.press(1_210, Button::Shift);
+    rig.tap(1_211, Button::T2);
+    rig.let_go(1_213, Button::Shift);
+    rig.turn(1_220, VOLUME, 2);
+    rig.step(1_300);
+
+    assert!(rig.control.switch.is_some());
+    assert!(shows(
+        &rig.control,
+        &drawn(&[], Some(("Opening Project 2", ACCENT)), |_| {}, &[None; 4])
+    ));
+    rig.finish(2_000);
+    assert_eq!(rig.control.project_number, 2);
+    assert!(!rig.control.project.tracks[1].muted());
+    assert_eq!(
+        rig.control.settings.get(OUTPUT_VOLUME.id),
+        OUTPUT_VOLUME.default + 2 * 512
+    );
+    // Project 1 was saved as it was at OK, T2 muted.
+    pick_open(&mut rig, 3_000, &[Button::Up]);
+    rig.finish(4_000);
+    assert_eq!(rig.control.project_number, 1);
+    assert!(rig.control.project.tracks[1].muted());
+}
+
+#[test]
+fn the_audio_part_hears_only_the_new_project() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    let source_queue = Queue::new();
+    let source = project_2(&source_queue);
+    let synth = source.control.project.tracks[0].selected_sound.unwrap();
+
+    pick_open(&mut rig, 1_000, &[Button::Down]);
+    rig.finish(2_000);
+
+    let sent = rig.sent();
+    let mut expected = std::vec![
+        MessageKind::Silence,
+        MessageKind::ClearSounds,
+        MessageKind::NewSound { sound: synth },
+        set(Target::Sound(synth), CUTOFF.id, 5_000),
+    ];
+    for track in 0..4 {
+        expected.extend([
+            set(Target::Track(track), TRACK_LEVEL.id, TRACK_LEVEL.default),
+            set(Target::Track(track), MUTE.id, 0),
+        ]);
+        for slot in 0..6 {
+            expected.push(MessageKind::SlotEffect {
+                track,
+                slot,
+                effect: source.control.project.tracks[usize::from(track)].slots[usize::from(slot)]
+                    .effect,
+            });
+        }
+    }
+    expected.extend([
+        set(Target::Project, MASTER_LEVEL.id, MASTER_LEVEL.default),
+        set(Target::Project, TEMPO.id, 12_000),
+        MessageKind::Meter {
+            meter: Meter {
+                tick: 0,
+                bar: 0,
+                bars: 1,
+                signature: FOUR_FOUR,
+            },
+        },
+    ]);
+    assert_eq!(
+        sent.iter().map(|message| message.kind).collect::<Vec<_>>(),
+        expected
+    );
+    assert_eq!(
+        expected[6],
+        MessageKind::SlotEffect {
+            track: 0,
+            slot: 0,
+            effect: Effect::Empty
+        }
+    );
+    // An empty version of T1's tree before them, and pattern 2's tree after them.
+    let versions = versions(&mut rig);
+    assert_eq!(
+        versions
+            .iter()
+            .map(|version| (version.track, version.tree))
+            .collect::<Vec<_>>(),
+        [
+            (0, Tree(None)),
+            (0, rig.control.project.patterns[1].tracks[0])
+        ]
+    );
+    assert!(versions[0].number < sent[1].number);
+    assert!(versions[1].number > sent[sent.len() - 1].number);
+}
+
+#[test]
+fn the_old_project_lets_go() {
+    // Project 2 without its view file, so that nothing names its current pattern.
+    let mut files = two_projects_files();
+    files.retain(|(path, _)| path != "projects/2/view");
+    let queue = Queue::new();
+    let mut rig = opened_on(&queue, &files);
+    rig.tap(1_000, Button::Step(4));
+    rig.tap(1_100, Button::Copy);
+    // Pattern 2 plays.
+    rig.press(1_200, Button::Shift);
+    rig.tap(1_210, Button::Step(1));
+    rig.let_go(1_220, Button::Shift);
+    rig.step(1_300);
+    assert!(rig.control.kept.is_some() && rig.control.clip.is_some());
+    assert_eq!(rig.control.playing, 1);
+
+    pick_open(&mut rig, 2_000, &[Button::Down]);
+    rig.finish(3_000);
+
+    assert_eq!((rig.control.project.pattern, rig.control.playing), (0, 0));
+    shift_cancel(&mut rig, 4_000);
+    assert_eq!(said(&rig), Some(("Nothing to undo", ACCENT)));
+    shift_copy(&mut rig, 5_000);
+    assert_eq!(said(&rig), Some(("Nothing to paste", ACCENT)));
+    let queue_2 = Queue::new();
+    let mut files = saved(&project_2(&queue_2), 2);
+    files.push(settings_at("settings", 2, 3));
+    let queue = Queue::new();
+    let alone = opened_on(&queue, &files);
+    assert!(ready(&alone) < NOTE_BLOCKS);
+    assert_eq!(ready(&rig), ready(&alone));
+}
+
+#[test]
+fn no_other_save_starts_while_a_switch_runs() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    let stored = rig.storage.files().clone();
+    pick_open(&mut rig, 1_000, &[Button::Down]);
+    while !rig.control.switch.is_some_and(|switch| switch.closed) {
+        if rig.control.request.is_some() {
+            rig.serve(1_100);
+        }
+        rig.step(1_101);
+    }
+
+    // The opening waits for the report of T1's empty version. A change meanwhile, as a relink of a
+    // file the import lists makes, saves nothing of the project left, whose trees are let go of.
+    rig.control.unsaved = Some((1_101, 1_101));
+    rig.step(1_102);
+
+    assert_eq!(rig.control.request, None);
+    rig.finish(2_000);
+    assert_eq!(
+        rig.storage.files()["projects/1/pattern-1"],
+        stored["projects/1/pattern-1"]
+    );
+}
+
+#[test]
+fn a_project_that_cant_open_leaves_you_where_you_were() {
+    let mut files = two_projects_files();
+    files.push((String::from("projects/3/project"), std::vec![1, 2, 3]));
+    let queue = Queue::new();
+    let mut rig = opened_on(&queue, &files);
+
+    pick_open(&mut rig, 1_000, &[Button::Down, Button::Down]);
+    rig.finish(2_000);
+
+    let source_queue = Queue::new();
+    let source = project_1(&source_queue);
+    assert_eq!(rig.control.project_number, 1);
+    assert_eq!(sounds(&rig), sounds(&source));
+    assert_eq!(t1_of(&rig, 0), t1_of(&source, 0));
+    assert_eq!(rig.control.view.screen, Screen::Project);
+    assert_eq!(rig.control.view.projects, Cursor { item: 3, scroll: 0 });
+    assert_eq!(said(&rig), Some(("Project 3 can't be opened", RECORD)));
+    let in_3: Vec<_> = rig
+        .storage
+        .files()
+        .iter()
+        .filter(|(path, _)| path.starts_with("projects/3/"))
+        .collect();
+    assert_eq!(
+        in_3,
+        [(&String::from("projects/3/project"), &std::vec![1, 2, 3])]
+    );
+}
+
+#[test]
+fn a_switch_that_can_open_neither_project_opens_a_fresh_one() {
+    let mut files = two_projects_files();
+    files.push((String::from("projects/3/project"), std::vec![1, 2, 3]));
+    let queue = Queue::new();
+    let mut rig = opened_on(&queue, &files);
+    // Project 1's file goes bad after the opening read it, and its save leaves the file alone.
+    rig.storage.put("projects/1/project", std::vec![1, 2, 3]);
+
+    pick_open(&mut rig, 1_000, &[Button::Down, Button::Down]);
+    rig.finish(2_000);
+
+    // A fresh factory project, sent whole, as the audio part holds project 1's values.
+    assert_eq!(rig.control.project_number, 5);
+    assert_eq!(said(&rig), Some(("Project 1 can't be opened", RECORD)));
+    let sent: Vec<_> = rig.sent().into_iter().map(|message| message.kind).collect();
+    assert_eq!(sent[1], MessageKind::ClearSounds);
+    let new_sounds = sent
+        .iter()
+        .filter(|kind| matches!(kind, MessageKind::NewSound { .. }))
+        .count();
+    assert_eq!(new_sounds, 13);
+    assert!(sent.contains(&set(Target::Project, TEMPO.id, 12_000)));
+
+    // So does a request of the switch's opening that fails, under no number.
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    pick_open(&mut rig, 1_000, &[Button::Down]);
+    while !matches!(&rig.control.request, Some(Request::Read { file, .. }) if file.as_str() == "projects/2/project")
+    {
+        if rig.control.request.is_some() {
+            rig.serve(2_000);
+        }
+        report(&mut rig, 2_000);
+        rig.step(2_001);
+    }
+    rig.fail(2_000);
+    rig.finish(2_000);
+
+    assert_eq!(rig.control.project_number, 0);
+    assert_eq!(
+        said(&rig),
+        Some(("Storage can't be read. Not saved", RECORD))
+    );
+    let sent: Vec<_> = rig.sent().into_iter().map(|message| message.kind).collect();
+    assert_eq!(sent[1], MessageKind::ClearSounds);
+    assert!(sent.contains(&set(Target::Project, TEMPO.id, 12_000)));
+}
+
+#[test]
+fn open_does_nothing_on_the_open_or_an_old_project() {
+    let mut old = [0; HEADER];
+    write_header(&mut old, 0);
+    old[4] = 2;
+    let mut files = two_projects_files();
+    files.push((String::from("projects/4/project"), old.to_vec()));
+    let queue = Queue::new();
+    let mut rig = opened_on(&queue, &files);
+
+    // Project 1, the open one, then Project 4, OLD.
+    pick_open(&mut rig, 1_000, &[]);
+    pick_open(&mut rig, 2_000, &[Button::Down, Button::Down]);
+    // A picker left open on a project deleted meanwhile.
+    rig.menu(3_000, 6);
+    rig.tap(3_010, Button::Down);
+    rig.tap(3_020, Button::Ok);
+    rig.step(3_030);
+    rig.control.projects.remove(2);
+    rig.tap(3_040, Button::Ok);
+    rig.step(3_050);
+
+    assert!(rig.control.switch.is_none());
+    assert_eq!(rig.control.view.picker, None);
+    assert_eq!(rig.control.project_number, 1);
+    assert_eq!(rig.sent(), []);
+    assert_eq!(rig.control.take_request(), None);
+}
+
+/// A project with a synth on T1's pad 1 and notes of `velocity` on T1 of pattern 1, four pitches on
+/// each tick of its bar, until they take 90% of the note memory. Each has a pressure curve, which
+/// takes a block of its own, and they go in in key order, as the opening reads them, so that they
+/// take as many blocks once read.
+#[allow(unsafe_code)]
+fn full(queue: &Queue<Message, MESSAGE_QUEUE>, velocity: u8) -> Rig<'_> {
+    let mut rig = Rig::new(queue);
+    let synth = rig.synth_on(0);
+    for i in 0.. {
+        if ready(&rig) <= NOTE_BLOCKS / 10 {
+            break;
+        }
+        // SAFETY: the store lives while no step runs.
+        let curve = Curve::start(&mut unsafe { rig.notes.store() }, 60, 90).unwrap();
+        let note = Note {
+            place: i / 4,
+            pitch: (i % 4) as u8,
+            velocity,
+            curve: Some(curve.block()),
+            ..entered(0, synth, 60)
+        };
+        put_each(&mut rig, 0, [note]);
+    }
+    rig
+}
+
+/// Serves the switch's requests at `sample` without a report, until it waits for the report of an
+/// empty version, then hears every report and finishes the switch.
+fn finish_reported_late(rig: &mut Rig<'_>, sample: u64) {
+    while rig.control.request.is_some() {
+        rig.serve(sample);
+        rig.step(sample + 1);
+    }
+    assert!(rig.control.switch.is_some());
+    report(rig, sample);
+    rig.finish(sample);
+}
+
+#[test]
+fn two_full_projects_switch() {
+    let (queue_1, queue_2) = (Queue::new(), Queue::new());
+    let sources = [full(&queue_1, 100), full(&queue_2, 50)];
+    let mut files = saved(&sources[0], 1);
+    files.extend(saved(&sources[1], 2));
+    files.push(settings_at("settings", 1, 3));
+    let queue = Queue::new();
+    let mut rig = opened_on(&queue, &files);
+
+    pick_open(&mut rig, 1_000, &[Button::Down]);
+    finish_reported_late(&mut rig, 2_000);
+
+    // Each curve is in a block of its own, numbered as it came.
+    let plain = |rig: &Rig<'_>| -> Vec<Note> {
+        t1_of(rig, 0)
+            .into_iter()
+            .map(|note| {
+                assert!(note.curve.is_some());
+                Note {
+                    curve: None,
+                    ..note
+                }
+            })
+            .collect()
+    };
+    assert_eq!(rig.control.project_number, 2);
+    assert_eq!(plain(&rig), plain(&sources[1]));
+    pick_open(&mut rig, 3_000, &[Button::Up]);
+    finish_reported_late(&mut rig, 4_000);
+    assert_eq!(rig.control.project_number, 1);
+    assert_eq!(plain(&rig), plain(&sources[0]));
+}
+
+#[test]
+fn a_switch_cut_after_each_request_opens_a_good_project() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    rig.menu(1_000, 4);
+    rig.turn(1_010, 0, -1);
+    pick_open(&mut rig, 1_100, &[Button::Down]);
+    let mut cuts = std::vec![rig.storage.files().clone()];
+    for _ in 0..10_000 {
+        if rig.control.switch.is_none() && rig.control.request.is_none() {
+            break;
+        }
+        if rig.control.request.is_some() {
+            rig.serve(2_000);
+            cuts.push(rig.storage.files().clone());
+        }
+        report(&mut rig, 2_000);
+        rig.step(2_001);
+    }
+    assert!(rig.control.switch.is_none() && cuts.len() > 10);
+
+    let (queue_1, queue_2) = (Queue::new(), Queue::new());
+    let sources = [project_1(&queue_1), project_2(&queue_2)];
+    for (cut, files) in cuts.iter().enumerate() {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(path, bytes)| (path.as_str(), bytes.clone()))
+            .collect();
+        let queue = Queue::new();
+        let mut opened = Rig::unseeded(&queue, &files);
+        opened.open();
+
+        let number = opened.control.project_number;
+        assert!(matches!(number, 1 | 2), "{cut}: {number}");
+        // Project 1's notes are in pattern 1 and project 2's in pattern 2.
+        let (source, slot) = (&sources[number as usize - 1], number as usize - 1);
+        assert_eq!(t1_of(&opened, slot), t1_of(source, slot), "{cut}");
+        assert_eq!(sounds(&opened).len(), 1, "{cut}");
+        assert_eq!(sounds(&opened)[0].0, sounds(source)[0].0, "{cut}");
+        assert!(
+            matches!(
+                said(&opened),
+                None | Some((
+                    "Restored from last save" | "Settings restored from last save",
+                    RECORD
+                ))
+            ),
+            "{cut}: {:?}",
+            said(&opened)
+        );
+    }
+}
+
+/// Finishes the switch to project 2 at `sample`, and the import of a dropped kick.wav after it.
+fn imports_after_the_switch(rig: &mut Rig<'_>, sample: u64) {
+    let requests = rig.finish(sample);
+
+    assert_eq!(rig.control.project_number, 2);
+    let at = |wanted: &dyn Fn(&Request) -> bool| requests.iter().position(wanted).unwrap();
+    assert!(
+        at(&|request| matches!(request, Request::Delete { path } if path.as_str() == "tmp/1"))
+            > at(&|request| {
+                matches!(request, Request::Read { file, .. } if file.as_str() == "projects/2/project")
+            })
+    );
+    assert!(rig.control.library.find("samples/kick.wav").is_some());
+    assert!(rig.storage.files().contains_key("samples/kick.wav"));
+}
+
+#[test]
+fn a_file_importing_when_open_comes_imports_after_the_switch() {
+    let kick = wav::sine(440.0, 0.01, 48_000, Encoding::Int16, 1);
+    // Writing its file as OK comes, which the switch's save waits for.
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    rig.drop_files(500, &[("tmp/1/kick.wav", kick.clone())]);
+    rig.step(501);
+    while !matches!(rig.serve(600), Request::Begin { .. }) {
+        rig.step(601);
+    }
+    pick_open(&mut rig, 1_000, &[Button::Down]);
+    imports_after_the_switch(&mut rig, 2_000);
+
+    // Its request waiting as OK comes, with nothing for the save to write, as PROJECT shows in the
+    // saved view: the opening's first request waits for that request's reply.
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    rig.menu(500, 6);
+    rig.settle(500_000);
+    rig.drop_files(600_000, &[("tmp/1/kick.wav", kick)]);
+    rig.step(600_001);
+    pick_open(&mut rig, 600_100, &[Button::Down]);
+    assert!(rig.control.save.is_none() && !rig.control.save_now);
+    assert!(matches!(rig.control.request, Some(Request::List { .. })));
+    imports_after_the_switch(&mut rig, 700_000);
 }

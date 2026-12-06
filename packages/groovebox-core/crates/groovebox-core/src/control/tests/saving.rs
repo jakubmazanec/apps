@@ -17,7 +17,7 @@ use std::string::String;
 use view::Screen;
 
 /// Each request in short: what it does and the paths it names.
-fn names(requests: &[Request]) -> Vec<String> {
+pub(super) fn names(requests: &[Request]) -> Vec<String> {
     requests
         .iter()
         .map(|request| match request {
