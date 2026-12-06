@@ -220,15 +220,17 @@ the owner "for now", expected to change with testing.
   can't be read. Not saved; kick.wav not imported: library full; Library can't be read; Undo lost;
   Restored from last save; Settings restored from last save; Settings can't be read; Project 3 can't
   be opened; Pattern 3 damaged; Pattern 5 missing; 4 notes of a missing sound dropped; 4 notes past
-  a pattern's end dropped; Not saved) and in the accent for notices (2 samples missing; Loading
-  library; No unused sounds; Undo; Redo; Nothing to undo; Kick, bar 2 copied; Kick, 6 beats copied;
-  Kick, 1 beat copied; 3 sounds copied; T2 copied; Nothing to copy; Nothing to paste; No sound
-  selected on T4), until a later press of a button clears it **(owner's choice)**:
+  a pattern's end dropped; Not saved; 999 projects at most; Storage full. Not copied; Not copied)
+  and in the accent for notices (2 samples missing; Loading library; Opening Project 3; No unused
+  sounds; Undo; Redo; Nothing to undo; Kick, bar 2 copied; Kick, 6 beats copied; Kick, 1 beat
+  copied; 3 sounds copied; T2 copied; Copied to Project 7; Nothing to copy; Nothing to paste; No
+  sound selected on T4), until a later press of a button clears it **(owner's choice)**:
   - The presses that clear it are the 22 function buttons, a step and an encoder push. The press
     that caused the message does not count, and the clearing press still acts. Pads, MIDI notes,
     turns and the volume do not clear it.
-  - A progress message stays while its work runs, then its result shows. A new message replaces the
-    shown one. Nothing times out.
+  - A progress message stays while its work runs, then its result shows. While a switch of projects
+    runs, "Opening Project 3" shows over an empty main area and strip, as "Loading library" does at
+    start-up. A new message replaces the shown one. Nothing times out.
   - A copy notice names the sound or how many sounds, then the bar (counted from 1) or how many
     beats ("1 beat" for one), or the track copied (Workflow B). A sound's name too long for the room
     is shortened with "…" so that the rest still shows, as a file's name is.
@@ -458,7 +460,14 @@ shows the filter's curve with a faint line at the cutoff. Richer graphics come l
   the text overrules. The library meter is an item above the strip ("Library", "41.2 of 64 MB" and
   the 2 px bar), the same number as on SAMPLES and in the picker; the strip empty.
 - **PROJECT**: New first, then the projects, the open one marked "open", an old-format one marked
-  "old format" in red; the strip empty.
+  "old format" in red; the strip empty. The cursor is not saved with the view. Showing PROJECT puts
+  it on the open project's row, as POOL's lands on the selection; after OPEN it is on the opened
+  project's row; after an OPEN that failed, on the broken project's row; after COPY it stays; after
+  DELETE it moves to the row that took the deleted one's place, or to the last row. OK on a project
+  opens a picker with Open, Copy and Delete, always all three. Open does nothing on the open project
+  and on an old-format one, Copy on an old-format one and Delete on the open project, and every
+  action does nothing while a switch, a copy or a delete runs, or after storage failed while
+  opening, when nothing is saved until the next start.
 - **PATTERN**: three pages, Timing, Bars and Patterns (headers "Pattern Timing", "Pattern Bars" and
   "Pattern Patterns"); Timing, PAGE + 1, holds Tempo on encoder 1, Grid on 2 and Quantize on 4, a
   switch that OK flips, with encoder 3 holding nothing until Swing is built, so the timing strip's

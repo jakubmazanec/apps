@@ -372,7 +372,8 @@ need a parser, versioning and reloading for something that code changes already 
 - **Folders (owner's choice).** Writing a file makes the folders on its path. Deleting a file also
   removes the folders it leaves empty, never `samples` or `tmp`, so a folder with no files left
   vanishes. Deleting a folder removes it with everything in it, which is how start-up empties
-  `tmp/`. There is no request to copy; copying a project comes with Milestone 5.
+  `tmp/`. There is no request to copy: COPY on PROJECT reads each file and writes it anew (Project
+  model).
 - The requests and replies are the same on every platform; only the code that carries them out
   differs.
 - In the browser, the worker carries out the requests using the site's private file storage (the

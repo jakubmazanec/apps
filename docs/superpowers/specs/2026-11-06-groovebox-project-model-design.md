@@ -81,7 +81,8 @@ are instant and cannot fail for room **(owner's choice)**.
 
 **The project** holds, as the earlier specs decided: the pool of sounds; four tracks; the patterns;
 the tempo, time signature, GRID, SWING and QUANTIZE; the master level; and where you were (see "What
-a project remembers").
+a project remembers"). A device holds at most `projects` (999) of them, a budget-profile number
+**(owner's choice, 2026-12-05)**.
 
 **A track** holds its 12 pads, its selected sound, pad mode and octave, its six effect slots (each a
 type and its parameters), its level and its mute.
@@ -548,13 +549,14 @@ projects/<n>/pattern-<k>.damaged  a pattern file that failed its check, kept for
 tmp/                              half-written files, emptied at start-up
 ```
 
-Project numbers are never reused: NEW and COPY take the highest number so far plus one, Workflow A's
-"next number", and the number is written inside the project file too. The project file holds the
-pool, the pads, each track's effects and mix, tempo, signature, QUANTIZE, the master level and each
-pattern's record: internal number, position, length, "changed" and note count. GRID and SWING join
-the list with their features. It is a few kilobytes; a pattern file is 16 bytes per note plus its
-curves. The PROJECT screen is drawn from the folder names alone; a name chunk is reserved for typed
-names later.
+Project numbers are never reused: NEW and COPY take the next number, the larger of the settings'
+next number and the highest folder plus 1 (Workflow A's "next number"), and the settings are saved
+at once with the number after it. The number is written inside the project file too, and a copy
+writes its own number there, not the one it was copied from. The project file holds the pool, the
+pads, each track's effects and mix, tempo, signature, QUANTIZE, the master level and each pattern's
+record: internal number, position, length, "changed" and note count. GRID and SWING join the list
+with their features. It is a few kilobytes; a pattern file is 16 bytes per note plus its curves. The
+PROJECT screen is drawn from the folder names alone; a name chunk is reserved for typed names later.
 
 ### Saving
 
@@ -706,16 +708,49 @@ with whatever has loaded and the header says in red "Library can't be read" inst
 **(owner's choice)**. The library is listed and loaded again at every start, which takes about 7
 seconds for 300 files in the browser; that stays as it is in part 1 **(owner's choice)**.
 
+**The list of projects** is read after the library, before the project named in the settings opens:
+`projects/` is listed and the start of each one's project file is read, which marks the OLD ones. A
+folder whose name is not a number above 0 is not listed, and a project whose file is damaged or
+missing is listed plain, so that it can be deleted. Past 999 folders, which only a hand-made storage
+can hold, the first 999 in the storage's order of names (by characters, so 1000 comes before 2) are
+listed and the rest are not. When the listed folders raise the next number above the settings' own,
+the settings are saved at once as the project opens, so a number found at start is never reused,
+even if its folder is deleted before the next save.
+
 **Opening a project** reads its project, view and pattern files and nothing else: every sample is
 already in RAM, so every sound plays at once. A sample that is not in the library makes its sound
 MISSING, and one line reports the total. A project always opens stopped and disarmed, on the screen,
 page, bar and sound the view file names.
 
-**Switching projects.** OPEN stops playback, lets the current project's autosave finish, then opens
-the other. NEW makes an empty project under the next number, in 4/4 at the default tempo. COPY
-writes the highlighted project's files under the next number; the copy points at the same sample
-files, so it costs kilobytes, and you stay where you are. DELETE removes the folder after its
-question; the open project cannot be deleted (Workflow A).
+**Switching projects.** OPEN and NEW stop playback as STOP does, with recording turned off, and save
+the open project, its view and the settings at once, then open the other. A failed save ends the
+switch there with its message in red and you stay in the open project, as leaving would lose the
+changes. Before the other project opens, undo, redo, the clipboard and COPY's region are emptied,
+since they hold the old project's notes and sounds. OPEN shows PROJECT, with the opened project
+marked "open", instead of the screen its view file names; the rest of its view (pattern, track,
+sound, bar and pages) comes back from the view file, and the settings name it and are saved at once
+**(owner's choice, 2026-12-05)**. A project that cannot be opened leaves you in the project you had,
+on PROJECT, and the header says "Project 3 can't be opened" in red; the broken project stays on the
+list, untouched, so that it can be deleted **(owner's choice, 2026-12-05)**. NEW makes an empty
+project under the next number, in 4/4 at the default tempo, on STEP, listed and saved at once with
+the settings naming it. With 999 projects listed, NEW and COPY make nothing and say "999 projects at
+most" in red.
+
+COPY writes the highlighted project's files under the next number: it lists the folder, checks that
+the files plus the storage reserve fit in the free space, as an import does, then reads each file
+and writes it anew. The copy points at the same sample files, so it costs kilobytes, and you stay
+where you are, playing and editing. Copying the open project saves it first, so the copy holds what
+you see, and a failed save ends the copy with its message. No save starts while a copy runs, and no
+other action on PROJECT does anything until it ends. The files are copied in the order of the list,
+so the pattern files come before `project`: a copy cut short has no project file, so it is listed,
+cannot be opened and can be deleted. When the copy is done the header says "Copied to Project 7" in
+the accent, the list gains it and the settings are saved at once. When a request fails, the header
+says "Storage full. Not copied" for a full storage and otherwise "Not copied", in red, and the
+half-made folder is deleted; the number stays used.
+
+DELETE asks "Delete Project 3?" and then removes the folder with everything in it; the open project
+cannot be deleted (Workflow A). The row goes at the reply whatever the storage answers, and a folder
+the storage kept comes back at the next start. Undo does not cover it.
 
 **The library.** A drop on the shell reaches the core as one message **(owner's choice)**. The
 browser copies all of the drop's .wav files into `tmp/`, numbered in the order dropped, and then

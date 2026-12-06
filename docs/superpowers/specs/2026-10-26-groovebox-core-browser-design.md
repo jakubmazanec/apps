@@ -509,8 +509,9 @@ the plan that reaches a point settles it with the owner.
 - **Pressure curves in a pattern file.** How a saved note points at its curve. Settled in Milestone
   5's third plan (2026-12-04): the curve's points follow the note in its track's chunk, as the
   reader needs them before it inserts the note.
-- **Folder requests.** Foundation's list has no copy. Proposed: COPY reads and replaces; settled in
-  the plan for Milestone 5.
+- **Folder requests.** Foundation's list has no copy. Proposed: COPY reads and replaces. Settled in
+  Milestone 5's fourth plan (2026-12-06): COPY on PROJECT lists the source folder, checks the free
+  space, then reads each file and writes it anew; no request is added.
 - **"A versioned format that can be migrated".** The subparts list still says so; migrations wait
   for part 2. Settled in Milestone 5's third plan (2026-12-04): the list says "a versioned file
   format".
@@ -521,7 +522,9 @@ the plan that reaches a point settles it with the owner.
   (2026-12-04): every delay counts samples of the audio clock, as the hold and repeat times do.
 - **Fixed table sizes.** How many projects and queue entries; the message when one is full.
   Proposed: none yet; each is a budget-profile entry. The library's 4,096 files and 1,024 folders
-  are settled (Foundation).
+  are settled (Foundation). Settled in Milestone 5's fourth plan (2026-12-06): a device holds at
+  most 999 projects (owner's choice); with 999 listed, NEW and COPY make nothing and say "999
+  projects at most" in red; the queue entries stay as proposed.
 - **A hit just after a change takes hold, while recording.** Settled in Milestone 5's first plan
   (2026-12-02): both sequencers keep the meter that ended last, so such a hit lands in the old bar,
   or after a switch in the old pattern.

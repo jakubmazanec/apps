@@ -556,10 +556,17 @@ brings each project's own loudness back on load.
 - **PROJECT screen.** The list starts with NEW, then the projects, with the open one marked.
   - **OK on NEW** makes a new, empty project and opens it.
   - **OK on a project** opens a picker with OPEN, COPY and DELETE.
+  - **OPEN** opens the project and keeps you on PROJECT, with the opened project marked "open"; the
+    rest of its view comes back from its view file, while start-up still opens on the screen that
+    file names **(owner's choice, 2026-12-05)**. A project that can't be opened leaves you in the
+    project you had, on PROJECT, with "Project 3 can't be opened" in the header **(owner's choice,
+    2026-12-05)**.
   - **COPY** keeps a copy of the highlighted project; you carry on in the project you have open.
   - **DELETE** asks a question first. The open project cannot be deleted.
   - PROJECT is a list, so the encoders hold nothing and the strip is empty. OPEN, COPY and DELETE
     are reached only through the project's picker, NEW only as the list's first entry.
+- **A device holds up to 999 projects (owner's choice, 2026-12-05).** With 999 listed, NEW and COPY
+  make nothing and say "999 projects at most" in red.
 - **Names are automatic:** PROJECT 1, PROJECT 2; NEW and COPY take the next number, and a number is
   never reused (Project model).
 - Projects refer to samples in the library (Foundation), so a copy shares them and costs no sample
