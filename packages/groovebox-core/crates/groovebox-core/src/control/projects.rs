@@ -124,13 +124,17 @@ impl Control {
     }
 
     /// The storage's reply to the `Delete` of project `number`: whatever it answers, the row goes,
-    /// and a folder the storage kept comes back at the next start (S6). The cursor stays on the
-    /// row's place, or goes to the last row (S4).
+    /// and a folder the storage kept comes back at the next start (S6). The cursor goes to the
+    /// row's place, or to the last row, wherever it moved meanwhile (S4).
     pub(super) fn project_deleted(&mut self, number: u32) {
         self.deleting_project = None;
-        self.projects.remove(number);
         let cursor = &mut self.view.projects;
-        let item = cursor.item.min(self.projects.len());
+        let item = self
+            .projects
+            .position(number)
+            .map_or(cursor.item, |position| position + 1);
+        self.projects.remove(number);
+        let item = item.min(self.projects.len());
         *cursor = Cursor {
             item,
             scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),

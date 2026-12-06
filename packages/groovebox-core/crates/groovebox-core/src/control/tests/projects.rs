@@ -388,6 +388,23 @@ fn nothing_happens_while_a_delete_runs() {
 }
 
 #[test]
+fn the_cursor_stays_on_the_deleted_row_when_it_moved_meanwhile() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+    assert!(rig.control.projects.add(5));
+    pick_delete(&mut rig, 10, 1);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+
+    // The Delete is not taken yet, and the cursor goes down from Project 2's row to Project 4's.
+    rig.tap(220, Button::Down);
+    rig.settle(300);
+
+    assert_eq!(listed(&rig), [1, 4, 5]);
+    assert_eq!(rig.control.view.projects, Cursor { item: 2, scroll: 0 });
+}
+
+#[test]
 fn a_save_that_falls_due_does_not_replace_the_delete() {
     let queue = Queue::new();
     let mut rig = three_projects(&queue);
