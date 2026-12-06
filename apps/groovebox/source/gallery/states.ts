@@ -267,6 +267,20 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
   {title: 'A project reopened where it was left', frame: 'reopen/frame-1041664.png'},
   {title: 'Two problems on opening', frame: 'open-problems/frame-180864.png'},
   {title: 'Two problems on opening, after OK', frame: 'open-problems/frame-188416.png'},
+  {
+    title: 'PROJECT with Project 1 open',
+    frame: 'projects/frame-14464.png',
+    approved: 'project.png',
+  },
+  {title: 'STEP of a new, empty project', frame: 'projects/frame-24576.png'},
+  {title: "A project's picker", frame: 'projects/frame-40704.png'},
+  {title: 'PROJECT after copying Project 1', frame: 'projects/frame-51200.png'},
+  {
+    title: 'Delete Project 3?',
+    frame: 'projects/frame-72192.png',
+    approved: 'question.png',
+  },
+  {title: 'PROJECT after OPEN', frame: 'projects/frame-90112.png'},
   {title: 'Every glyph of the font', frame: 'gallery/font.png', approved: 'font.png'},
   {
     title: 'Every named colour of the palette',

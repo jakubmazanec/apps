@@ -41,6 +41,7 @@ describe('the gallery', () => {
           'open-problems/',
           'pattern-list/',
           'picker-while-playing/',
+          'projects/',
           'record/',
           'record-loose/',
           'reopen/',
