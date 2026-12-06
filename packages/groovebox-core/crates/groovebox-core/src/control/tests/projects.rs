@@ -1,5 +1,6 @@
 //! The PROJECT screen: New and the listed projects, and the picker of a project.
 
+use super::erase::asks;
 use super::library::row;
 use super::opening::{holding, saved, settings_at};
 use super::*;
@@ -7,7 +8,7 @@ use crate::format::{HEADER, write_header};
 use crate::ui::list::{Row, draw_rows};
 use std::format;
 use std::string::String;
-use view::{Cursor, Picker};
+use view::{Cursor, Picker, Question};
 
 /// The header of PROJECT on T1 in PADS mode with pad 1 empty.
 const PROJECT_HEADER: [(&str, Color); 4] =
@@ -236,4 +237,179 @@ fn a_start_on_project_lands_on_the_open_project() {
     assert_eq!(rig.control.project_number, 2);
     assert_eq!(rig.control.view.screen, view::Screen::Project);
     assert_eq!(rig.control.view.projects, Cursor { item: 2, scroll: 0 });
+}
+
+/// Shows PROJECT, moves down `rows` rows from the open project's row and picks Delete in that
+/// project's picker, from `sample` to 100 samples later.
+fn pick_delete(rig: &mut Rig<'_>, sample: u64, rows: u64) {
+    rig.menu(sample, 6);
+    let buttons = std::iter::repeat_n(Button::Down, rows as usize).chain([
+        Button::Ok,
+        Button::Down,
+        Button::Down,
+        Button::Ok,
+    ]);
+    for (at, button) in buttons.enumerate() {
+        rig.tap(sample + 10 * (at as u64 + 1), button);
+    }
+    rig.step(sample + 100);
+}
+
+/// The numbers of the listed projects.
+fn listed(rig: &Rig<'_>) -> Vec<u32> {
+    (0..rig.control.projects.len())
+        .map(|position| rig.control.projects.get(position).0)
+        .collect()
+}
+
+fn delete_request(number: u32) -> Request {
+    Request::Delete {
+        path: crate::storage::Path::of(&format!("projects/{number}")),
+    }
+}
+
+#[test]
+fn delete_asks_first() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+
+    pick_delete(&mut rig, 10, 1);
+
+    assert_eq!(rig.control.view.question, Some(Question::DeleteProject(2)));
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Delete Project 2?", TEXT),
+            ("OK deletes, Cancel keeps", DIM)
+        ]
+    ));
+
+    rig.tap(200, Button::Cancel);
+    rig.step(210);
+
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(rig.control.take_request(), None);
+    assert_eq!(listed(&rig), [1, 2, 4]);
+}
+
+#[test]
+fn ok_deletes_the_folder() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+    pick_delete(&mut rig, 10, 1);
+
+    rig.tap(200, Button::Ok);
+    let requests = rig.settle(210);
+
+    assert_eq!(requests, [delete_request(2)]);
+    assert_eq!(listed(&rig), [1, 4]);
+    assert!(
+        rig.storage
+            .files()
+            .keys()
+            .all(|path| !path.starts_with("projects/2/"))
+    );
+    // Project 4's row took the place of Project 2's.
+    assert_eq!(rig.control.view.projects, Cursor { item: 2, scroll: 0 });
+}
+
+#[test]
+fn a_refused_delete_still_takes_the_row() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+    pick_delete(&mut rig, 10, 1);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+
+    assert_eq!(rig.fail(210), delete_request(2));
+    rig.step(211);
+
+    assert_eq!(listed(&rig), [1, 4]);
+    assert!(rig.storage.files().contains_key("projects/2/project"));
+    assert_eq!(rig.control.view.projects, Cursor { item: 2, scroll: 0 });
+}
+
+#[test]
+fn the_open_project_is_not_deleted() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+
+    pick_delete(&mut rig, 10, 0);
+
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(rig.control.view.picker, None);
+    assert_eq!(rig.control.take_request(), None);
+    assert_eq!(listed(&rig), [1, 2, 4]);
+}
+
+#[test]
+fn deleting_the_highest_keeps_its_number() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+    pick_delete(&mut rig, 10, 2);
+    rig.tap(200, Button::Ok);
+    rig.settle(210);
+    assert_eq!(listed(&rig), [1, 2]);
+    // The cursor, on the deleted last row, goes to the new last row.
+    assert_eq!(rig.control.view.projects, Cursor { item: 2, scroll: 0 });
+    let files: Vec<_> = rig
+        .storage
+        .files()
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.clone()))
+        .collect();
+    assert!(
+        files
+            .iter()
+            .all(|(path, _)| !path.starts_with("projects/4/"))
+    );
+
+    let restarted_queue = Queue::new();
+    let mut restarted = Rig::with_files(&restarted_queue, &files);
+    restarted.open();
+
+    assert_eq!(listed(&restarted), [1, 2]);
+    assert_eq!(restarted.control.settings.next_project, 5);
+}
+
+#[test]
+fn nothing_happens_while_a_delete_runs() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+    pick_delete(&mut rig, 10, 1);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+
+    pick_delete(&mut rig, 300, 2);
+
+    assert_eq!(rig.control.view.question, None);
+    assert_eq!(rig.settle(500), [delete_request(2)]);
+    assert_eq!(listed(&rig), [1, 4]);
+}
+
+#[test]
+fn a_save_that_falls_due_does_not_replace_the_delete() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+    pick_delete(&mut rig, 10, 1);
+    rig.tap(200, Button::Ok);
+
+    // The view's save falls due 10 s after the first change, before the Delete is taken.
+    rig.step(1_000_000);
+
+    assert_eq!(
+        rig.control.take_request().map(|(_, request)| request),
+        Some(delete_request(2))
+    );
+}
+
+#[test]
+fn nothing_happens_without_a_project_number() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+    rig.control.project_number = 0;
+
+    pick_delete(&mut rig, 10, 1);
+
+    assert_eq!(rig.control.view.question, None);
 }

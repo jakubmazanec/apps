@@ -133,7 +133,6 @@ enum Entry<'a> {
     #[expect(dead_code, reason = "the PROJECT screen's COPY takes it")]
     CopyProject(u32),
     /// Deletes the project with this number.
-    #[expect(dead_code, reason = "the PROJECT screen's DELETE takes it")]
     DeleteProject(u32),
     /// Changes the current pattern's length or the signature, asking first when notes no longer
     /// fit (S12).
@@ -268,6 +267,9 @@ pub struct Control {
     /// at a time and never while the import replaces a file, which waits for a delete that runs,
     /// so the control part waits for at most one `ForgetSample`.
     delete: Option<(FileId, Deleting)>,
+    /// The project delete's job while it runs: the project's number and what it waits for, its
+    /// turn to send the `Delete` or its reply. No PROJECT action starts meanwhile (`busy`).
+    deleting_project: Option<(u32, Deleting)>,
     /// The sample of the event at which the import listed a file, and the file, while missing
     /// sounds of its path wait to take it (`relink`).
     relinking: Option<(u64, FileId)>,
@@ -406,6 +408,7 @@ impl Control {
             floppy_until: 0,
             import: Import::new(),
             delete: None,
+            deleting_project: None,
             relinking: None,
             unsent: Ring::new(),
             unsent_at: 0,
@@ -744,6 +747,8 @@ impl Control {
                             self.save_reply(reply, io, store);
                         } else if let Some((file, Deleting::Reply)) = self.delete {
                             self.deleted(file, tables);
+                        } else if let Some((number, Deleting::Reply)) = self.deleting_project {
+                            self.project_deleted(number);
                         } else if self.import.running() {
                             if let ControlFlow::Break(result) =
                                 self.import.reply(reply, io, ram, &mut self.library, tables)
@@ -1697,6 +1702,11 @@ impl Control {
                 // The cursor is still on the deleted sound's row, and goes to the row above (S16).
                 self.move_in_pool(Button::Up);
             }
+            Button::Ok if let Some(Question::DeleteProject(number)) = self.view.question => {
+                self.view.question = None;
+                self.deleting_project = Some((number, Deleting::Turn));
+                self.put_request();
+            }
             Button::Ok if self.view.question == Some(Question::Problems) => {
                 self.view.question = None;
             }
@@ -1837,7 +1847,13 @@ impl Control {
                         }
                         return;
                     }
-                    Entry::OpenProject(_) | Entry::CopyProject(_) | Entry::DeleteProject(_) => {
+                    Entry::OpenProject(_) | Entry::CopyProject(_) => {
+                        return;
+                    }
+                    Entry::DeleteProject(number) => {
+                        if !self.busy() && number != self.project_number {
+                            self.view.question = Some(Question::DeleteProject(number));
+                        }
                         return;
                     }
                     Entry::Change(change) => {
@@ -2908,22 +2924,28 @@ impl Control {
     }
 
     /// Puts out the next storage request unless one is out or a save runs, whose requests go first
-    /// (S8): the delete's `Delete` once its turn has come, which is at the first gap between the
-    /// import's requests, and otherwise the import's request, unless the delete's waits to be
+    /// (S8): a delete's `Delete` once its turn has come, which is at the first gap between the
+    /// import's requests, and otherwise the import's request, unless a delete's waits to be
     /// taken. A converted file first settles where it goes, unless it replaces a file while a
     /// delete runs (`Import::settle`).
     fn put_request(&mut self) {
         if self.out.is_some() || self.save.is_some() {
             return;
         }
-        match self.delete {
-            Some((file, Deleting::Turn)) => {
+        match (self.delete, self.deleting_project) {
+            (Some((_, Deleting::Reply)), _) | (_, Some((_, Deleting::Reply))) => {}
+            (Some((file, Deleting::Turn)), _) => {
                 self.request = Some(Request::Delete {
                     path: self.library.path(file),
                 });
                 self.delete = Some((file, Deleting::Reply));
             }
-            Some((_, Deleting::Reply)) => {}
+            (_, Some((number, Deleting::Turn))) => {
+                self.request = Some(Request::Delete {
+                    path: projects::folder(number),
+                });
+                self.deleting_project = Some((number, Deleting::Reply));
+            }
             _ => {
                 self.import.settle(&self.library, self.delete.is_some());
                 self.request = self.import.request(&self.library);

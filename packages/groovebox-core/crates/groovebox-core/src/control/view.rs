@@ -182,6 +182,8 @@ pub enum Question {
     DeleteFile(FileId),
     /// "Delete Kick?"
     DeleteSound(SoundNumber),
+    /// "Delete Project 3?"
+    DeleteProject(u32),
     /// "Remove 3 unused sounds?"
     RemoveUnused,
     /// "Delete 24 notes?": the `count` notes that `change` no longer fits (S12). "Can't undo.

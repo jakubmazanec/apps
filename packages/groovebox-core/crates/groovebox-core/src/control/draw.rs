@@ -988,6 +988,11 @@ impl Control {
                     }
                     "OK deletes, Cancel keeps"
                 }
+                Question::DeleteProject(number) => {
+                    write!(question, "Delete Project {number}?")
+                        .expect("writing to a label never fails");
+                    "OK deletes, Cancel keeps"
+                }
                 Question::RemoveUnused => {
                     let sounds = self.project.unused().count();
                     write!(

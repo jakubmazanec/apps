@@ -4,7 +4,9 @@ use super::Control;
 use super::view::{Cursor, Picker, moved, scrolled};
 use crate::budget;
 use crate::input::Button;
+use crate::storage::Path;
 use crate::ui::layout::LIST_VISIBLE;
+use core::fmt::Write;
 
 /// The projects the PROJECT screen lists, in number order, each with whether it is OLD (S1, S2).
 pub(super) struct ProjectList {
@@ -56,10 +58,6 @@ impl ProjectList {
         true
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the PROJECT screen's DELETE takes it")
-    )]
     pub fn remove(&mut self, number: u32) {
         let Some(at) = self.position(number) else {
             return;
@@ -86,6 +84,13 @@ impl ProjectList {
     }
 }
 
+/// The folder of project `number`.
+pub(super) fn folder(number: u32) -> Path {
+    let mut path = Path::new();
+    write!(path, "projects/{number}").expect("writing to a label never fails");
+    path
+}
+
 impl Control {
     /// An arrow, - or + on PROJECT moves its cursor over New and the listed projects as in a list
     /// (`moved`) by as many rows as fit (S4).
@@ -110,6 +115,27 @@ impl Control {
             item,
             scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
         };
+    }
+
+    /// Whether a PROJECT action must do nothing: a project delete runs, or the open project has no
+    /// number, as after a storage failure (S5).
+    pub(super) fn busy(&self) -> bool {
+        self.deleting_project.is_some() || self.project_number == 0
+    }
+
+    /// The storage's reply to the `Delete` of project `number`: whatever it answers, the row goes,
+    /// and a folder the storage kept comes back at the next start (S6). The cursor stays on the
+    /// row's place, or goes to the last row (S4).
+    pub(super) fn project_deleted(&mut self, number: u32) {
+        self.deleting_project = None;
+        self.projects.remove(number);
+        let cursor = &mut self.view.projects;
+        let item = cursor.item.min(self.projects.len());
+        *cursor = Cursor {
+            item,
+            scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
+        };
+        self.put_request();
     }
 
     /// OK on PROJECT: on a project it opens the project's picker (S5), taking the arrows, - and +

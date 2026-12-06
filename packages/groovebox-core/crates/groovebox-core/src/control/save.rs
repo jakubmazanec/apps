@@ -70,7 +70,7 @@ impl Control {
         self.unsaved = Some((self.unsaved.map_or(sample, |(first, _)| first), sample));
     }
 
-    /// Starts a save that is due at `now`, unless a save runs, a request is out, a sample delete
+    /// Starts a save that is due at `now`, unless a save runs, a request is out, a delete
     /// runs or the import is between a file's `Begin` and its `Commit`'s reply (S8). The project
     /// and its patterns are due 2 s after the last change and 10 s after the first, and at once
     /// while storage holds no good project or settings file (S12, S17); the view and the settings
@@ -94,6 +94,8 @@ impl Control {
             // An untaken import request gives way: `end_save` remakes it from the import's state.
             || self.out.is_some()
             || self.delete.is_some()
+            // `end_save` remakes only the import's request, not a project's untaken `Delete`.
+            || self.deleting_project.is_some()
             || self.import.writing()
         {
             return;
