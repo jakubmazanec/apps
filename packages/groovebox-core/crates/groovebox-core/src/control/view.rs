@@ -22,6 +22,7 @@ pub enum Screen {
     Fx,
     Mix,
     Pool,
+    Project,
     Settings,
     Pattern,
     Samples,
@@ -44,6 +45,7 @@ impl Screen {
         Self::Fx,
         Self::Mix,
         Self::Pool,
+        Self::Project,
         Self::Settings,
         Self::Pattern,
         Self::Samples,
@@ -58,6 +60,7 @@ impl Screen {
             Self::Fx => "Fx",
             Self::Mix => "Mix",
             Self::Pool => "Pool",
+            Self::Project => "Project",
             Self::Settings => "Settings",
             Self::Pattern => "Pattern",
             Self::Samples => "Samples",
@@ -139,8 +142,8 @@ pub struct PoolView {
 
 /// A picker: the sound picker of the selected pad, the Engine picker of the selected sound, the
 /// sample picker or the Delete picker of a file of SAMPLES or of a sound of POOL; PATTERN's Length
-/// or Signature picker or the picker of a pattern on its Patterns page; or FX's Type picker of the
-/// slot the Chain page is on.
+/// or Signature picker or the picker of a pattern on its Patterns page; FX's Type picker of the
+/// slot the Chain page is on; or the picker of a project on PROJECT.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Picker {
     Sound,
@@ -157,6 +160,8 @@ pub enum Picker {
     Effect,
     /// Switch, Copy, Paste, Clear and Delete of the pattern in this slot (S8).
     Pattern(u16),
+    /// Open, Copy and Delete of the project with this number (S5).
+    Project(u32),
 }
 
 /// What choosing a file in the sample picker does.
@@ -246,10 +251,10 @@ pub struct NotePanel {
 }
 
 /// What the screen shows: the screen, the page each screen shows, the cursor of each page, the
-/// folder and cursor of SAMPLES and of the sample picker, POOL's cursor, the Patterns page's, the
-/// step cursor, STEP's view, ROLL's, whether it follows the music, FX Chain's slot and a picker, a
-/// question or the NOTE panel while one is open. They are kept while the control part lives and
-/// the view file keeps those S15 lists.
+/// folder and cursor of SAMPLES and of the sample picker, POOL's cursor, the Patterns page's,
+/// PROJECT's, the step cursor, STEP's view, ROLL's, whether it follows the music, FX Chain's slot
+/// and a picker, a question or the NOTE panel while one is open. They are kept while the control
+/// part lives and the view file keeps those S15 lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct View {
     pub screen: Screen,
@@ -263,6 +268,8 @@ pub struct View {
     pub pool: PoolView,
     /// The Patterns page's cursor: row 0 is New, row `n` the pattern at position `n - 1` (S7).
     pub patterns: Cursor,
+    /// PROJECT's cursor: row 0 is New, row `n` the project at position `n - 1` of the list (S4).
+    pub projects: Cursor,
     pub steps: StepCursor,
     pub step_view: StepView,
     pub roll: RollView,
@@ -285,10 +292,10 @@ pub struct View {
 impl View {
     /// STEP, where a new project opens, with every screen on its first page, every cursor on the
     /// first item, SAMPLES and the sample picker at the top level, POOL's cursor on Remove unused
-    /// for T1 with no sound selected, the Patterns page's on New, the step cursor on bar 1, step 1,
-    /// STEP's view at its first cell and lane, ROLL's cursor on C4 under its top row G4 with no
-    /// sound centred on, not following, FX Chain on slot 1 and no picker, question or NOTE panel
-    /// open.
+    /// for T1 with no sound selected, the Patterns page's and PROJECT's on New, the step cursor on
+    /// bar 1, step 1, STEP's view at its first cell and lane, ROLL's cursor on C4 under its top row
+    /// G4 with no sound centred on, not following, FX Chain on slot 1 and no picker, question or
+    /// NOTE panel open.
     pub const fn new() -> Self {
         Self {
             screen: Screen::Step,
@@ -301,6 +308,7 @@ impl View {
                 shows: (0, None),
             },
             patterns: Cursor { item: 0, scroll: 0 },
+            projects: Cursor { item: 0, scroll: 0 },
             steps: StepCursor { bar: 0, step: 0 },
             step_view: StepView {
                 first_cell: 0,
@@ -605,7 +613,7 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_tiles_show_step_roll_sound_fx_mix_pool_settings_pattern_and_samples() {
+    fn the_menu_tiles_show_step_roll_sound_fx_mix_pool_project_settings_pattern_and_samples() {
         let tiles = menu_tiles(Screen::Settings);
 
         assert_eq!(
@@ -652,6 +660,13 @@ mod tests {
             }
         );
         assert_eq!(
+            tiles[6],
+            Tile {
+                name: Some("Project"),
+                state: TileState::Exists
+            }
+        );
+        assert_eq!(
             tiles[7],
             Tile {
                 name: Some("Settings"),
@@ -672,7 +687,7 @@ mod tests {
                 state: TileState::Exists
             }
         );
-        assert_eq!(tiles.iter().filter(|&&tile| tile == EMPTY).count(), 7);
+        assert_eq!(tiles.iter().filter(|&&tile| tile == EMPTY).count(), 6);
         assert_eq!(menu_tiles(Screen::Roll)[1].state, TileState::Current);
         assert_eq!(menu_tiles(Screen::Fx)[3].state, TileState::Current);
         assert_eq!(menu_tiles(Screen::Mix)[4].state, TileState::Current);
@@ -808,6 +823,16 @@ mod tests {
     }
 
     #[test]
+    fn the_view_file_keeps_project_as_the_screen() {
+        let mut view = View::new();
+        view.screen = Screen::Project;
+
+        let (read, _) = round_trip(&view, &project(), &NO_FILES);
+
+        assert_eq!(read.screen, Screen::Project);
+    }
+
+    #[test]
     fn a_pool_picked_sound_on_no_pad_comes_back_as_that_sound() {
         let mut project = project();
         project.tracks[2].select_sound(SoundNumber(3));
@@ -847,14 +872,14 @@ mod tests {
             (2, &[7]),                        // a track that does not exist
             (3, &[200]),                      // screen 200
             (4, &[99]),                       // a page of no screen
-            (13, &[99, 0, 99]),               // a bar and a step past the pattern
-            (16, &u32::MAX.to_le_bytes()),    // a first cell past the pattern
-            (22, &[200, 200]),                // ROLL's pitch and top row past G9
-            (24, &[12]),                      // T1: pad 13
-            (31, &[255]),                     // T2: no pad,
-            (32, &77u32.to_le_bytes()),       //     and sound 77, which is not in the pool
-            (36, &[5]),                       //     in mode 5
-            (37, &[9]),                       //     at octave 9
+            (14, &[99, 0, 99]),               // a bar and a step past the pattern
+            (17, &u32::MAX.to_le_bytes()),    // a first cell past the pattern
+            (23, &[200, 200]),                // ROLL's pitch and top row past G9
+            (25, &[12]),                      // T1: pad 13
+            (32, &[255]),                     // T2: no pad,
+            (33, &77u32.to_le_bytes()),       //     and sound 77, which is not in the pool
+            (37, &[5]),                       //     in mode 5
+            (38, &[9]),                       //     at octave 9
         ];
         for (at, bytes) in patches {
             content[at..at + bytes.len()].copy_from_slice(bytes);

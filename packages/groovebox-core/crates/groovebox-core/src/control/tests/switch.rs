@@ -190,6 +190,7 @@ fn holding_shift_lights_the_patterns_with_notes_and_the_playing_one() {
             step(3),
             step(4),
             step(5),
+            step(6),
             step(7),
             step(8),
             step(9),

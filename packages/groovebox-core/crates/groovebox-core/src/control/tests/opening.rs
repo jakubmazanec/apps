@@ -69,7 +69,7 @@ fn saved(rig: &Rig<'_>, number: u32) -> Files {
 }
 
 /// A settings file at `path` naming project `last` as the last one and `next` as the next.
-fn settings_at(path: &str, last: u32, next: u32) -> (String, Vec<u8>) {
+pub(super) fn settings_at(path: &str, last: u32, next: u32) -> (String, Vec<u8>) {
     let mut settings = DeviceSettings::new();
     settings.last_project = last;
     settings.next_project = next;

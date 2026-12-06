@@ -1,4 +1,10 @@
+//! The PROJECT screen: New, then a picker for each project of the list (Workflow A).
+
+use super::Control;
+use super::view::{Cursor, Picker, moved, scrolled};
 use crate::budget;
+use crate::input::Button;
+use crate::ui::layout::LIST_VISIBLE;
 
 /// The projects the PROJECT screen lists, in number order, each with whether it is OLD (S1, S2).
 pub(super) struct ProjectList {
@@ -77,6 +83,29 @@ impl ProjectList {
     )]
     pub fn highest(&self) -> u32 {
         self.numbers[..self.len()].last().copied().unwrap_or(0)
+    }
+}
+
+impl Control {
+    /// An arrow, - or + on PROJECT moves its cursor over New and the listed projects as in a list
+    /// (`moved`) by as many rows as fit (S4).
+    pub(super) fn move_in_projects(&mut self, button: Button) {
+        let cursor = &mut self.view.projects;
+        let item = moved(button, cursor.item, self.projects.len(), LIST_VISIBLE);
+        *cursor = Cursor {
+            item,
+            scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
+        };
+    }
+
+    /// OK on PROJECT: on a project it opens the project's picker (S5), taking the arrows, - and +
+    /// that are held, as a picker does. On New it does nothing yet.
+    pub(super) fn ok_in_projects(&mut self) {
+        if let Some(position) = self.view.projects.item.checked_sub(1) {
+            self.view
+                .highlight(Picker::Project(self.projects.get(position).0), 0);
+            self.end_held_repeats();
+        }
     }
 }
 

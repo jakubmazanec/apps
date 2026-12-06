@@ -102,7 +102,9 @@ impl Control {
     /// selected sound (`held_values`, S12).
     ///
     /// PATTERN's Patterns page shows New, then a row of each listed pattern (`pattern_row`), with
-    /// the cursor, and no meter, so 16 rows fit.
+    /// the cursor, and no meter, so 16 rows fit. PROJECT shows New, then a row of each listed
+    /// project: "open" dim at the right of the open one, and for an old-format one its name dim and
+    /// "old format" in red (S1).
     ///
     /// STEP's lanes start at the view's first lane, each with its label (`lane_label`). Its cells
     /// start at the view's first cell and show the notes that the latest redraw noted
@@ -322,7 +324,8 @@ impl Control {
             | Picker::Length
             | Picker::Signature
             | Picker::Effect
-            | Picker::Pattern(_)),
+            | Picker::Pattern(_)
+            | Picker::Project(_)),
             picker,
         )) = self.view.picker
         {
@@ -372,7 +375,10 @@ impl Control {
                         alert: false,
                         dim: false,
                     },
-                    Entry::Delete(_) | Entry::DeleteSound(_) | Entry::DeletePattern(_) => Row {
+                    Entry::Delete(_)
+                    | Entry::DeleteSound(_)
+                    | Entry::DeletePattern(_)
+                    | Entry::DeleteProject(_) => Row {
                         left: "Delete",
                         right: None,
                         alert: false,
@@ -384,7 +390,13 @@ impl Control {
                         alert: false,
                         dim: false,
                     },
-                    Entry::CopyPattern(_) => Row {
+                    Entry::OpenProject(_) => Row {
+                        left: "Open",
+                        right: None,
+                        alert: false,
+                        dim: false,
+                    },
+                    Entry::CopyPattern(_) | Entry::CopyProject(_) => Row {
                         left: "Copy",
                         right: None,
                         alert: false,
@@ -523,6 +535,57 @@ impl Control {
                 elapsed,
             );
             self.draw_library_meter(canvas);
+        } else if screen == Screen::Project {
+            let cursor = self.view.projects;
+            // "Project " and the 10 digits of the largest number.
+            let mut lefts = [Label::<18>::new(); LIST_VISIBLE];
+            let mut shown = [Row {
+                left: "",
+                right: None,
+                alert: false,
+                dim: false,
+            }; LIST_VISIBLE];
+            let mut count = 0;
+            for ((slot, left), row) in shown
+                .iter_mut()
+                .zip(&mut lefts)
+                .zip(cursor.scroll..=self.projects.len())
+            {
+                *slot = match row.checked_sub(1) {
+                    None => Row {
+                        left: "New",
+                        right: None,
+                        alert: false,
+                        dim: false,
+                    },
+                    Some(position) => {
+                        let (number, old) = self.projects.get(position);
+                        write!(left, "Project {number}").expect("writing to a label never fails");
+                        Row {
+                            left: left.as_str(),
+                            right: if old {
+                                Some("old format")
+                            } else if number == self.project_number {
+                                Some("open")
+                            } else {
+                                None
+                            },
+                            alert: old,
+                            dim: old,
+                        }
+                    }
+                };
+                count += 1;
+            }
+            scrolls = draw_rows(
+                canvas,
+                ROW_FIRST,
+                LIST_VISIBLE,
+                &shown[..count],
+                0,
+                Some(cursor.item - cursor.scroll),
+                elapsed,
+            );
         } else if self.on_patterns() {
             let cursor = self.view.patterns;
             let mut lefts = [Label::new(); LIST_VISIBLE];

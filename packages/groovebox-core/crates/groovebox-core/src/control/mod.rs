@@ -78,7 +78,7 @@ use step_view::{
 use undo::Kept;
 use view::{
     Cursor, PatternAction, Pick, Picker, Question, Screen, StepCursor, View, menu_tiles, moved,
-    page_tiles,
+    page_tiles, scrolled,
 };
 
 pub const INPUT_QUEUE: usize = 64;
@@ -126,6 +126,15 @@ enum Entry<'a> {
     ClearPattern(u16),
     /// Deletes the pattern in this slot.
     DeletePattern(u16),
+    /// Opens the project with this number.
+    #[expect(dead_code, reason = "the PROJECT screen's OPEN takes it")]
+    OpenProject(u32),
+    /// Copies the project with this number.
+    #[expect(dead_code, reason = "the PROJECT screen's COPY takes it")]
+    CopyProject(u32),
+    /// Deletes the project with this number.
+    #[expect(dead_code, reason = "the PROJECT screen's DELETE takes it")]
+    DeleteProject(u32),
     /// Changes the current pattern's length or the signature, asking first when notes no longer
     /// fit (S12).
     Change(Change),
@@ -1828,6 +1837,9 @@ impl Control {
                         }
                         return;
                     }
+                    Entry::OpenProject(_) | Entry::CopyProject(_) | Entry::DeleteProject(_) => {
+                        return;
+                    }
                     Entry::Change(change) => {
                         let bars = self.project.patterns[usize::from(self.project.pattern)].bars;
                         if ![
@@ -2040,6 +2052,7 @@ impl Control {
                 self.ok_in_samples(sample, messages);
             }
             Button::Ok if self.view.screen == Screen::Pool => self.ok_in_pool(),
+            Button::Ok if self.view.screen == Screen::Project => self.ok_in_projects(),
             Button::Ok if self.on_patterns() => {
                 self.ok_in_patterns(sample, messages, versions, store);
             }
@@ -2071,8 +2084,9 @@ impl Control {
         }
     }
 
-    /// Shows `screen`: leaving SAMPLES stops its preview, and opening POOL lands its cursor on the
-    /// selection (`land_on_selection`).
+    /// Shows `screen`: leaving SAMPLES stops its preview, opening POOL lands its cursor on the
+    /// selection (`land_on_selection`) and opening PROJECT lands its cursor on the open project's
+    /// row, or on New while it is not listed (S4).
     fn show(
         &mut self,
         screen: Screen,
@@ -2085,6 +2099,17 @@ impl Control {
         self.view.screen = screen;
         if screen == Screen::Pool {
             self.land_on_selection();
+        }
+        if screen == Screen::Project {
+            let item = self
+                .projects
+                .position(self.project_number)
+                .map_or(0, |position| position + 1);
+            let cursor = &mut self.view.projects;
+            *cursor = Cursor {
+                item,
+                scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
+            };
         }
     }
 
@@ -2110,7 +2135,8 @@ impl Control {
     /// there, as on a page of one column (S12). Outside the picker and the NOTE panel, while COPY
     /// decides what a pad does (`holder`), the arrows move no cursor and grow a region to copy
     /// (`grow_region`).
-    /// On the Patterns page they move its cursor as on POOL (`move_in_patterns`, S7).
+    /// On the Patterns page they move its cursor as on POOL (`move_in_patterns`, S7), and on
+    /// PROJECT too (`move_in_projects`, S4).
     fn nudge(
         &mut self,
         button: Button,
@@ -2165,11 +2191,12 @@ impl Control {
             return;
         }
         let screen = self.view.screen;
-        if matches!(screen, Screen::Samples | Screen::Pool) {
+        if matches!(screen, Screen::Samples | Screen::Pool | Screen::Project) {
             match screen {
                 _ if shift => {}
                 Screen::Samples => self.move_in_samples(button, sample, messages),
-                _ => self.move_in_pool(button),
+                Screen::Pool => self.move_in_pool(button),
+                _ => self.move_in_projects(button),
             }
             return;
         }
@@ -2671,8 +2698,9 @@ impl Control {
     /// Row `row` of `picker`: in the sound picker Empty, New sample, New synth, then the sounds of
     /// the pool in number order; in the Engine picker Sample, then Synth; in a Delete picker,
     /// Delete; in the Length picker the lengths of `LENGTHS`; in the Signature picker 1/4 to 16/4,
-    /// then 1/8 to 16/8 (S11); in the Type picker Empty, Delay and Reverb (S15). The sample
-    /// picker's rows are the library's (`samples::rows`).
+    /// then 1/8 to 16/8 (S11); in the Type picker Empty, Delay and Reverb (S15); in a project's
+    /// picker Open, Copy and Delete (S5). The sample picker's rows are the library's
+    /// (`samples::rows`).
     fn entry(&self, picker: Picker, row: usize) -> Entry<'_> {
         match (picker, row) {
             (Picker::Sound, 0) => Entry::Empty,
@@ -2688,6 +2716,9 @@ impl Control {
             (Picker::Pattern(slot), 2) => Entry::PastePattern(slot),
             (Picker::Pattern(slot), 3) => Entry::ClearPattern(slot),
             (Picker::Pattern(slot), _) => Entry::DeletePattern(slot),
+            (Picker::Project(number), 0) => Entry::OpenProject(number),
+            (Picker::Project(number), 1) => Entry::CopyProject(number),
+            (Picker::Project(number), _) => Entry::DeleteProject(number),
             (Picker::Length, _) => Entry::Change(Change::Length(LENGTHS[row])),
             // The picker's 32 rows.
             (Picker::Signature, _) => Entry::Change(Change::Signature(Signature {
@@ -2707,6 +2738,7 @@ impl Control {
             Picker::Sample(_) => unreachable!("the sample picker's rows are the library's"),
             Picker::Delete(_) | Picker::DeleteSound(_) => 1,
             Picker::Pattern(_) => 5,
+            Picker::Project(_) => 3,
             Picker::Length => LENGTHS.len(),
             Picker::Signature => 32,
             Picker::Effect => Effect::ALL.len(),

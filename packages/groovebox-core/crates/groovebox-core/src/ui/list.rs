@@ -15,15 +15,17 @@ pub struct Row<'a> {
     pub right: Option<&'a str>,
     /// Whether the text and the label are red, as for a file start-up could not load.
     pub alert: bool,
-    /// Whether the text is dim too, as an empty pattern's (S6).
+    /// Whether the text is dim too, as an empty pattern's (S6); on an alert row the label alone
+    /// stays red, as an old-format project's.
     pub dim: bool,
 }
 
 /// Draws the rows from `first` on, as many as `fit`, the first at `y`. The cursor goes on the row
 /// `cursor` when it is one of them. The text is bright and the label dim, or both dim on a dim row
-/// or both red on an alert row. A text that does not fit is shortened to leave the whole label and
-/// 6 pixels between them; under the cursor it scrolls in that room, `elapsed` samples after the
-/// cursor landed (`text::draw_in`). Returns whether a text scrolls.
+/// or both red on an alert row, the text dim and the label red on a row that is both. A text that
+/// does not fit is shortened to leave the whole label and 6 pixels between them; under the cursor
+/// it scrolls in that room, `elapsed` samples after the cursor landed (`text::draw_in`). Returns
+/// whether a text scrolls.
 pub fn draw_rows(
     canvas: &mut impl Canvas,
     y: i32,
@@ -38,12 +40,11 @@ pub fn draw_rows(
     let mut scrolls = false;
     for (slot, row) in rows.iter().skip(first).take(fit).enumerate() {
         let y = y + ROW_PITCH * slot as i32;
-        let (text_color, label_color) = if row.alert {
-            (RECORD, RECORD)
-        } else if row.dim {
-            (DIM, DIM)
-        } else {
-            (TEXT, DIM)
+        let (text_color, label_color) = match (row.alert, row.dim) {
+            (true, true) => (DIM, RECORD),
+            (true, false) => (RECORD, RECORD),
+            (false, true) => (DIM, DIM),
+            (false, false) => (TEXT, DIM),
         };
         let mut room = right - left + 1;
         if let Some(label) = row.right {
@@ -223,6 +224,35 @@ mod tests {
             picture(&dimmed, 300..=477, 17..=29, DIM),
             picture(&bright, 300..=477, 17..=29, DIM)
         );
+    }
+
+    #[test]
+    fn a_dim_alert_row_has_a_red_label() {
+        let drawn = |alert, dim| {
+            let mut screen = Screen::new();
+            let rows = [Row {
+                left: "Project 4",
+                right: Some("old format"),
+                alert,
+                dim,
+            }];
+            draw_rows(&mut screen, ROW_FIRST, LIST_VISIBLE, &rows, 0, None, 0);
+            screen
+        };
+        let (both, alert, dimmed) = (drawn(true, true), drawn(true, false), drawn(false, true));
+
+        assert_eq!(
+            picture(&both, 2..=300, 17..=29, DIM),
+            picture(&dimmed, 2..=300, 17..=29, DIM)
+        );
+        assert!(span(&both, 2..=300, 17..=29, DIM).is_some());
+        assert_eq!(
+            picture(&both, 300..=477, 17..=29, RECORD),
+            picture(&alert, 300..=477, 17..=29, RECORD)
+        );
+        assert!(span(&both, 300..=477, 17..=29, RECORD).is_some());
+        assert_eq!(span(&both, 2..=300, 17..=29, RECORD), None);
+        assert_eq!(ink(&both, TEXT), 0);
     }
 
     #[test]
