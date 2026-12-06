@@ -125,7 +125,7 @@ impl<'a> Rig<'a> {
     /// Carries out the request that is out and queues its reply at `sample` with `value` in place
     /// of the storage's, as a faulty platform might. Gives the request.
     #[allow(unsafe_code)]
-    fn serve_claiming(&mut self, sample: u64, value: u64) -> Request {
+    pub(super) fn serve_claiming(&mut self, sample: u64, value: u64) -> Request {
         let (number, request) = self.control.take_request().expect("a request is out");
         // SAFETY: the rig has no audio part, so every block of its sample RAM is the control side's.
         let reply = unsafe { self.storage.carry_out(&request, &mut self.io, &self.ram) };
@@ -174,7 +174,8 @@ impl<'a> Rig<'a> {
     }
 
     /// Steps and serves at `sample`, hearing the report of every message and version sent, until
-    /// no request is out and no switch runs, panicking after 10,000 rounds. Gives the requests.
+    /// no request is out and no switch or copy runs, panicking after 10,000 rounds. Gives the
+    /// requests.
     pub(super) fn finish(&mut self, sample: u64) -> Vec<Request> {
         let mut requests = Vec::new();
         let mut heard = 0;
@@ -186,7 +187,10 @@ impl<'a> Rig<'a> {
             self.step(sample + 1);
             if self.control.request.is_some() {
                 requests.push(self.serve(sample));
-            } else if self.control.out.is_none() && self.control.switch.is_none() {
+            } else if self.control.out.is_none()
+                && self.control.switch.is_none()
+                && self.control.copy.is_none()
+            {
                 return requests;
             }
         }

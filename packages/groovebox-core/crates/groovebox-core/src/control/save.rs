@@ -80,7 +80,7 @@ impl Control {
     /// notes of a pattern that is not listed or has none, as the sweep takes its file (S6). A
     /// project without a number, 0, is never saved. While `save_now` is set the project, the view
     /// and the settings are due at once, and it clears as the save starts (S7, S9); no other save
-    /// starts while a switch holds the storage (`switching`).
+    /// starts while a switch holds the storage (`switching`), and none while a copy runs (S14).
     pub(super) fn start_save(&mut self, now: u64, io: &mut [u8]) {
         let project = self.save_now
             || self.unsaved.is_some_and(|(first, last)| {
@@ -102,6 +102,7 @@ impl Control {
             || self.deleting_project.is_some()
             || self.import.writing()
             || self.switching()
+            || self.copying()
         {
             return;
         }
@@ -164,7 +165,8 @@ impl Control {
     /// folder is swept, and an undo may list a swept file's pattern again, so storage no longer
     /// holds its notes (S6, S7). A failure says "Storage full. Not saved" or "Not saved" in red and
     /// ends the save, once a failed `Commit` has brought the old file back from its `.prev` (S9).
-    /// It ends a switch waiting for the save at once, as leaving would lose the changes (S7).
+    /// It ends a switch waiting for the save at once, as leaving would lose the changes (S7), and a
+    /// copy waiting for it, before it takes a number (S12).
     pub(super) fn save_reply(&mut self, reply: Reply, io: &mut [u8], store: &mut Store<'_>) {
         let mut save = self.save.take().expect("a save runs");
         let done = reply.status == Status::Done;
@@ -283,6 +285,7 @@ impl Control {
             },
             (file, stage) => {
                 self.switch = None;
+                self.copy = None;
                 if !matches!(stage, Stage::Restoring) {
                     self.say(
                         if reply.status == Status::Full {

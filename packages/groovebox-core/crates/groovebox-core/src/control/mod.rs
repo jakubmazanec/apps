@@ -67,7 +67,7 @@ use notes::{Notes, Source};
 use open::{Opening, ROOM, SavedFiles};
 use pages::{ItemDef, ItemKind, MENU, NOTE, PageDef, Pages, Picture, TIMING, pages};
 use problems::Problems;
-use projects::ProjectList;
+use projects::{ProjectCopy, ProjectList};
 use record::Rec;
 use roll::{HIGHEST, ROLL_COLUMNS, ROLL_PIXELS};
 use samples::Deleting;
@@ -129,7 +129,6 @@ enum Entry<'a> {
     /// Opens the project with this number.
     OpenProject(u32),
     /// Copies the project with this number.
-    #[expect(dead_code, reason = "the PROJECT screen's COPY takes it")]
     CopyProject(u32),
     /// Deletes the project with this number.
     DeleteProject(u32),
@@ -287,6 +286,8 @@ pub struct Control {
     deleting_project: Option<(u32, Deleting)>,
     /// The switch while it runs (S7 to S10).
     switch: Option<Switch>,
+    /// The copy of a project while it waits for its turn or runs (S12 to S14).
+    copy: Option<ProjectCopy>,
     /// The next save writes the project, the view and the settings at once (S3, S7, S9, S12).
     save_now: bool,
     /// The audio part holds another project's values, so the sending sends every value (S11).
@@ -431,6 +432,7 @@ impl Control {
             delete: None,
             deleting_project: None,
             switch: None,
+            copy: None,
             save_now: false,
             resend: false,
             relinking: None,
@@ -584,7 +586,8 @@ impl Control {
     /// RAM; when it ends, its result is the header's message.
     /// A delete's job sends its `Delete` between two of the import's requests (`put_request`), and
     /// that request's reply goes to it (`deleted`). At the step's end a save that is due starts
-    /// (`start_save`), and the replies go to it while it runs (`save_reply`).
+    /// (`start_save`), and the replies go to it while it runs (`save_reply`), as they go to a copy
+    /// while it runs (`copy_reply`).
     ///
     /// After each event every page's cursor is kept on an item that the page shows: a cursor whose
     /// item vanished moves to the nearest item above, where it stays when the item comes back.
@@ -794,6 +797,8 @@ impl Control {
                             }
                         } else if self.save.is_some() {
                             self.save_reply(reply, io, store);
+                        } else if self.copying() {
+                            self.copy_reply(reply, io);
                         } else if let Some((file, Deleting::Reply)) = self.delete {
                             self.deleted(file, tables);
                         } else if let Some((number, Deleting::Reply)) = self.deleting_project {
@@ -1918,10 +1923,7 @@ impl Control {
                     Entry::OpenProject(number) => {
                         if !self.busy()
                             && number != self.project_number
-                            && self
-                                .projects
-                                .position(number)
-                                .is_some_and(|position| !self.projects.get(position).1)
+                            && self.projects.usable(number)
                         {
                             self.begin_switch(
                                 To::Project(number),
@@ -1933,7 +1935,10 @@ impl Control {
                         }
                         return;
                     }
-                    Entry::CopyProject(_) => {
+                    Entry::CopyProject(number) => {
+                        if !self.busy() && self.projects.usable(number) {
+                            self.copy_project(number);
+                        }
                         return;
                     }
                     Entry::DeleteProject(number) => {
@@ -3073,13 +3078,19 @@ impl Control {
         self.switch.is_some() && !self.save_now
     }
 
-    /// Puts out the next storage request unless one is out, a save runs, whose requests go first
-    /// (S8), or a switch holds it back (`switching`): a delete's `Delete` once its turn has come,
+    /// Puts out the next storage request unless one is out, a save or a copy runs, whose requests
+    /// go first (S8, S14), or a switch holds it back (`switching`): a waiting copy's first request
+    /// once it may start (`start_copy`), else a delete's `Delete` once its turn has come,
     /// which is at the first gap between the import's requests, and otherwise the import's
     /// request, unless a delete's waits to be taken. A converted file first settles where it goes,
     /// unless it replaces a file while a delete runs (`Import::settle`).
     fn put_request(&mut self) {
-        if self.out.is_some() || self.save.is_some() || self.switching() {
+        if self.out.is_some()
+            || self.save.is_some()
+            || self.copying()
+            || self.switching()
+            || self.start_copy()
+        {
             return;
         }
         match (self.delete, self.deleting_project) {

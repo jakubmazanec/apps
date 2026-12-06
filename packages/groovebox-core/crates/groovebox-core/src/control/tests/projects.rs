@@ -8,12 +8,13 @@ use super::pattern::{entered, notes_in, put, ready, versions};
 use super::saving::names;
 use super::undo::{put_each, report, shift_cancel};
 use super::*;
-use crate::format::{HEADER, write_header};
+use crate::format::{CHUNK_HEAD, HEADER, read_chunks, write_header};
 use crate::library::wav::{self, Encoding};
 use crate::param::{DELAY_TIME, MASTER_LEVEL};
 use crate::project::file::read_settings;
 use crate::project::{FOUR_FOUR, Project};
 use crate::sequencer::Meter;
+use crate::storage::{Memory, Path};
 use crate::store::curve::Curve;
 use crate::store::note::Note;
 use crate::store::{NOTE_BLOCKS, Tree};
@@ -254,13 +255,23 @@ fn a_start_on_project_lands_on_the_open_project() {
 /// Shows PROJECT, moves down `rows` rows from the open project's row and picks Delete in that
 /// project's picker, from `sample` to 100 samples later.
 fn pick_delete(rig: &mut Rig<'_>, sample: u64, rows: u64) {
+    pick(rig, sample, rows, 2);
+}
+
+/// Shows PROJECT, moves down `rows` rows from the open project's row and picks Copy in that
+/// project's picker, from `sample` to 100 samples later.
+fn pick_copy(rig: &mut Rig<'_>, sample: u64, rows: u64) {
+    pick(rig, sample, rows, 1);
+}
+
+/// Shows PROJECT, moves down `rows` rows from the open project's row and picks row `entry` of that
+/// project's picker, from `sample` to 100 samples later.
+fn pick(rig: &mut Rig<'_>, sample: u64, rows: u64, entry: usize) {
     rig.menu(sample, 6);
-    let buttons = std::iter::repeat_n(Button::Down, rows as usize).chain([
-        Button::Ok,
-        Button::Down,
-        Button::Down,
-        Button::Ok,
-    ]);
+    let buttons = std::iter::repeat_n(Button::Down, rows as usize)
+        .chain([Button::Ok])
+        .chain(std::iter::repeat_n(Button::Down, entry))
+        .chain([Button::Ok]);
     for (at, button) in buttons.enumerate() {
         rig.tap(sample + 10 * (at as u64 + 1), button);
     }
@@ -1472,4 +1483,391 @@ fn an_arrow_held_from_the_new_row_does_nothing_while_a_project_is_made() {
     assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 0 });
     let sent: Vec<_> = rig.sent().into_iter().map(|message| message.kind).collect();
     assert_eq!(sent, sent_by_new());
+}
+
+/// Project 2's files under `number`, as COPY finds them (S12): the files of patterns 1 and 3, a
+/// damaged pattern 5, the project file of `project_2` with a new project's as its `.prev`, and a
+/// view.
+fn project_2_files(number: u32) -> Vec<(String, Vec<u8>)> {
+    let (queue_1, queue_2) = (Queue::new(), Queue::new());
+    let project = |rig: &Rig<'_>| saved(rig, number).swap_remove(0).1;
+    [
+        ("pattern-1", std::vec![1; 1_000]),
+        ("pattern-3", std::vec![3; 2_000]),
+        ("pattern-5.damaged", std::vec![5; 10]),
+        ("project", project(&project_2(&queue_1))),
+        ("project.prev", project(&Rig::new(&queue_2))),
+        ("view", std::vec![7; 30]),
+    ]
+    .map(|(name, bytes)| (format!("projects/{number}/{name}"), bytes))
+    .to_vec()
+}
+
+/// A rig with project 1 open whose storage holds `files` too, with settings naming 5 next.
+fn copying<'a>(
+    queue: &'a Queue<Message, MESSAGE_QUEUE>,
+    mut files: Vec<(String, Vec<u8>)>,
+) -> Rig<'a> {
+    files.push(settings_at("settings", 1, 5));
+    opened_on(queue, &files)
+}
+
+#[test]
+fn copy_writes_every_file_under_the_next_number() {
+    let queue = Queue::new();
+    let mut rig = copying(&queue, project_2_files(2));
+
+    pick_copy(&mut rig, 1_000, 1);
+    rig.finish(2_000);
+
+    let stored = rig.storage.files();
+    let copied: Vec<_> = stored
+        .iter()
+        .filter(|(path, _)| path.starts_with("projects/5/"))
+        .map(|(path, bytes)| (path.clone(), bytes.clone()))
+        .collect();
+    assert_eq!(copied, project_2_files(5));
+    assert_eq!(said(&rig), Some(("Copied to Project 5", ACCENT)));
+    assert_eq!(listed(&rig), [1, 2, 5]);
+    assert_eq!(rig.control.view.projects, Cursor { item: 2, scroll: 0 });
+    assert_eq!(rig.control.settings.next_project, 6);
+    assert_eq!(read_settings(&stored["settings"]).unwrap().next_project, 6);
+}
+
+#[test]
+fn the_requests_of_a_copy() {
+    let queue = Queue::new();
+    let mut rig = copying(&queue, project_2_files(2));
+
+    pick_copy(&mut rig, 1_000, 1);
+    let requests = rig.finish(2_000);
+
+    let list = |from| Request::List {
+        folder: Path::of("projects/2"),
+        from,
+    };
+    let mut expected = std::vec![list(0), Request::Free];
+    for (entry, (path, bytes)) in (0..).zip(project_2_files(2)) {
+        expected.extend([
+            list(entry),
+            Request::Begin {
+                file: Path::of(&path.replace("/2/", "/5/")),
+            },
+            Request::Read {
+                file: Path::of(&path),
+                at: 0,
+                length: budget::IO_BUFFER as u32,
+            },
+            Request::Append {
+                from: Memory::Io,
+                offset: 0,
+                length: bytes.len() as u32,
+            },
+            Request::Commit,
+        ]);
+    }
+    assert_eq!(requests[..expected.len()], expected);
+}
+
+#[test]
+fn a_copied_project_names_its_number() {
+    let mut files = project_2_files(2);
+    // The first byte of the number in project.prev's `PROJ` chunk, which then fails its CRC.
+    files[4].1[HEADER + CHUNK_HEAD] ^= 1;
+    let prev = files[4].1.clone();
+    let queue = Queue::new();
+    let mut rig = copying(&queue, files);
+
+    pick_copy(&mut rig, 1_000, 1);
+    rig.finish(2_000);
+
+    let stored = rig.storage.files();
+    let mut number = None;
+    let read = read_chunks(&stored["projects/5/project"], |tag, content| {
+        if tag == *b"PROJ" {
+            number = Some(u32::from_le_bytes(content[..4].try_into().unwrap()));
+        }
+        Ok(())
+    });
+    assert_eq!(read, Ok(()));
+    assert_eq!(number, Some(5));
+    assert_eq!(stored["projects/5/project.prev"], prev);
+}
+
+#[test]
+fn a_big_pattern_file_is_copied_in_pages() {
+    let mut files = project_2_files(2);
+    // 251 is prime, so no page starts as another does.
+    let big: Vec<u8> = (0..200_000).map(|at| (at % 251) as u8).collect();
+    files[0].1 = big.clone();
+    let queue = Queue::new();
+    let mut rig = copying(&queue, files);
+
+    pick_copy(&mut rig, 1_000, 1);
+    let requests = rig.finish(2_000);
+
+    assert_eq!(rig.storage.files()["projects/5/pattern-1"], big);
+    let reads: Vec<u64> = requests
+        .iter()
+        .filter_map(|request| match request {
+            Request::Read { file, at, .. } if file.as_str() == "projects/2/pattern-1" => Some(*at),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reads, [0, 65_536, 131_072, 196_608]);
+}
+
+#[test]
+fn copying_the_open_project_saves_it_first() {
+    let queue = Queue::new();
+    let mut rig = copying(&queue, project_2_files(2));
+    // T1's level on MIX.
+    rig.menu(1_000, 4);
+    rig.turn(1_010, 0, -1);
+
+    pick_copy(&mut rig, 1_100, 0);
+    let requests = rig.finish(2_000);
+
+    let free = requests
+        .iter()
+        .position(|request| *request == Request::Free)
+        .unwrap();
+    // The copy's `List` comes right before its `Free`.
+    assert_eq!(
+        names(&requests[..free - 1]),
+        [
+            "Begin projects/1/project",
+            "Append",
+            "Rename projects/1/project projects/1/project.prev",
+            "Commit",
+            "List projects/1",
+            "Begin projects/1/view",
+            "Append",
+            "Commit",
+        ]
+    );
+    assert_ne!(
+        rig.control.project.tracks[0].value(TRACK_LEVEL.id),
+        TRACK_LEVEL.default
+    );
+    assert_eq!(
+        rig.storage.files()["projects/5/project"],
+        saved(&rig, 5)[0].1
+    );
+}
+
+#[test]
+fn a_failed_save_ends_the_copy() {
+    let queue = Queue::new();
+    let mut rig = copying(&queue, project_2_files(2));
+    rig.menu(1_000, 4);
+    rig.turn(1_010, 0, -1);
+    pick_copy(&mut rig, 1_100, 0);
+
+    assert!(matches!(rig.fail(1_200), Request::Begin { .. }));
+    let requests = rig.finish(1_200);
+
+    assert_eq!(said(&rig), Some(("Not saved", RECORD)));
+    assert_eq!(requests, []);
+    assert_eq!(rig.control.settings.next_project, 5);
+    assert_eq!(listed(&rig), [1, 2]);
+}
+
+#[test]
+fn editing_during_a_copy_lands_after_it() {
+    let queue = Queue::new();
+    let mut rig = copying(&queue, project_2_files(2));
+    pick_copy(&mut rig, 1_000, 0);
+    while !matches!(&rig.control.request, Some(Request::Begin { file }) if file.as_str().starts_with("projects/5/"))
+    {
+        rig.serve(1_100);
+        rig.step(1_101);
+    }
+    let unturned = saved(&rig, 5).swap_remove(0).1;
+
+    // Playing, T1's level on MIX, whose save falls due 2 s later while the copy runs.
+    rig.tap(1_150, Button::Play);
+    rig.menu(1_200, 4);
+    rig.turn(1_210, 0, -1);
+    rig.step(200_000);
+    let requests = rig.finish(200_000);
+
+    assert!(rig.control.player.run().is_some());
+    let last = requests
+        .iter()
+        .position(|request| {
+            matches!(request, Request::Begin { file } if file.as_str() == "projects/5/view")
+        })
+        .unwrap()
+        + 3;
+    assert_eq!(requests[last], Request::Commit);
+    assert!(
+        names(&requests[..=last])
+            .iter()
+            .all(|name| !name.starts_with("Begin projects/1/") && name != "Begin settings")
+    );
+    assert_eq!(names(&requests[last + 1..])[0], "Begin projects/1/project");
+    let stored = rig.storage.files();
+    assert_eq!(stored["projects/5/project"], unturned);
+    assert_ne!(saved(&rig, 5)[0].1, unturned);
+    assert_eq!(stored["projects/1/project"], saved(&rig, 1)[0].1);
+}
+
+#[test]
+fn storage_too_full_for_a_copy() {
+    let queue = Queue::new();
+    let mut rig = copying(&queue, project_2_files(2));
+    let sizes: u64 = project_2_files(2)
+        .iter()
+        .map(|(_, bytes)| bytes.len() as u64)
+        .sum();
+    pick_copy(&mut rig, 1_000, 1);
+    assert!(matches!(rig.serve(1_100), Request::List { .. }));
+    rig.step(1_101);
+
+    assert_eq!(
+        rig.serve_claiming(1_100, sizes + 9_000_000 - 1),
+        Request::Free
+    );
+    let requests = rig.finish(1_100);
+
+    assert_eq!(said(&rig), Some(("Storage full. Not copied", RECORD)));
+    assert!(
+        names(&requests)
+            .iter()
+            .all(|name| !name.starts_with("Begin projects/5/"))
+    );
+    assert_eq!(listed(&rig), [1, 2]);
+    assert_eq!(rig.control.settings.next_project, 6);
+    let settings = read_settings(&rig.storage.files()["settings"]).unwrap();
+    assert_eq!(settings.next_project, 6);
+}
+
+#[test]
+fn a_failed_copy_deletes_its_folder() {
+    let queue = Queue::new();
+    let mut rig = copying(&queue, project_2_files(2));
+    pick_copy(&mut rig, 1_000, 1);
+    let mut appends = 0;
+    loop {
+        appends += usize::from(matches!(rig.control.request, Some(Request::Append { .. })));
+        if appends == 2 {
+            break;
+        }
+        rig.serve(1_100);
+        rig.step(1_101);
+    }
+    assert!(rig.storage.files().contains_key("projects/5/pattern-1"));
+
+    rig.fail(1_100);
+    rig.step(1_101);
+
+    assert_eq!(said(&rig), Some(("Not copied", RECORD)));
+    let requests = rig.finish(1_100);
+    assert_eq!(requests[0], delete_request(5));
+    assert!(
+        rig.storage
+            .files()
+            .keys()
+            .all(|path| !path.starts_with("projects/5/"))
+    );
+    assert_eq!(listed(&rig), [1, 2]);
+    pick_new(&mut rig, 2_000);
+    rig.finish(3_000);
+    assert_eq!(rig.control.project_number, 6);
+}
+
+#[test]
+fn a_copy_cut_short_lists_without_opening() {
+    let queue = Queue::new();
+    let mut rig = copying(&queue, project_2_files(2));
+    pick_copy(&mut rig, 1_000, 1);
+    let (mut cuts, mut begun, mut after_pattern_3) = (Vec::new(), Path::new(), 0);
+    while rig.control.copy.is_some() {
+        let request = rig.serve(1_100);
+        rig.step(1_101);
+        let files: Vec<_> = rig
+            .storage
+            .files()
+            .iter()
+            .map(|(path, bytes)| (path.clone(), bytes.clone()))
+            .collect();
+        cuts.push(files);
+        match request {
+            Request::Begin { file } => begun = file,
+            Request::Commit if begun.as_str() == "projects/5/pattern-3" => {
+                after_pattern_3 = cuts.len() - 1;
+            }
+            _ => {}
+        }
+    }
+
+    // A start after any request opens project 1, and lists 5 once a file is in its folder, with
+    // the next number past it.
+    for (cut, files) in cuts.iter().enumerate() {
+        let made = files
+            .iter()
+            .any(|(path, _)| path.starts_with("projects/5/"));
+        let queue = Queue::new();
+        let restarted = opened_on(&queue, files);
+        assert_eq!(restarted.control.project_number, 1, "{cut}");
+        assert_eq!(listed(&restarted).contains(&5), made, "{cut}");
+        assert!(
+            restarted.control.settings.next_project >= if made { 6 } else { 5 },
+            "{cut}"
+        );
+    }
+    let restarted_queue = Queue::new();
+    let mut restarted = opened_on(&restarted_queue, &cuts[after_pattern_3]);
+
+    assert_eq!(listed(&restarted), [1, 2, 5]);
+    assert_eq!(restarted.control.projects.get(2), (5, false));
+    assert_eq!(restarted.control.settings.next_project, 6);
+    pick_open(&mut restarted, 1_000, &[Button::Down, Button::Down]);
+    restarted.finish(2_000);
+    assert_eq!(restarted.control.project_number, 1);
+    assert_eq!(
+        said(&restarted),
+        Some(("Project 5 can't be opened", RECORD))
+    );
+}
+
+#[test]
+fn copy_does_nothing_on_an_old_project() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+
+    // Project 4, OLD.
+    pick_copy(&mut rig, 10, 2);
+    // A picker left open on a project deleted meanwhile.
+    rig.menu(300, 6);
+    rig.tap(310, Button::Down);
+    rig.tap(320, Button::Ok);
+    rig.step(330);
+    rig.control.projects.remove(2);
+    rig.tap(340, Button::Down);
+    rig.tap(350, Button::Ok);
+    rig.step(360);
+
+    assert_eq!(rig.control.view.picker, None);
+    assert_eq!(said(&rig), None);
+    assert_eq!(rig.control.take_request(), None);
+    assert_eq!(rig.control.settings.next_project, 5);
+    assert_eq!(listed(&rig), [1, 4]);
+}
+
+#[test]
+fn with_999_projects_copy_says_so() {
+    let queue = Queue::new();
+    let mut rig = three_projects(&queue);
+    for number in 1..=999 {
+        rig.control.projects.add(number);
+    }
+
+    pick_copy(&mut rig, 1_000, 1);
+
+    assert_eq!(said(&rig), Some(("999 projects at most", RECORD)));
+    assert_eq!(rig.control.take_request(), None);
+    assert_eq!(rig.control.settings.next_project, 5);
+    assert_eq!(rig.control.projects.len(), 999);
 }

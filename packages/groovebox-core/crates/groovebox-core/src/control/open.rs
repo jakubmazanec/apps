@@ -109,13 +109,15 @@ pub(super) enum Sweep {
     Deleting { from: u32, number: u16 },
 }
 
-/// The paths of the first `count` records of a `List` page, as far as the page holds them.
-fn listed(mut page: &[u8], count: u64) -> impl Iterator<Item = &[u8]> {
+/// The path and size of each of the first `count` records of a `List` page, as far as the page
+/// holds them.
+pub(super) fn listed(mut page: &[u8], count: u64) -> impl Iterator<Item = (&[u8], u32)> {
     (0..count).map_while(move |_| {
         let (&length, rest) = page.split_first()?;
         let (path, rest) = rest.split_at_checked(usize::from(length))?;
-        page = rest.get(4..)?;
-        Some(path)
+        let (size, rest) = rest.split_first_chunk()?;
+        page = rest;
+        Some((path, u32::from_le_bytes(*size)))
     })
 }
 
@@ -243,7 +245,7 @@ impl Control {
             }
             Opening::Projects { from, mut highest } => {
                 if matches!(reply.status, Status::Done | Status::More) {
-                    for path in listed(io, reply.value) {
+                    for (path, _) in listed(io, reply.value) {
                         if let Some(number) = core::str::from_utf8(path)
                             .ok()
                             .and_then(|path| path.split('/').next()?.parse::<u32>().ok())
@@ -792,7 +794,7 @@ impl Control {
         if !matches!(reply.status, Status::Done | Status::More) {
             return None;
         }
-        for (entry, path) in (from..).zip(listed(io, reply.value)) {
+        for (entry, (path, _)) in (from..).zip(listed(io, reply.value)) {
             if let Some(number) = core::str::from_utf8(path)
                 .ok()
                 .and_then(|path| path.strip_prefix("pattern-")?.parse::<u16>().ok())
