@@ -2,14 +2,17 @@
 
 use super::copy::shift_copy;
 use super::erase::asks;
-use super::library::row;
+use super::library::{converted_with, row};
 use super::opening::{holding, saved, set, settings_at};
 use super::pattern::{entered, notes_in, put, ready, versions};
+use super::sample_sounds::sample_on;
 use super::saving::names;
 use super::undo::{put_each, report, shift_cancel};
 use super::*;
 use crate::format::{CHUNK_HEAD, HEADER, read_chunks, write_header};
+use crate::library::FileId;
 use crate::library::wav::{self, Encoding};
+use crate::message::SampleFile;
 use crate::param::{DELAY_TIME, MASTER_LEVEL};
 use crate::project::file::read_settings;
 use crate::project::{FOUR_FOUR, Project};
@@ -1229,6 +1232,89 @@ fn a_file_importing_when_open_comes_imports_after_the_switch() {
     assert!(rig.control.save.is_none() && !rig.control.save_now);
     assert!(matches!(rig.control.request, Some(Request::List { .. })));
     imports_after_the_switch(&mut rig, 700_000);
+}
+
+/// The files of `two_projects_files` where project 2 has kick.wav as a second sound, and kick.wav.
+fn kick_files() -> Vec<(String, Vec<u8>)> {
+    let kick = converted_with(4_800, 1, 48, None);
+    let (queue_1, queue_2) = (Queue::new(), Queue::new());
+    let mut source = Rig::with_files(&queue_2, &[("samples/kick.wav", kick.clone())]);
+    source.open();
+    source.synth_on(0);
+    sample_on(&mut source, 1, FileId(0));
+    let mut files = saved(&project_1(&queue_1), 1);
+    files.extend(saved(&source, 2));
+    files.push(settings_at("settings", 1, 5));
+    files.push((String::from("samples/kick.wav"), kick));
+    files
+}
+
+#[test]
+fn a_relink_waits_until_the_opened_project_is_sent() {
+    let queue = Queue::new();
+    let mut rig = opened_on(&queue, &kick_files());
+    // Replacing kick.wav, which project 2's sound 2 plays, waits for the audio part to let go of it.
+    rig.drop_files(
+        500,
+        &[(
+            "tmp/1/kick.wav",
+            wav::sine(440.0, 0.01, 48_000, Encoding::Int16, 1),
+        )],
+    );
+    rig.settle(600);
+    let forget = rig.sent().pop().unwrap();
+    assert!(matches!(forget.kind, MessageKind::ForgetSample { .. }));
+    let mut held: Vec<_> = sounds(&rig).iter().map(|&(number, _)| number).collect();
+
+    pick_open(&mut rig, 1_000, &[Button::Down]);
+    while !matches!(rig.control.opening, Some(Opening::View)) {
+        if rig.control.request.is_some() {
+            rig.serve(1_100);
+        }
+        report(&mut rig, 1_100);
+        rig.step(1_101);
+    }
+    // The import lists the new file, and the sounds of the old one take it, in the opened project.
+    rig.applied(forget.number, 1_100);
+    rig.step(1_101);
+    rig.finish(2_000);
+
+    let sent = rig.sent();
+    for message in &sent {
+        match message.kind {
+            MessageKind::ClearSounds => held.clear(),
+            MessageKind::NewSound { sound } => held.push(sound),
+            MessageKind::SoundEngine { sound, .. }
+            | MessageKind::SetParam {
+                target: Target::Sound(sound),
+                ..
+            } => assert!(
+                held.contains(&sound),
+                "{:?} names a sound not held",
+                message.kind
+            ),
+            _ => {}
+        }
+    }
+    let new = rig.control.library.find("samples/kick.wav").unwrap();
+    let kick = rig.control.project.pool.sounds()[1].number;
+    assert_eq!(
+        rig.control.project.pool.get(kick).unwrap().engine,
+        Engine::Sample(Sample::File(new))
+    );
+    let file = rig.control.library.file(new);
+    assert_eq!(
+        sent.iter().rev().find_map(|message| match message.kind {
+            MessageKind::SoundEngine { sound, engine } if sound == kick => Some(engine),
+            _ => None,
+        }),
+        Some(NoteEngine::Sample(Some(SampleFile {
+            file: new,
+            frames: file.frames,
+            stereo: false
+        })))
+    );
+    assert_eq!(rig.control.relinking, None);
 }
 
 #[test]

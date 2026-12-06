@@ -704,7 +704,8 @@ impl Control {
                 }
                 continue;
             }
-            if self.relinking.is_some() {
+            // The audio part holds the sounds of the project that opens only once it is sent.
+            if self.relinking.is_some() && self.opening.is_none() {
                 self.relink(messages);
                 redraw = true;
                 continue;
