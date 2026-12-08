@@ -159,6 +159,7 @@ impl Store<'_> {
         let mut work = [0; 2 * BLOCK];
         work[..BLOCK].copy_from_slice(self.block(b));
         let at = find(&work, note.key());
+        let end = at + usize::from(work[0] > 0) == count(&work);
         let old = if work[0] == 0 {
             let old =
                 (at < count(&work) && key_at(&work, at) == note.key()).then(|| note_at(&work, at));
@@ -169,7 +170,7 @@ impl Store<'_> {
             self.put(&mut work, at, 1, blocks);
             old
         };
-        (self.split(&work), old)
+        (self.split(&work, end), old)
     }
 
     /// The subtree of `b` without the notes in `from..to` that `take` takes, under a block that
@@ -221,7 +222,7 @@ impl Store<'_> {
                 _ => self.put(&mut work, n, 0, (kept, None)),
             }
         }
-        lost.then(|| Tree((count(&work) > 0).then(|| self.split(&work).0)))
+        lost.then(|| Tree((count(&work) > 0).then(|| self.split(&work, false).0)))
     }
 
     /// `cut_cost` of the subtree of `b`, walked as `remove_in` walks it: 0 when it loses no note.
@@ -276,7 +277,7 @@ impl Store<'_> {
                 self.books.give_back(x);
             }
         }
-        self.split(&work)
+        self.split(&work, false)
     }
 
     /// Holds the children of every block of `b`'s tree that no one holds yet: the blocks this
@@ -313,14 +314,21 @@ impl Store<'_> {
     }
 
     /// The entries of a working block in one new block, or in two halves when they do not fit in
-    /// one.
-    fn split(&mut self, work: &[u8]) -> (Block, Option<Block>) {
+    /// one. With `end`, the entry added last went at the end, so the right block takes only the
+    /// quarter a block holds at least: notes added in order, as an opening adds them, fill each
+    /// leaf to three quarters.
+    fn split(&mut self, work: &[u8], end: bool) -> (Block, Option<Block>) {
         let (level, n) = (work[0], count(work));
         let entries = &work[4..][..n * size(level)];
         if n <= capacity(level) {
             return (self.write(level, entries), None);
         }
-        let (left, right) = entries.split_at(n / 2 * size(level));
+        let at = if end {
+            n - capacity(level).div_ceil(4)
+        } else {
+            n / 2
+        };
+        let (left, right) = entries.split_at(at * size(level));
         (self.write(level, left), Some(self.write(level, right)))
     }
 
@@ -605,6 +613,21 @@ mod tests {
         assert!(deepest >= 3, "the tree reached only {deepest} levels");
         store.release(tree, None);
         assert_eq!(store.ready(), NOTE_BLOCKS);
+    }
+
+    #[test]
+    fn notes_added_in_order_fill_three_quarters_of_each_leaf() {
+        let ram = NoteRam::boxed();
+        // SAFETY: the test is the only store.
+        let mut store = unsafe { ram.store() };
+        let tree = build(
+            &mut store,
+            (0..1_008).map(|i| note(i / 16, i % 16 * 480, 1, 60)),
+        );
+
+        check(&store, &[tree]);
+        // 42 leaves of 24 notes under one index, where half-full leaves took 66 blocks.
+        assert_eq!(NOTE_BLOCKS - store.free(), 43);
     }
 
     #[test]

@@ -1656,12 +1656,15 @@ fn note_memory_falls_after_a_change_that_deletes() {
     on_bars(&mut rig, 0);
     // 2 bars, the row below 1 bar.
     choose(&mut rig, 60, 0, &[Button::Down]);
+    rig.step(90);
+    // By hand, as no control moves the cursor's bar before plan 3's arrows.
+    rig.control.view.steps.bar = 1;
     for step in 0..16 {
         rig.tap(100 + 10 * u64::from(step), Button::Step(step));
     }
     rig.step(300);
-    // By hand, as no control moves the cursor's bar before plan 3's arrows.
-    rig.control.view.steps.bar = 1;
+    // Bar 2 went in first, so bar 1's notes, added in front, split the full leaf in halves.
+    rig.control.view.steps.bar = 0;
     for step in 0..16 {
         rig.tap(300 + 10 * u64::from(step), Button::Step(step));
     }

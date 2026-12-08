@@ -382,8 +382,9 @@ impl Control {
                         } else if note.bar >= record.bars || u32::from(note.place) >= bar_ticks {
                             past_end += 1;
                         } else {
-                            // shortcut: in key order leaves fill half, so plain notes edited past
-                            // about 70% of the note memory panic in take; fill leaves if that big
+                            // shortcut: notes read in key order fill leaves to three quarters, fuller
+                            // than edits leave them, so a project panics in take only after the
+                            // budget shrinks; stop at the reserve and count the rest as dropped then
                             let curve = (!points.is_empty()).then(|| {
                                 let block = store.take();
                                 let bytes = store.block_mut(block);
