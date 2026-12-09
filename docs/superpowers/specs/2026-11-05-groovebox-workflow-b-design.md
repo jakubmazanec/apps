@@ -1004,6 +1004,18 @@ Rejected:
   step acts on what it showed and the panel's view stays on its bar)**.
 - **An erase held across a switch** goes on in the new pattern, as through a jump: what it erased is
   removed from the pattern that played **(my call)**.
+- **The last moment before a switch,** about 21 ms, when the switch is already on its way to the
+  sound: SHIFT + step and SHIFT + PLAY do nothing; a length or signature change or an undo changes
+  the pattern but is heard only after the switch; note edits of the playing or the waiting pattern
+  go with the switch instead of on their own **(owner's choice, 2026-12-09)**.
+- **A tempo change in that moment,** or one that would bring the switch into it, takes hold at the
+  switch, at most about 21 ms late and a little more for a big jump **(owner's choice,
+  2026-12-09)**.
+- **A hit that lands on the waiting pattern's first step** stays there even when SHIFT + step drops
+  or replaces the wait while the pad is still held **(owner's choice, 2026-12-09)**.
+- **A CANCEL or COPY tap across a switch** acts on the pattern shown when it went down; COPY held
+  with pads across a switch copies from the pattern current when it is let go **(owner's choice,
+  2026-12-09)**.
 - **A pattern that has never been changed** takes the length of the pattern you came from, so a
   variation lines up with the original.
 - **Patterns from 17 on** are reached on the PATTERN screen.
