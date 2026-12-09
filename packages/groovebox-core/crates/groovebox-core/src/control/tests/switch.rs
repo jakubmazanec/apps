@@ -1112,6 +1112,23 @@ fn a_tempo_rise_that_would_pull_the_switch_ahead_of_a_queued_version_waits_for_i
 }
 
 #[test]
+fn a_tempo_drop_while_the_switch_is_set_waits_for_it() {
+    // At 383,050 the switch at 384,100 is set: at 60 BPM it would come after 385,000, out of the
+    // window, but the audio part may have taken it already, so the new tempo waits for the switch.
+    let queue = Queue::new();
+    let mut rig = waiting_at_200_000(&queue);
+
+    rig.press(383_050, Button::Tempo);
+    rig.turn(383_050, 0, -60);
+    rig.step(383_060);
+
+    assert_eq!(
+        rig.sent(),
+        [message(7, 383_050, tempo(384_100, 30_720, 6_000))]
+    );
+}
+
+#[test]
 fn a_tempo_change_far_from_the_switch_takes_hold_at_once() {
     // From 250,000's next tick, 19,993 at 250,012.
     let queue = Queue::new();

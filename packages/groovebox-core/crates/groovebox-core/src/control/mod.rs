@@ -2682,8 +2682,8 @@ impl Control {
     /// holds it already. MUTE also mutes the control part's own sequencer. The tempo sends a
     /// `SetParam` only while stopped, for the delays, and the next PLAY carries it; while playing
     /// the music goes on at it from the first tick after `sample`, in both parts (S2, S14), or
-    /// from a waiting switch's tick when going on at once would bring the switch so near that it
-    /// is set (`switch_set`). While stopped an armed REC's blink goes on at it from the first tick
+    /// from a waiting switch's tick when the switch is set or going on at once would bring it so
+    /// near that it is set (`switch_set`). While stopped an armed REC's blink goes on at it from the first tick
     /// after `sample` too (S7).
     fn set_on(
         &mut self,
@@ -2703,7 +2703,7 @@ impl Control {
                 let mut run = self.player.retimed(sample, self.project.tempo);
                 // The versions sent so far must still land before the switch.
                 if let Some(tick) = self.player.switch_tick()
-                    && run.sample(tick) < self.set_before(sample)
+                    && (self.switch_set(sample) || run.sample(tick) < self.set_before(sample))
                 {
                     run = Run {
                         anchor: self.player.sample_at(tick),
