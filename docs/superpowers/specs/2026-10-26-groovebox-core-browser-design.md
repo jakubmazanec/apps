@@ -49,6 +49,9 @@ controls do. What part 1 teaches then decides the physical layout and look (part
   companion in part 2; see the Project model.
 - The companion features (part 2), hardware (part 3), and enclosure (part 4).
 
+The [version 2 overview](./2026-12-11-groovebox-version-2-design.md) gathers these, and every other
+spec's later features, in one place.
+
 ## Anti-goals
 
 - **Browser and device drifting apart.** Any behaviour that exists only in the browser – a sound,

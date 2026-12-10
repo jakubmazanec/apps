@@ -62,6 +62,9 @@ Designed first, in six subpart specs under a part 1 overview. Decided so far:
 - Every parameter of everything is reachable and settable on the device.
 - Subparts, decision register and open questions:
   [part 1 overview](./2026-10-26-groovebox-core-browser-design.md).
+- Version 1 is built. Version 2 builds every remaining feature in the browser before any hardware is
+  chosen, so that the features decide what the hardware needs. Its features, decisions and what it
+  tells the electronics: [version 2 overview](./2026-12-11-groovebox-version-2-design.md).
 
 ### Part 2 – Companion features
 
@@ -70,6 +73,7 @@ Designed first, in six subpart specs under a part 1 overview. Decided so far:
   device, and edit on a big screen.
 - Because it runs the same core, it uses the same project format and can keep working on a project
   away from the device.
+- Comes last, after the electronics and the enclosure: it needs a real device to connect to.
 
 ### Part 3 – Electronics
 
@@ -83,6 +87,9 @@ Designed first, in six subpart specs under a part 1 overview. Decided so far:
   little or no hand-soldering.
 - Controls are the hardest part to match: velocity- or pressure-sensitive pads and good encoders are
   projects of their own.
+- What the hardware needs is learned from part 1's version 2. The pad velocity curves are decided
+  here with the pad sensors, and so is the battery: replaceable AA or AAA cells with USB power, or a
+  built-in rechargeable one.
 
 ### Part 4 – Enclosure and physical design
 
@@ -94,7 +101,7 @@ Designed first, in six subpart specs under a part 1 overview. Decided so far:
 
 ## Order
 
-1. Rust core and browser virtual device
-2. Companion features
-3. Electronics
-4. Enclosure and physical design
+1. Rust core and browser virtual device (part 1): version 1, then version 2
+2. Electronics (part 3)
+3. Enclosure and physical design (part 4)
+4. Companion features (part 2)
