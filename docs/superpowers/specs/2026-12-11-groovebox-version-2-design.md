@@ -30,27 +30,30 @@ in the existing specs, as version 1's specs did.
 
 ### Milestones
 
-Numbered on from version 1's five **(decided)**:
+Numbered on from version 1's five, in the order they are built **(decided)**:
 
-6. **Record it:** recording from the microphone or line input, resampling, the live input through a
-   track's effects, USB audio (in the browser, the computer's audio as one more input).
-7. **Work with samples:** chopping in its three ways, stretching to the tempo, both kinds of tempo
-   detection, AIFF import.
-8. **Groove:** swing, the changeable grid, note repeat and the arpeggiator, scales and chords, step
+6. **Groove:** swing, the changeable grid, note repeat and the arpeggiator, scales and chords, step
    extras (probability or conditions, ratchets, micro-timing), randomization, tap tempo.
-9. **Pattern shape:** per-track lengths, time signatures per pattern, growing while recording, hidden
+7. **Pattern shape:** per-track lengths, time signatures per pattern, growing while recording, hidden
    notes and CROP, looping part of a pattern, when a pattern switch happens, more levels of undo.
-10. **Movement:** modulation, automation with mutes, editing pressure.
-11. **Songs:** song mode and pattern chaining, recording a live jam.
+8. **Movement:** modulation, automation with mutes, editing pressure.
+9. **Songs:** song mode and pattern chaining, recording a live jam.
+10. **Record it:** recording from the microphone or line input, resampling, the live input through a
+    track's effects, USB audio (in the browser, the computer's audio as one more input).
+11. **Work with samples:** chopping in its three ways, stretching to the tempo, both kinds of tempo
+    detection, AIFF import.
 12. **MIDI:** the deep research first, then MIDI out per sound with the MIDI engine, MIDI clock in and
     out.
 13. **More sounds:** the engines in the Sound spec's order, the ladder and 303-style filters.
 14. **More effects:** the new effect types, the master compressor.
 15. **Names and graphics:** typing names, richer screen graphics.
 
-Recording comes first: it is required on the device, shapes the input hardware, and gives chopping
-and stretching material of your own. Movement comes before Songs, since recording a jam needs
-automation and mutes.
+Groove and Pattern shape come first: they decide what a note and a pattern hold, and Movement and
+Songs record into patterns, so these are designed once instead of reworked (2026-12-12). Movement
+comes before Songs, since recording a jam needs automation and mutes. Record it comes before Work
+with samples, since matching the tempo to incoming music needs an input to listen to. Recording no
+longer has to come first: it is required on the device and shapes the input hardware, but no
+hardware is chosen until version 2 is done.
 
 ## Features
 
