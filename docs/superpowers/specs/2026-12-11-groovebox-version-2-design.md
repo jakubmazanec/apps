@@ -33,7 +33,8 @@ in the existing specs, as version 1's specs did.
 Numbered on from version 1's five, in the order they are built **(decided)**:
 
 6. **Groove:** swing, the changeable grid, note repeat and the arpeggiator, scales and chords, step
-   extras (probability or conditions, ratchets, micro-timing), randomization, tap tempo.
+   extras (probability or conditions, ratchets, micro-timing), randomization, tap tempo
+   ([design](./2026-12-13-groovebox-groove-design.md)).
 7. **Pattern shape:** per-track lengths, time signatures per pattern, growing while recording, hidden
    notes and CROP, looping part of a pattern, when a pattern switch happens, more levels of undo.
 8. **Movement:** modulation, automation with mutes, editing pressure.
