@@ -213,8 +213,10 @@ impl Control {
         );
         self.keep_bar();
         let steps = &mut self.view.steps;
-        // A bar has 30,720 ticks at most, which fits.
-        steps.place = steps.place.min(signature.bar_ticks() as u16 - 480);
+        if u32::from(steps.place) >= signature.bar_ticks() {
+            // A bar has 30,720 ticks at most, which fits.
+            steps.place = signature.bar_ticks() as u16 - 480;
+        }
         if self.switch_set(sample) {
             return;
         }

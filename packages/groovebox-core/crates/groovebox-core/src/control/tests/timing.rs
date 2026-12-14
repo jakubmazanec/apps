@@ -1309,6 +1309,30 @@ fn the_cursor_stays_inside_the_new_bar_and_length() {
     );
 }
 
+#[test]
+fn a_cursor_inside_the_bar_keeps_its_place_when_the_length_changes() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.menu(0, 8);
+    // 1/64.
+    rig.turn(100, 1, -4);
+    on_bars(&mut rig, 200);
+    // The bar's last cell at 1/64.
+    rig.control.view.steps.place = 7_560;
+
+    choose(&mut rig, 400, 0, &[Button::Down]);
+    rig.step(410);
+
+    assert_eq!(rig.control.grid(), 120);
+    assert_eq!(
+        rig.control.cursor_at(410),
+        StepCursor {
+            bar: 0,
+            place: 7_560
+        }
+    );
+}
+
 /// The tree of track `track` of pattern `pattern`, both from 0.
 fn tree(rig: &Rig<'_>, pattern: usize, track: usize) -> Tree {
     rig.control.project.patterns[pattern].tracks[track]
