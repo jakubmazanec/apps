@@ -580,13 +580,20 @@ impl Sequencer {
 
     /// The nearest position of a grid of `grid` ticks to `tick`, counted from the start of the bar
     /// that holds it: the next bar's start counts, the later position at exactly half (S10). The
-    /// bar of a tick in the count-in is counted back from the meter in force's tick.
+    /// bar of a tick in the count-in is counted back from the meter in force's tick. A tick
+    /// whose bar would start before tick 0 stays as it is.
     pub fn snap(&self, tick: u64, grid: u32) -> u64 {
         let meter = self.meter_at(tick);
         let bar = u64::from(meter.signature.bar_ticks());
         let from = match tick.checked_sub(meter.tick) {
             Some(since) => meter.tick + since / bar * bar,
-            None => meter.tick - (meter.tick - tick).div_ceil(bar) * bar,
+            None => match meter
+                .tick
+                .checked_sub((meter.tick - tick).div_ceil(bar) * bar)
+            {
+                Some(from) => from,
+                None => return tick,
+            },
         };
         let (since, grid) = (tick - from, u64::from(grid));
         let before = since / grid * grid;
@@ -1915,6 +1922,8 @@ mod tests {
         rig.heard(170_000);
 
         assert_eq!(rig.sequencer.place(7_679), None);
+        // No whole bar of a kept meter reaches back to it.
+        assert_eq!(rig.sequencer.snap(100, 480), 100);
         assert_eq!(rig.sequencer.place(13_439), Some((1, 5_759)));
         rig.sequencer
             .play(Run { tick: 7_680, ..RUN }, false, &rig.notes);
