@@ -180,7 +180,8 @@ pub const TEMPO: Entry = Entry {
     modulated: false,
 };
 
-/// Whether a recorded note snaps to the nearest 1/16 or stays where it was played.
+/// Whether a recorded note snaps to the nearest position of the current track's grid or stays
+/// where it was played.
 pub const QUANTIZE: Entry = Entry {
     id: ParamId(102),
     name: "Quantize",

@@ -542,6 +542,26 @@ fn the_output_delay_moves_the_snap() {
 }
 
 #[test]
+fn quantize_snaps_to_the_current_tracks_grid() {
+    for (track, button, place) in [(0, Button::T1, 640), (1, Button::T2, 480)] {
+        let queue = Queue::new();
+        let (mut rig, _) = recording(&queue, 1);
+        let sound = rig.control.project.pool.new_synth().unwrap();
+        rig.control.project.tracks[track].put(0, Some(sound));
+        rig.control.project.tracks[0].set(GRID.id, 640);
+        rig.tap(10, button);
+
+        // Sample 8,750 is tick 700.
+        hit_and_release(&mut rig, 8_750, 9_000);
+
+        assert_eq!(
+            notes_in(&rig, rig.control.project.patterns[0].tracks[track]),
+            [played(place, 20, sound)]
+        );
+    }
+}
+
+#[test]
 fn quantize_off_keeps_the_hit_where_it_was_played_less_the_delay() {
     let queue = Queue::new();
     let (mut rig, synth) = recording(&queue, 1);

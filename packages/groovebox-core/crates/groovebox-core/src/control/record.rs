@@ -87,7 +87,7 @@ impl Control {
         }
         let tick = self.played_tick(sample);
         let start = if self.project.quantize {
-            self.player.snap(tick)
+            self.player.snap(tick, self.grid())
         } else {
             tick
         };

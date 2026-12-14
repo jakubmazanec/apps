@@ -578,14 +578,23 @@ impl Sequencer {
         self.sample(self.run.expect("only a playing sequencer has ticks"), tick)
     }
 
-    /// The nearest sixteenth to `tick` counted from the tick of the meter that holds it, or from
-    /// the meter in force's for a tick in the count-in: the later one at exactly half (S10).
-    pub fn snap(&self, tick: u64) -> u64 {
-        let from = self.meter_at(tick).tick;
-        if tick < from {
-            from - (from - tick + 239) / 480 * 480
+    /// The nearest position of a grid of `grid` ticks to `tick`, counted from the start of the bar
+    /// that holds it: the next bar's start counts, the later position at exactly half (S10). The
+    /// bar of a tick in the count-in is counted back from the meter in force's tick.
+    pub fn snap(&self, tick: u64, grid: u32) -> u64 {
+        let meter = self.meter_at(tick);
+        let bar = u64::from(meter.signature.bar_ticks());
+        let from = match tick.checked_sub(meter.tick) {
+            Some(since) => meter.tick + since / bar * bar,
+            None => meter.tick - (meter.tick - tick).div_ceil(bar) * bar,
+        };
+        let (since, grid) = (tick - from, u64::from(grid));
+        let before = since / grid * grid;
+        let next = (before + grid).min(bar);
+        from + if since - before < next - since {
+            before
         } else {
-            from + (tick - from + 240) / 480 * 480
+            next
         }
     }
 
@@ -1824,13 +1833,21 @@ mod tests {
     }
 
     #[test]
-    fn snap_goes_to_the_nearest_sixteenth_and_the_later_one_at_half() {
+    fn snap_goes_to_the_nearest_grid_position_of_its_bar() {
         let ram = NoteRam::boxed();
         let mut rig = Rig::with(&ram, FOUR_BARS, []);
 
         assert_eq!(
-            [239, 240, 7_600].map(|tick| rig.sequencer.snap(tick)),
+            [239, 240, 7_600].map(|tick| rig.sequencer.snap(tick, 480)),
             [0, 480, 7_680]
+        );
+        assert_eq!(
+            [959, 960].map(|tick| rig.sequencer.snap(tick, 1_920)),
+            [0, 1_920]
+        );
+        assert_eq!(
+            [319, 320, 7_400].map(|tick| rig.sequencer.snap(tick, 640)),
+            [0, 640, 7_680]
         );
         rig.sequencer.meter(
             Meter {
@@ -1840,12 +1857,17 @@ mod tests {
             &rig.notes,
         );
         rig.events(100_000);
-        assert_eq!(rig.sequencer.snap(7_680 + 250), 7_680 + 480);
+        assert_eq!(rig.sequencer.snap(7_680 + 250, 480), 7_680 + 480);
+        // The bar has 6,720 ticks, so 1/4 stops at its end.
+        assert_eq!(
+            [6_239, 6_240].map(|tick| rig.sequencer.snap(7_680 + tick, 1_920)),
+            [7_680 + 5_760, 7_680 + 6_720]
+        );
         // From bar 3: the start line at tick 23,040.
         let ram = NoteRam::boxed();
         let rig = Rig::with(&ram, FOUR_BARS, []).counting_in(2 * 7_680);
         assert_eq!(
-            [23_040 - 240, 23_040 - 241, 15_360].map(|tick| rig.sequencer.snap(tick)),
+            [23_040 - 240, 23_040 - 241, 15_360].map(|tick| rig.sequencer.snap(tick, 480)),
             [23_040, 22_560, 15_360]
         );
     }
@@ -1872,7 +1894,7 @@ mod tests {
 
         assert_eq!(rig.sequencer.place(7_679), Some((0, 7_679)));
         assert_eq!(rig.sequencer.place(7_680), Some((1, 0)));
-        assert_eq!(rig.sequencer.snap(7_500), 7_680);
+        assert_eq!(rig.sequencer.snap(7_500, 480), 7_680);
     }
 
     #[test]
