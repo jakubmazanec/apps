@@ -110,7 +110,7 @@ pub struct Track {
     /// plays, whether or not a sound played it. A step entered in KEYS mode gets it, or the C of
     /// the current octave while it is `None`, before any key has been played.
     pub last_key: Option<u8>,
-    /// TRACK_LEVEL and MUTE, in list order.
+    /// TRACK_LEVEL, MUTE and GRID, in list order.
     pub values: [i32; TRACK_VALUES],
     /// Slots 1 to 6 in chain order: a delay, a reverb and four empty in a new track (S2).
     pub slots: [Slot; 6],

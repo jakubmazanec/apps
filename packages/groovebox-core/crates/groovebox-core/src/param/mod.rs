@@ -196,6 +196,37 @@ pub const QUANTIZE: Entry = Entry {
     modulated: false,
 };
 
+/// GRID's choices, keyed by a grid step's ticks and ordered by them: 1/64T 80, 1/64 120, 1/32T 160,
+/// 1/32 240, 1/16T 320, 1/16 480, 1/8T 640, 1/8 960, 1/4T 1,280, 1/4 1,920, 1/2T 2,560, 1/2 3,840,
+/// 1/1 7,680.
+pub const GRIDS: [Choice; 13] = [
+    choice(80, "1/64T"),
+    choice(120, "1/64"),
+    choice(160, "1/32T"),
+    choice(240, "1/32"),
+    choice(320, "1/16T"),
+    choice(480, "1/16"),
+    choice(640, "1/8T"),
+    choice(960, "1/8"),
+    choice(1_280, "1/4T"),
+    choice(1_920, "1/4"),
+    choice(2_560, "1/2T"),
+    choice(3_840, "1/2"),
+    choice(7_680, "1/1"),
+];
+
+/// A track's grid: the length of a step it enters and the scale its steps are drawn at.
+pub const GRID: Entry = Entry {
+    id: ParamId(202),
+    name: "Grid",
+    scope: Scope::Track,
+    low: 80,
+    high: 7_680,
+    default: 480,
+    choices: &GRIDS,
+    ..LIST_SOUND
+};
+
 /// What the smooth sound entries share. An entry of the list names its ID and name, and what
 /// differs.
 const SMOOTH_SOUND: Entry = Entry {
@@ -271,6 +302,7 @@ pub const ENTRIES: &[Entry] = &[
     QUANTIZE,
     TRACK_LEVEL,
     MUTE,
+    GRID,
     MODE,
     CUTOFF,
     RESONANCE,
@@ -855,12 +887,12 @@ mod tests {
     };
 
     #[test]
-    fn the_list_passes_its_check_with_42_sound_5_device_3_project_and_2_track_entries() {
+    fn the_list_passes_its_check_with_42_sound_5_device_3_project_and_3_track_entries() {
         assert_eq!(check(ENTRIES), Ok(()));
         assert_eq!(count(ENTRIES, Scope::Sound), 42);
         assert_eq!(count(ENTRIES, Scope::Device), 5);
         assert_eq!(count(ENTRIES, Scope::Project), 3);
-        assert_eq!(count(ENTRIES, Scope::Track), 2);
+        assert_eq!(count(ENTRIES, Scope::Track), 3);
     }
 
     #[test]
@@ -1098,12 +1130,27 @@ mod tests {
             [MASTER_LEVEL.default, TRACK_LEVEL.default, MUTE.default],
             [65_535, 65_535, 0]
         );
-        assert_eq!(defaults::<2>(ENTRIES, Scope::Track), [65_535, 0]);
+        assert_eq!(defaults::<3>(ENTRIES, Scope::Track), [65_535, 0, 480]);
         assert_eq!(MUTE.curve, Curve::Switch);
         assert_eq!(
             [MASTER_LEVEL.curve, TRACK_LEVEL.curve],
             [Curve::Level, Curve::Level]
         );
+    }
+
+    #[test]
+    fn grid_is_a_track_list_of_13_note_values_in_ticks_from_1_64t_to_1_1() {
+        assert_eq!(
+            (GRID.id, GRID.scope, GRID.curve, GRID.low, GRID.high),
+            (ParamId(202), Scope::Track, Curve::List, 80, 7_680)
+        );
+        assert_eq!(position(ENTRIES, Scope::Track, GRID.id), Some(2));
+        assert!(GRIDS.is_sorted_by(|a, b| a.key < b.key));
+        assert_eq!((GRIDS[0].key, GRIDS[12].key), (80, 7_680));
+        assert_eq!(text(&GRID, GRID.default).as_str(), "1/16");
+        assert_eq!(text(&GRID, 320).as_str(), "1/16T");
+        assert_eq!(moved(&GRID, 480, -9, false), 80);
+        assert_eq!(moved(&GRID, 480, 9, false), 7_680);
     }
 
     #[test]

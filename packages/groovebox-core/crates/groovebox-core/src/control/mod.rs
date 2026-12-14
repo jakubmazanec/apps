@@ -36,7 +36,7 @@ use crate::message::{
 };
 use crate::palette::{BACKGROUND, RECORD, sound_color};
 use crate::param::{
-    self, Curve, END, ENTRIES, LOOP_END, LOOP_START, METRONOME, MUTE, OUTPUT_VOLUME, ParamId,
+    self, Curve, END, ENTRIES, GRID, LOOP_END, LOOP_START, METRONOME, MUTE, OUTPUT_VOLUME, ParamId,
     QUANTIZE, START, Scope, TEMPO, TRACK_LEVEL, VELOCITY,
 };
 use crate::project::pool::{Engine, PoolFull, SOUND_VALUES, Sample, Sound, SoundNumber};
@@ -2399,8 +2399,8 @@ impl Control {
     /// the Engine picker on the sound's engine, and the Sample item the sample picker on the
     /// sound's file, or as New sample does for a missing one (S13). Length and Signature open
     /// their pickers on the current value (S10, S11), and FX Chain's tiles and Type the Type picker
-    /// on the slot's effect (S15). The meters only show, Grid stays (S3) and the NOTE strip's
-    /// items, a track's level and Move do nothing (S12, S7, S15).
+    /// on the slot's effect (S15). The meters only show, and the NOTE strip's items, a track's
+    /// level and Move do nothing (S12, S7, S15).
     fn use_item(
         &mut self,
         item: ItemDef,
@@ -2509,7 +2509,6 @@ impl Control {
             }
             ItemKind::LibraryMeter
             | ItemKind::NoteMeter
-            | ItemKind::Grid
             | ItemKind::NotePitch
             | ItemKind::NoteVelocity
             | ItemKind::NoteLength
@@ -2524,7 +2523,7 @@ impl Control {
     /// stops a frame short of its partner (answer 3): Start below End and Loop start below Loop
     /// end. It stays while the audio part may not read the file (`sample_file`, S15) and when no
     /// frame is left to move to. The Pad page's items and the Sample item have no value to move,
-    /// so a stray turn never changes what a pad plays, and the meters and Grid have none either.
+    /// so a stray turn never changes what a pad plays, and the meters have none either.
     /// Nor do Length and Signature, so a stray turn cannot delete notes (S10), nor FX Chain's tiles
     /// and Type. Move moves the slot's effect a place a click, stopping at slots 1 and 6, in one
     /// `MoveSlot`, and the cursor's slot goes with it (S3, S15). The NOTE strip's items are the
@@ -2592,7 +2591,6 @@ impl Control {
             | ItemKind::SampleFile
             | ItemKind::LibraryMeter
             | ItemKind::NoteMeter
-            | ItemKind::Grid
             | ItemKind::Length
             | ItemKind::Signature
             | ItemKind::NotePitch
@@ -3346,6 +3344,19 @@ impl Control {
 
     fn track_mut(&mut self) -> &mut Track {
         &mut self.project.tracks[usize::from(self.project.track)]
+    }
+
+    /// The current track's grid: the ticks of one grid step.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "nothing outside the tests reads it until STEP and ROLL draw at the grid"
+        )
+    )]
+    fn grid(&self) -> u32 {
+        // At least 80, so it fits.
+        self.track().value(GRID.id) as u32
     }
 
     /// The selected sound of the current track.

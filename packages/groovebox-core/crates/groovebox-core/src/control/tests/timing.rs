@@ -25,8 +25,8 @@ const TIMING_HEADER: [(&str, Color); 5] = [
     ("Pads", DIM),
 ];
 
-/// Grid as the Timing page and the strip show it.
-const GRID: ItemView = ItemView {
+/// Grid as the Timing page and the strip show it on its default.
+const GRID_1_16: ItemView = ItemView {
     encoder: Some(2),
     name: "Grid",
     value: "1/16",
@@ -54,10 +54,20 @@ pub(super) fn timing_cells(tempo: &str, filled: u64) -> [Option<ItemView<'_>>; 4
             bar: Bar::Fill(filled, 27_000),
             alert: false,
         }),
-        Some(GRID),
+        Some(GRID_1_16),
         None,
         Some(QUANTIZE_ON),
     ]
+}
+
+/// `timing_cells` of a stopped new project, with Grid showing `grid`.
+fn timing_cells_at(grid: &str) -> [Option<ItemView<'_>>; 4] {
+    let mut cells = timing_cells("120.0", 9_000);
+    cells[1] = Some(ItemView {
+        value: grid,
+        ..GRID_1_16
+    });
+    cells
 }
 
 /// PATTERN's Timing page of a stopped new project, with Tempo at `tempo` here, in the header and
@@ -251,22 +261,82 @@ fn holding_tempo_shows_quantize_in_the_fourth_cell() {
 }
 
 #[test]
-fn grid_changes_with_nothing() {
+fn grid_belongs_to_the_current_track() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     rig.menu(0, 8);
-    // A turn of encoder 2 puts the cursor on Grid.
-    rig.turn(100, 1, 3);
-    rig.turn(110, 1, -2);
-    rig.tap(120, Button::Minus);
-    rig.tap(130, Button::Plus);
-    rig.tap(140, Button::Ok);
-    rig.tap(150, Button::Push(1));
-    rig.step(200);
+    rig.turn(100, 1, -1);
+    rig.step(110);
 
-    assert_eq!(rig.sent(), []);
-    assert_eq!(rig.control.project.tempo, 12_000);
-    assert!(shows(&rig.control, &timing("120.0", 9_000, 1)));
+    assert_eq!(rig.control.grid(), 320);
+    assert_eq!(rig.control.project.tracks[1].value(GRID.id), 480);
+    assert!(strip_shows(&rig.control, &timing_cells_at("1/16T")));
+
+    rig.tap(200, Button::T2);
+    rig.step(210);
+    assert_eq!(rig.control.grid(), 480);
+    assert!(strip_shows(&rig.control, &timing_cells_at("1/16")));
+
+    rig.turn(300, 1, 2);
+    rig.step(310);
+    assert_eq!(rig.control.grid(), 960);
+    assert_eq!(rig.control.project.tracks[0].value(GRID.id), 320);
+    assert!(strip_shows(&rig.control, &timing_cells_at("1/8")));
+}
+
+#[test]
+fn grid_runs_from_1_64t_to_1_1() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.menu(0, 8);
+    rig.turn(100, 1, -5);
+    rig.step(110);
+    assert_eq!(rig.control.project.tracks[0].value(GRID.id), 80);
+    assert!(strip_shows(&rig.control, &timing_cells_at("1/64T")));
+
+    rig.turn(200, 1, -1);
+    rig.step(210);
+    assert_eq!(rig.control.project.tracks[0].value(GRID.id), 80);
+
+    rig.turn(300, 1, 20);
+    rig.step(310);
+    assert_eq!(rig.control.project.tracks[0].value(GRID.id), 7_680);
+    assert!(strip_shows(&rig.control, &timing_cells_at("1/1")));
+}
+
+#[test]
+fn holding_tempo_shows_the_current_tracks_grid() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.control.project.tracks[0].set(GRID.id, 240);
+
+    rig.press(100, Button::Tempo);
+    rig.step(110);
+
+    assert!(strip_shows(&rig.control, &timing_cells_at("1/32")));
+}
+
+#[test]
+fn grid_is_sent_as_a_track_value() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.menu(0, 8);
+
+    rig.turn(100, 1, -1);
+    rig.step(110);
+
+    assert_eq!(
+        rig.sent(),
+        [message(
+            0,
+            100,
+            MessageKind::SetParam {
+                target: Target::Track(0),
+                id: GRID.id,
+                value: 320
+            }
+        )]
+    );
 }
 
 #[test]
@@ -459,8 +529,9 @@ fn on_the_timing_page_a_turn_under_tempo_moves_the_cursor_as_usual() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     rig.menu(0, 8);
-    // A turn of encoder 2 puts the cursor on Grid.
+    // A turn of encoder 2 puts the cursor on Grid, and a turn back leaves it at 1/16.
     rig.turn(10, 1, 1);
+    rig.turn(20, 1, -1);
 
     rig.press(100, Button::Tempo);
     rig.turn(110, 0, 1);

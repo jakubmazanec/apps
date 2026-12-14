@@ -4,8 +4,8 @@ use crate::param::{
     ATTACK, CHOKE_GROUP, COUNT_IN, CUTOFF, DECAY, DELAY_FEEDBACK, DELAY_LEVEL, DELAY_PING_PONG,
     DELAY_TIME, DELAY_TONE, END, ENVELOPE_AMOUNT, Entry, FILTER_ATTACK, FILTER_DECAY,
     FILTER_RELEASE, FILTER_SUSTAIN, FILTER_TYPE, FILTER_VELOCITY, FINE_TUNE, GLIDE, GLIDE_TIME,
-    KEY_FOLLOW, LEVEL, LOOP, LOOP_END, LOOP_START, MASTER_LEVEL, METRONOME, METRONOME_LEVEL, MODE,
-    NOISE_LEVEL, OSCILLATOR_2_FINE_TUNE, OSCILLATOR_2_INTERVAL, OSCILLATOR_2_LEVEL, PAN,
+    GRID, KEY_FOLLOW, LEVEL, LOOP, LOOP_END, LOOP_START, MASTER_LEVEL, METRONOME, METRONOME_LEVEL,
+    MODE, NOISE_LEVEL, OSCILLATOR_2_FINE_TUNE, OSCILLATOR_2_INTERVAL, OSCILLATOR_2_LEVEL, PAN,
     PITCH_AMOUNT, PITCH_DECAY, PLAY_MODE, ParamId, QUANTIZE, RELEASE, RESONANCE, REVERB_DECAY,
     REVERB_LEVEL, REVERB_PRE_DELAY, REVERB_TONE, REVERSE, ROOT_NOTE, SHAPE, SPREAD, START,
     SUB_LEVEL, SUSTAIN, TEMPO, TRANSPOSE, TRIGGER, VELOCITY, VOLUME_VELOCITY, WAVE,
@@ -34,9 +34,6 @@ pub enum ItemKind {
     /// "Note memory": how much of the note memory the blocks in use take, in text and in its bar.
     /// It is not set.
     NoteMeter,
-    /// "Grid": the length of a step, "1/16". Turns, - and + and OK leave it alone until it can
-    /// change (S3).
-    Grid,
     /// "Length": the current pattern's length, which OK changes in the Length picker (S10).
     Length,
     /// "Signature": the project's time signature, which OK changes in the Signature picker (S11).
@@ -283,10 +280,7 @@ pub(super) const TIMING: PageDef = PageDef {
     name: "Timing",
     items: &[
         item(TEMPO, Some(0)),
-        ItemDef {
-            kind: ItemKind::Grid,
-            encoder: Some(1),
-        },
+        item(GRID, Some(1)),
         item(QUANTIZE, Some(3)),
     ],
     picture: None,

@@ -817,15 +817,16 @@ fn inputs_wait_for_the_switch() {
     assert!(rig.control.project.tracks[1].muted());
 }
 
-/// What the sending sends of `project` once its sounds are sent (S11): every track's level and
-/// mute, every slot's effect, the master level, the tempo and the meter, the last three as a new
-/// project has them: 120 BPM in 4/4 with 1 bar.
+/// What the sending sends of `project` once its sounds are sent (S11): every track's level, mute
+/// and grid, every slot's effect, the master level, the tempo and the meter, the last three as a
+/// new project has them: 120 BPM in 4/4 with 1 bar.
 fn every_value_of(project: &Project) -> Vec<MessageKind> {
     let mut sent = Vec::new();
     for track in 0..4 {
         sent.extend([
             set(Target::Track(track), TRACK_LEVEL.id, TRACK_LEVEL.default),
             set(Target::Track(track), MUTE.id, 0),
+            set(Target::Track(track), GRID.id, GRID.default),
         ]);
         for slot in 0..6 {
             sent.push(MessageKind::SlotEffect {
@@ -874,7 +875,7 @@ fn the_audio_part_hears_only_the_new_project() {
         expected
     );
     assert_eq!(
-        expected[6],
+        expected[7],
         MessageKind::SlotEffect {
             track: 0,
             slot: 0,

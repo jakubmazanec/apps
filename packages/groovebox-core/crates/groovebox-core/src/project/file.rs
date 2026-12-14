@@ -330,7 +330,9 @@ mod tests {
     use super::*;
     use crate::format::{dump, read_header, take_chunk};
     use crate::library::FileId;
-    use crate::param::{CUTOFF, DELAY_TIME, LEVEL, MUTE, REVERB_LEVEL, TRACK_LEVEL, VELOCITY};
+    use crate::param::{
+        CUTOFF, DELAY_TIME, GRID, LEVEL, MUTE, REVERB_LEVEL, TRACK_LEVEL, VELOCITY,
+    };
     use crate::project::track::Slot;
     use std::boxed::Box;
     use std::vec::Vec;
@@ -411,6 +413,7 @@ mod tests {
         project.put(3, Some(sound));
         project.tracks[2].set(TRACK_LEVEL.id, 1_000);
         project.tracks[3].set(MUTE.id, 1);
+        project.tracks[1].set(GRID.id, 640);
         project.tracks[1].slots[4] = Slot::new(Effect::Reverb);
         project.tracks[1].slots[4].set(REVERB_LEVEL.id, 777);
         project.tracks[0].slots[0].set(DELAY_TIME.id, 1_920);
@@ -530,6 +533,29 @@ mod tests {
         expected[Sound::place(LEVEL.id)] = LEVEL.high;
         assert_eq!((sound.name.as_str(), sound.engine), ("Odd", Engine::Synth));
         assert_eq!(sound.values, expected);
+    }
+
+    #[test]
+    fn a_track_saved_before_grids_opens_at_1_16() {
+        let mut chunk = [0; 128];
+        put_chunk(&mut chunk, *b"TRAK", 1 + 12 * 4 + 2 * 8, |content| {
+            let mut track = Writer(content);
+            track.put(&[2]);
+            track.put(&[0; 12 * 4]);
+            for (id, value) in [(TRACK_LEVEL.id.0, 1_000i32), (MUTE.id.0, 1)] {
+                track.put(&u32::from(id).to_le_bytes());
+                track.put(&value.to_le_bytes());
+            }
+        })
+        .unwrap();
+        let (tag, content, _) = take_chunk(&chunk).unwrap().unwrap();
+        let mut project = Box::new(NEW);
+
+        assert_eq!(read_project(&mut project, tag, content), Ok(()));
+
+        assert_eq!(project.tracks[2].value(TRACK_LEVEL.id), 1_000);
+        assert_eq!(project.tracks[2].value(MUTE.id), 1);
+        assert_eq!(project.tracks[2].value(GRID.id), 480);
     }
 
     #[test]
@@ -654,7 +680,7 @@ mod tests {
         assert_eq!(
             dump(&pages.concat()),
             std::string::String::from("GBOX 1, 30 chunks\nPROJ 36\n")
-                + &"TRAK 65\n".repeat(4)
+                + &"TRAK 73\n".repeat(4)
                 + &"SLOT 76\n".repeat(24)
                 + "PATS 144\n"
         );
