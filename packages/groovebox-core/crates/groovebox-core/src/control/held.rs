@@ -131,7 +131,7 @@ impl Control {
         let mut summary = None;
         for &(place, from) in cells.iter().flatten() {
             let position = grid(place, sixteenths) as i32 - grid(from, sixteenths) as i32;
-            let keys = sixteenth(place);
+            let keys = sixteenth(place, self.project.signature);
             for note in store
                 .reader()
                 .notes(self.track_tree(), keys.start)
@@ -238,13 +238,20 @@ impl Control {
         let mut tree = old;
         for &(place, _) in cells.iter().flatten() {
             tree = self
-                .cleared(self.project.pattern, tree, place, sound, pitch, store)
+                .cleared(
+                    self.project.pattern,
+                    tree,
+                    sixteenth(place, signature),
+                    sound,
+                    pitch,
+                    store,
+                )
                 .0;
         }
         // A step pressed where an earlier one's notes lie shares them, which `edited` leaves out,
         // so they go in once.
         for &(place, _) in cells.iter().flatten() {
-            let keys = sixteenth(place);
+            let keys = sixteenth(place, signature);
             let mut cursor = store.reader().seek(old, keys.start);
             while let Some(note) = store
                 .reader()
@@ -346,7 +353,7 @@ impl Control {
             let (kept, removed) = self.cleared(
                 self.project.pattern,
                 tree,
-                place,
+                sixteenth(place, self.project.signature),
                 sound,
                 (self.track().mode == PadMode::Keys).then_some(pitch),
                 store,

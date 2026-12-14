@@ -2,10 +2,13 @@
 //! of a track that give its notes to the audio part (Workflow B).
 
 use super::Control;
+use super::clipboard::key_at;
+use super::step_view::grid_step;
 use super::view::{NotePanel, Screen, StepCursor};
 use crate::budget;
 use crate::message::{VERSION_QUEUE, Version};
 use crate::palette::RECORD;
+use crate::project::Signature;
 use crate::project::pool::SoundNumber;
 use crate::project::track::PadMode;
 use crate::queue::Producer;
@@ -13,10 +16,20 @@ use crate::store::note::{Key, Note};
 use crate::store::{RESERVE, Store, Tree};
 use core::ops::Range;
 
-/// The keys of the notes that start in the sixteenth of `place`.
-pub(super) fn sixteenth(place: StepCursor) -> Range<Key> {
-    let start = place.place / 480 * 480;
-    Key::at(place.bar, start)..Key::at(place.bar, start + 480)
+/// The keys of the notes that start in the 480 ticks from `at`, on into the next bar.
+pub(super) fn sixteenth(at: StepCursor, signature: Signature) -> Range<Key> {
+    let bar_ticks = signature.bar_ticks();
+    Key::at(at.bar, at.place)
+        ..key_at(
+            u32::from(at.bar) * bar_ticks + u32::from(at.place) + 480,
+            bar_ticks,
+        )
+}
+
+/// The keys of the notes that start in the grid step of `at`.
+pub(super) fn grid_keys(at: StepCursor, grid: u32, signature: Signature) -> Range<Key> {
+    let (first, end) = grid_step(at, grid, signature);
+    Key::at(at.bar, first)..Key::at(at.bar, end)
 }
 
 /// Whether `note` is a note of `sound` of `pitch`, or of any pitch with none: a ROLL cell's notes
@@ -27,10 +40,10 @@ pub(super) fn is_of(note: &Note, sound: SoundNumber, pitch: Option<u8>) -> bool 
 
 impl Control {
     /// A tap of step `button` (0 to 15) on the page the step buttons show (S1 to S5) acts on the
-    /// bar and sixteenth the button showed when it went down (`pressed`, S16): the cursor's step
-    /// goes to the sixteenth, and a step past the bar's end does nothing. With a selected sound,
-    /// the sound's notes that start in the sixteenth are removed (`remove_notes`), whatever their
-    /// pitch, and with none there a note goes in (`enter_note`).
+    /// bar and sixteenth the button showed when it went down (`pressed`, S16), at every grid: the
+    /// cursor's place goes to the sixteenth, and a step past the bar's end does nothing. With a
+    /// selected sound, the sound's notes that start in the sixteenth are removed (`remove_notes`),
+    /// whatever their pitch, and with none there a note goes in at the sixteenth (`enter_note`).
     pub(super) fn tap_step(
         &mut self,
         button: u8,
@@ -43,15 +56,22 @@ impl Control {
             return;
         }
         self.view.steps.place = place.place;
-        if !self.remove_notes(self.project.pattern, place, None, sample, versions, store) {
+        if !self.remove_notes(
+            self.project.pattern,
+            sixteenth(place, self.project.signature),
+            None,
+            sample,
+            versions,
+            store,
+        ) {
             self.enter_note(place, None, sample, versions, store);
         }
     }
 
     /// OK on the cursor's cell of STEP or ROLL: where the selected sound has no note starting in
-    /// the cell's sixteenth, of the row's pitch on ROLL, a note goes in (`enter_note`). Where it
-    /// has, the NOTE panel opens on Pitch, the step cursor takes the cell as shown, following
-    /// stops and the held arrows, - and + stop repeating (S11).
+    /// the cell, the cursor's grid step, of the row's pitch on ROLL, a note goes in at the cell's
+    /// start (`enter_note`). Where it has, the NOTE panel opens on Pitch, the step cursor takes the
+    /// cell as shown, following stops and the held arrows, - and + stop repeating (S11).
     pub(super) fn ok_on_cell(
         &mut self,
         sample: u64,
@@ -63,7 +83,7 @@ impl Control {
         };
         let place = self.cursor_at(sample);
         let pitch = self.cell_pitch();
-        let keys = sixteenth(place);
+        let keys = grid_keys(place, self.grid(), self.project.signature);
         if store
             .reader()
             .notes(self.track_tree(), keys.start)
@@ -87,13 +107,13 @@ impl Control {
         (self.view.screen == Screen::Roll).then_some(self.view.roll.pitch)
     }
 
-    /// Removes the notes of the selected sound that start in the sixteenth of `place` of pattern
-    /// `pattern`, of `pitch` or of every pitch, and says whether there were any. A removal may use
-    /// the reserve (S19).
+    /// Removes the notes of the selected sound that start at `keys` of pattern `pattern`, of
+    /// `pitch` or of every pitch, and says whether there were any. A removal may use the reserve
+    /// (S19).
     pub(super) fn remove_notes(
         &mut self,
         pattern: u16,
-        place: StepCursor,
+        keys: Range<Key>,
         pitch: Option<u8>,
         sample: u64,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
@@ -103,7 +123,7 @@ impl Control {
             return false;
         };
         let (tree, removed) =
-            self.cleared(pattern, self.tree_in(pattern), place, sound, pitch, store);
+            self.cleared(pattern, self.tree_in(pattern), keys, sound, pitch, store);
         if removed == 0 {
             return false;
         }
@@ -112,11 +132,11 @@ impl Control {
         true
     }
 
-    /// Enters a note of the selected sound in the sixteenth of `place`. It starts the sixteenth, is
-    /// a sixteenth long, has velocity 127 and no pressure curve, and its pitch is `pitch`, or where
-    /// the sound plays unchanged in PADS mode, and in KEYS mode the last key played, or the C of
-    /// the octave before any key. With fewer than `RESERVE` blocks free once undo gave way
-    /// (`room`), no note goes in, and "Not enough memory" shows in red instead (S19).
+    /// Enters a note of the selected sound at `place`. It is a grid step long, has velocity 127 and
+    /// no pressure curve, and its pitch is `pitch`, or where the sound plays unchanged in PADS
+    /// mode, and in KEYS mode the last key played, or the C of the octave before any key. With
+    /// fewer than `RESERVE` blocks free once undo gave way (`room`), no note goes in, and "Not
+    /// enough memory" shows in red instead (S19).
     pub(super) fn enter_note(
         &mut self,
         place: StepCursor,
@@ -153,21 +173,20 @@ impl Control {
         store.release(tree, None);
     }
 
-    /// `tree` without the notes of `sound` that start in the sixteenth of `place`, of `pitch` or of
-    /// every pitch, and how many went, each off its counts in pattern `pattern`. It holds the tree
-    /// it makes before it lets go of `tree`, unless that is the track's in `pattern` (the order of
+    /// `tree` without the notes of `sound` that start at `keys`, of `pitch` or of every pitch, and
+    /// how many went, each off its counts in pattern `pattern`. It holds the tree it makes before
+    /// it lets go of `tree`, unless that is the track's in `pattern` (the order of
     /// `next_removal`), and gives `tree` itself when nothing goes. The caller passes the tree to
     /// `edit` and then lets go of it.
     pub(super) fn cleared(
         &mut self,
         pattern: u16,
         tree: Tree,
-        place: StepCursor,
+        keys: Range<Key>,
         sound: SoundNumber,
         pitch: Option<u8>,
         store: &mut Store<'_>,
     ) -> (Tree, u32) {
-        let keys = sixteenth(place);
         let mut removed = 0;
         let kept = store.remove(tree, keys.start, keys.end, |note| {
             let taken = is_of(note, sound, pitch);
@@ -181,22 +200,22 @@ impl Control {
         (kept, removed)
     }
 
-    /// `tree` with a step-entered note of `sound` at `pitch` at the start of the sixteenth of
-    /// `place`, a sixteenth long at velocity 127 with no curve, counted. It holds the tree it
-    /// makes before it lets go of `tree`, unless that is the track's (the order of `next_removal`),
-    /// and the caller passes the tree to `edit` and then lets go of it.
+    /// `tree` with a step-entered note of `sound` at `pitch` at `at`, a grid step long at velocity
+    /// 127 with no curve, counted. It holds the tree it makes before it lets go of `tree`, unless
+    /// that is the track's (the order of `next_removal`), and the caller passes the tree to `edit`
+    /// and then lets go of it.
     pub(super) fn added(
         &mut self,
         tree: Tree,
-        place: StepCursor,
+        at: StepCursor,
         sound: SoundNumber,
         pitch: u8,
         store: &mut Store<'_>,
     ) -> Tree {
         let note = Note {
-            bar: place.bar,
-            place: place.place / 480 * 480,
-            length: 480,
+            bar: at.bar,
+            place: at.place,
+            length: self.grid(),
             sound,
             pitch,
             velocity: 127,

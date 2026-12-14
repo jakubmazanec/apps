@@ -163,7 +163,7 @@ pub(super) struct Paste {
 }
 
 /// The first key `ticks` ticks from the pattern's start, in bars of `bar_ticks` ticks.
-fn key_at(ticks: u32, bar_ticks: u32) -> Key {
+pub(super) fn key_at(ticks: u32, bar_ticks: u32) -> Key {
     Key::at((ticks / bar_ticks) as u16, (ticks % bar_ticks) as u16)
 }
 

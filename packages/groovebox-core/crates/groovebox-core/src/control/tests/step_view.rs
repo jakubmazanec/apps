@@ -6,6 +6,7 @@ use super::timing::{choose, on_bars, playing_4_bars, timing_cells};
 use super::*;
 use crate::control::lanes::Lane;
 use crate::control::step_view::{GRID_CELLS, LANES_SHOWN};
+use crate::control::steps::sixteenth;
 use crate::control::view::{NotePanel, StepCursor};
 use crate::palette::{NOTE_LOUD, NOTE_MID, NOTE_SOFT};
 use crate::project::pool::{Engine, Sample};
@@ -1237,9 +1238,14 @@ fn cleared_and_added_chain_into_one_tree_and_one_version() {
 
     // SAFETY: as in `Rig::step`, the version producer and the store live only for this block.
     let (mut sent, mut store) = unsafe { (rig.versions.producer(), rig.notes.store()) };
-    let (tree, removed) =
-        rig.control
-            .cleared(0, track_1(&rig), place(0, 4), syn_1, None, &mut store);
+    let (tree, removed) = rig.control.cleared(
+        0,
+        track_1(&rig),
+        sixteenth(place(0, 4), FOUR_FOUR),
+        syn_1,
+        None,
+        &mut store,
+    );
     let tree = rig.control.added(tree, place(0, 5), syn_1, 64, &mut store);
     // `replace`, as `edit` would keep the tree put by hand for undo.
     rig.control.replace(0, 0, tree, 10, &mut sent, &mut store);
@@ -1282,6 +1288,233 @@ fn a_step_acts_on_the_place_it_showed_at_its_press() {
     rig.step(50);
     assert_eq!(notes_in(&rig, track_1(&rig)).len(), 1);
     assert_eq!(rig.control.view.steps, place(1, 18));
+}
+
+/// A note of `sound` in bar 1 at `place`, `length` long, as a step enters it otherwise.
+fn note_at(sound: SoundNumber, place: u16, length: u32) -> Note {
+    Note {
+        place,
+        length,
+        ..entered(0, sound, 60)
+    }
+}
+
+#[test]
+fn a_tap_puts_a_note_on_its_sixteenth_one_grid_step_long() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let syn_1 = rig.synth_on(0);
+
+    // 1/8T and step 2, 1/4 and step 3, 1/64 and step 1.
+    for (sample, grid, step, place) in [(10, 640, 1, 480), (20, 1_920, 2, 960), (30, 120, 0, 0)] {
+        rig.control.project.tracks[0].set(GRID.id, grid);
+        rig.tap(sample, Button::Step(step));
+        rig.step(sample + 5);
+        assert_eq!(
+            rig.control.view.steps,
+            StepCursor { bar: 0, place },
+            "{grid}"
+        );
+    }
+
+    assert_eq!(
+        notes_in(&rig, track_1(&rig)),
+        [
+            note_at(syn_1, 0, 120),
+            note_at(syn_1, 480, 640),
+            note_at(syn_1, 960, 1_920)
+        ]
+    );
+}
+
+#[test]
+fn a_tap_on_a_lit_step_removes_its_sixteenth_at_any_grid() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let syn_1 = rig.synth_on(0);
+    rig.control.project.tracks[0].set(GRID.id, 120);
+    put(
+        &mut rig,
+        0,
+        0,
+        &[480, 600, 960].map(|place| note_at(syn_1, place, 120)),
+    );
+
+    rig.tap(10, Button::Step(1));
+    rig.step(20);
+
+    assert_eq!(notes_in(&rig, track_1(&rig)), [note_at(syn_1, 960, 120)]);
+}
+
+#[test]
+fn left_and_right_move_a_cell_across_bar_lines() {
+    let at = |bar, place| StepCursor { bar, place };
+    let queue = Queue::new();
+    // 7/8 at 1/4: a bar's cells start at 0, 1,920, 3,840 and 5,760, the last 960 ticks long.
+    let mut rig = shaped(&queue, 2, Signature { beats: 7, unit: 8 }, at(0, 0));
+    rig.control.project.tracks[0].set(GRID.id, 1_920);
+
+    for (sample, expected) in [
+        (100, at(0, 1_920)),
+        (200, at(0, 3_840)),
+        (300, at(0, 5_760)),
+        (400, at(1, 0)),
+    ] {
+        assert_eq!(arrow(&mut rig, sample, Button::Right, false), expected);
+    }
+    assert_eq!(arrow(&mut rig, 500, Button::Left, false), at(0, 5_760));
+    // The pattern's last cell holds the cursor.
+    rig.control.view.steps = at(1, 5_760);
+    assert_eq!(arrow(&mut rig, 600, Button::Right, false), at(1, 5_760));
+
+    let queue = Queue::new();
+    let mut rig = shaped(&queue, 1, FOUR_FOUR, at(0, 0));
+    rig.control.project.tracks[0].set(GRID.id, 640);
+    assert_eq!(arrow(&mut rig, 100, Button::Right, false), at(0, 640));
+}
+
+#[test]
+fn a_bars_short_last_cell_takes_the_cursor_and_keeps_its_notes_in_the_bar() {
+    let at = |bar, place| StepCursor { bar, place };
+    // 1/1 in 3/4 and 5/4 and 1/8T in 7/8: the bar's last cell starts here and ends with the bar.
+    for (signature, grid, last) in [
+        (Signature { beats: 3, unit: 4 }, 7_680, 0),
+        (Signature { beats: 5, unit: 4 }, 7_680, 7_680),
+        (Signature { beats: 7, unit: 8 }, 640, 6_400),
+    ] {
+        let queue = Queue::new();
+        let mut rig = shaped(&queue, 2, signature, at(1, 0));
+        let syn_1 = rig.synth_on(0);
+        rig.control.project.tracks[0].set(GRID.id, grid);
+        let next_bar = Note {
+            bar: 1,
+            ..entered(0, syn_1, 60)
+        };
+        put(&mut rig, 0, 0, &[next_bar]);
+
+        assert_eq!(arrow(&mut rig, 100, Button::Left, false), at(0, last));
+        // OK enters a note in the last cell, and CANCEL removes it alone.
+        rig.tap(200, Button::Ok);
+        rig.step(210);
+        assert_eq!(
+            notes_in(&rig, track_1(&rig)),
+            [note_at(syn_1, last, grid as u32), next_bar],
+            "{grid}"
+        );
+        rig.tap(300, Button::Cancel);
+        rig.step(310);
+        assert_eq!(notes_in(&rig, track_1(&rig)), [next_bar], "{grid}");
+        assert_eq!(arrow(&mut rig, 400, Button::Right, false), at(1, 0));
+    }
+}
+
+#[test]
+fn shift_and_an_arrow_jump_a_page_of_sixteenths() {
+    let at = |bar, place| StepCursor { bar, place };
+    let queue = Queue::new();
+    // 5/4 at 1/32: a bar's second page is 1,920 ticks long, its last cell at 9,360.
+    let mut rig = shaped(&queue, 2, Signature { beats: 5, unit: 4 }, at(0, 2_400));
+    rig.control.project.tracks[0].set(GRID.id, 240);
+
+    assert_eq!(arrow(&mut rig, 100, Button::Right, true), at(0, 9_360));
+    assert_eq!(arrow(&mut rig, 200, Button::Right, true), at(1, 1_680));
+    assert_eq!(arrow(&mut rig, 300, Button::Left, true), at(0, 9_360));
+}
+
+#[test]
+fn ok_on_an_empty_cell_enters_a_note_of_the_cell() {
+    let queue = Queue::new();
+    let mut rig = shaped(&queue, 1, FOUR_FOUR, StepCursor { bar: 0, place: 240 });
+    let syn_1 = rig.synth_on(0);
+    rig.control.project.tracks[0].set(GRID.id, 240);
+
+    rig.tap(10, Button::Ok);
+    rig.step(20);
+
+    assert_eq!(notes_in(&rig, track_1(&rig)), [note_at(syn_1, 240, 240)]);
+}
+
+#[test]
+fn ok_and_cancel_act_on_the_notes_that_start_in_the_cell() {
+    let queue = Queue::new();
+    let mut rig = shaped(&queue, 1, FOUR_FOUR, place(0, 0));
+    let syn_1 = rig.synth_on(0);
+    rig.control.project.tracks[0].set(GRID.id, 1_920);
+    put(&mut rig, 0, 0, &[entered(2, syn_1, 60)]);
+    rig.step(5);
+
+    // At 1/4 the note at 960 starts in the cursor's cell.
+    rig.tap(10, Button::Ok);
+    rig.step(20);
+    assert_eq!(
+        rig.control.view.note_panel,
+        Some(NotePanel {
+            item: 0,
+            from: place(0, 0)
+        })
+    );
+    rig.tap(30, Button::Cancel);
+    rig.step(40);
+    assert_eq!(rig.control.view.note_panel, None);
+    assert_eq!(notes_in(&rig, track_1(&rig)), [entered(2, syn_1, 60)]);
+    rig.tap(50, Button::Cancel);
+    rig.step(60);
+    assert_eq!(notes_in(&rig, track_1(&rig)), []);
+
+    // At 1/64 a note at 0 lies in the cursor's sixteenth but not in its cell at 120.
+    let queue = Queue::new();
+    let mut rig = shaped(&queue, 1, FOUR_FOUR, StepCursor { bar: 0, place: 120 });
+    let syn_1 = rig.synth_on(0);
+    rig.control.project.tracks[0].set(GRID.id, 120);
+    put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
+    rig.tap(10, Button::Ok);
+    rig.step(20);
+    assert_eq!(
+        notes_in(&rig, track_1(&rig)),
+        [entered(0, syn_1, 60), note_at(syn_1, 120, 120)]
+    );
+}
+
+#[test]
+fn the_cursor_shows_the_cell_its_place_lies_in() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.control.project.tracks[1].set(GRID.id, 1_920);
+
+    rig.tap(10, Button::Step(1));
+    rig.step(20);
+    assert_eq!(rig.control.view.steps, place(0, 1));
+    // T2 is at 1/4.
+    rig.tap(30, Button::T2);
+    rig.step(40);
+    assert_eq!(rig.control.cursor_at(40), place(0, 0));
+    rig.tap(50, Button::T1);
+    rig.step(60);
+    assert_eq!(rig.control.cursor_at(60), place(0, 1));
+
+    // T1's GRID turned to 1/4 on PATTERN's Timing page, and back to 1/16.
+    rig.menu(70, 8);
+    rig.turn(80, 1, 4);
+    rig.step(90);
+    assert_eq!(rig.control.grid(), 1_920);
+    assert_eq!(rig.control.cursor_at(90), place(0, 0));
+    rig.turn(100, 1, -4);
+    rig.step(110);
+    assert_eq!(rig.control.cursor_at(110), place(0, 1));
+}
+
+#[test]
+fn a_hit_under_a_held_step_adds_a_note_one_grid_step_long() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let syn_1 = rig.synth_on(0);
+    rig.control.project.tracks[0].set(GRID.id, 240);
+    rig.press(10, Button::Step(2));
+
+    rig.hit(20, 0, 100);
+    rig.step(30);
+
+    assert_eq!(notes_in(&rig, track_1(&rig)), [note_at(syn_1, 960, 240)]);
 }
 
 #[test]

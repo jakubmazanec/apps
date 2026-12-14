@@ -73,9 +73,10 @@ use roll::{HIGHEST, ROLL_COLUMNS, ROLL_PIXELS};
 use samples::Deleting;
 use save::Save;
 use step_view::{
-    CELL, GRID_CELLS, LANES_SHOWN, PAGE, PAGE_TICKS, cell_of, cells, column_ticks, grid_left,
-    grid_step, note_end, place_of,
+    CELL, GRID_CELLS, LANES_SHOWN, PAGE_TICKS, cell_of, cells, column_ticks, grid_left, grid_step,
+    layout, note_end,
 };
+use steps::grid_keys;
 use undo::Kept;
 use view::{
     Cursor, PatternAction, Pick, Picker, Question, Screen, StepCursor, View, menu_tiles, moved,
@@ -2228,13 +2229,14 @@ impl Control {
     /// is held. SHIFT + an arrow does nothing outside STEP and ROLL, and left and right do nothing
     /// on a page of one column, but on FX Chain's tiles move the cursor's slot, stopping at slots 1
     /// and 6 (S15). None of them gets here while MENU or PAGE is held (`press`). STEP and ROLL have
-    /// no page, and - and + do nothing there. Their left and right move the cursor one sixteenth,
-    /// over dark cells into the next or previous bar, and with SHIFT a page of 16 cells to the same
-    /// place on that page or its last sixteenth where it is shorter; a move that would leave the
-    /// pattern does nothing. They start from the cursor as shown (`cursor_at`), and one into
-    /// another bar stops following, the cursor keeping that bar. STEP's up and down select the
-    /// sound of the lane a lane above or below, SHIFT 12 lanes, stopping at the first and last, as
-    /// a hit of a pad selects it or as POOL selects a sound (S9). ROLL's move its pitch a semitone
+    /// no page, and - and + do nothing there. Their left and right move the cursor from the cell it
+    /// shows to the next or the previous, over bar lines, and with SHIFT a page of 16 sixteenths to
+    /// the same place on that page or the bar's last cell where it is shorter; a move that would
+    /// leave the pattern does nothing (S5). They start from the cursor as shown (`cursor_at`), keep
+    /// the start of the cell they land on, and one into another bar stops following, the cursor
+    /// keeping that bar. STEP's up and down select the sound of the lane a lane above or below,
+    /// SHIFT 12 lanes, stopping at the first and last, as a hit of a pad selects it or as POOL
+    /// selects a sound (S9). ROLL's move its pitch a semitone
     /// up or down, SHIFT 12, stopping at G9 and C-1. In the NOTE panel up and down move its cursor
     /// one item, stopping at Pitch and Position, and - and + change the item under it by a click
     /// (`turn_held`), a fine one while SHIFT is held; SHIFT + up or down, left and right do nothing
@@ -2316,30 +2318,33 @@ impl Control {
             match button {
                 Button::Left | Button::Right => {
                     let signature = self.project.signature;
+                    let (grid, bar_ticks) = (self.grid(), signature.bar_ticks());
+                    let bars =
+                        u32::from(self.project.patterns[usize::from(self.project.pattern)].bars);
                     let cursor = self.cursor_at(sample);
-                    let cell = cell_of(cursor, signature, 480);
-                    let total = cells(
-                        self.project.patterns[usize::from(self.project.pattern)].bars,
-                        signature,
-                        480,
-                    );
+                    let (bar, place) = (u32::from(cursor.bar), u32::from(cursor.place));
+                    // The start of a bar's last cell, short where the grid does not divide the
+                    // bar (S4).
+                    let last = (bar_ticks - 1) / grid * grid;
+                    let bar_pages = layout(StepCursor { bar: 1, place: 0 }, signature);
+                    // Every grid divides a page, so a page from a cell's start is a cell's start.
                     // A page may be shorter than 16 sixteenths: its dark cells land on its last.
-                    let jumped = |cell: u32| StepCursor {
-                        bar: (cell / cells(1, signature, 480)) as u16,
-                        place: ((cell % cells(1, signature, 480)).min(signature.sixteenths() - 1)
-                            * 480) as u16,
-                    };
+                    let landed = |tick: u32| (tick / bar_pages, (tick % bar_pages).min(last));
+                    let tick = layout(cursor, signature);
                     let target = match (button == Button::Left, shift) {
-                        (true, false) => (0..cell)
-                            .rev()
-                            .find_map(|cell| place_of(cell, signature, 480)),
-                        (false, false) => {
-                            (cell + 1..total).find_map(|cell| place_of(cell, signature, 480))
-                        }
-                        (true, true) => cell.checked_sub(PAGE).map(jumped),
-                        (false, true) => (cell + PAGE < total).then(|| jumped(cell + PAGE)),
+                        (true, false) if place > 0 => Some((bar, place - grid)),
+                        (true, false) => bar.checked_sub(1).map(|bar| (bar, last)),
+                        (false, false) if place + grid < bar_ticks => Some((bar, place + grid)),
+                        (false, false) => (bar + 1 < bars).then_some((bar + 1, 0)),
+                        (true, true) => tick.checked_sub(PAGE_TICKS).map(landed),
+                        (false, true) => Some(tick + PAGE_TICKS)
+                            .filter(|&tick| tick < bars * bar_pages)
+                            .map(landed),
                     }
-                    .unwrap_or(cursor);
+                    .map_or(cursor, |(bar, place)| StepCursor {
+                        bar: bar as u16,
+                        place: place as u16,
+                    });
                     self.view.following &= target.bar == cursor.bar;
                     self.view.steps = target;
                 }
@@ -3283,7 +3288,14 @@ impl Control {
                 if matches!(self.view.screen, Screen::Step | Screen::Roll) =>
             {
                 let (pattern, place) = self.cancel_at;
-                self.remove_notes(pattern, place, self.cell_pitch(), sample, versions, store);
+                self.remove_notes(
+                    pattern,
+                    grid_keys(place, self.grid(), self.project.signature),
+                    self.cell_pitch(),
+                    sample,
+                    versions,
+                    store,
+                );
             }
             (Button::Copy, release) => match (self.copying.take(), release) {
                 (Some(Copying::Pads(set)), _) if set.len() == 0 => self.nothing_to_copy(),
