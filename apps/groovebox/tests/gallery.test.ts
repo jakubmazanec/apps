@@ -34,6 +34,7 @@ describe('the gallery', () => {
           'copy-paste/',
           'delay/',
           'erase/',
+          'grid/',
           'menu-and-pages/',
           'metronome/',
           'mix/',
