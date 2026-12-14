@@ -80,12 +80,12 @@ are instant and cannot fail for room **(owner's choice)**.
 ## The project and its parts
 
 **The project** holds, as the earlier specs decided: the pool of sounds; four tracks; the patterns;
-the tempo, time signature, GRID, SWING and QUANTIZE; the master level; and where you were (see "What
-a project remembers"). A device holds at most `projects` (999) of them, a budget-profile number
+the tempo, time signature, SWING and QUANTIZE; the master level; and where you were (see "What a
+project remembers"). A device holds at most `projects` (999) of them, a budget-profile number
 **(owner's choice, 2026-12-05)**.
 
 **A track** holds its 12 pads, its selected sound, pad mode and octave, its six effect slots (each a
-type and its parameters), its level and its mute.
+type and its parameters), its level, its mute and its GRID (Groove), saved in the track's pairs.
 
 **A sound** has a number that is unique within the project and never reused while the project lives,
 even after a delete **(my call)**, so a number in any file or on any screen only ever meant one
@@ -169,7 +169,8 @@ which promises "everything will still be there, exactly as you left it":
 - each track's selected pad, an empty one too, or the sound picked on POOL when it sits on none of
   the track's pads **(owner's choice, 2026-12-04)**, pad mode and octave;
 - the current screen and each screen's page;
-- the STEP and ROLL cursor (bar, step and each screen's row) and view;
+- the STEP and ROLL cursor (bar, its place in ticks from the bar's start and each screen's row) and
+  view, whose left edge is also counted in ticks;
 - the sample picker's folder.
 
 Reopen a project, or restart the browser, and you see what you left: the same screen, bar and sound
@@ -553,9 +554,9 @@ Project numbers are never reused: NEW and COPY take the next number, the larger 
 next number and the highest folder plus 1 (Workflow A's "next number"), and the settings are saved
 at once with the number after it. The number is written inside the project file too, and a copy
 writes its own number there, not the one it was copied from. The project file holds the pool, the
-pads, each track's effects and mix, tempo, signature, QUANTIZE, the master level and each pattern's
-record: internal number, position, length, "changed" and note count. GRID and SWING join the list
-with their features. It is a few kilobytes; a pattern file is 16 bytes per note plus its curves. The
+pads, each track's effects, mix and GRID, tempo, signature, QUANTIZE, the master level and each
+pattern's record: internal number, position, length, "changed" and note count. SWING joins the list
+with its feature. It is a few kilobytes; a pattern file is 16 bytes per note plus its curves. The
 PROJECT screen is drawn from the folder names and the start of each project file; a name chunk is
 reserved for typed names later.
 

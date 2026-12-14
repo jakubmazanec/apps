@@ -34,8 +34,8 @@ others.
 
 - **The step buttons are always one bar.** Each button is a sixteenth, and every bar starts on
   button 1.
-- **One grid** decides where entered notes land and what recording snaps to, as the EP-133's note
-  interval does.
+- **One grid for each track** decides where entered notes land and what recording snaps to, as the
+  EP-133's note interval does.
 - **STEP and ROLL work the same.** Only their rows differ: sounds on STEP, pitches on ROLL.
 - **Everything acts on the selected sound,** on STEP and ROLL as on the step buttons.
 - **The strip only shows what the encoders do,** and nothing else; it is empty where they hold
@@ -58,9 +58,9 @@ The sections below mark which points the owner chose.
 | Patterns       | Up to 999; 1–16 always exist and switch with SHIFT + step; a switch waits for the end of the pattern     |
 | Time signature | 1 to 16 over 4 or 8, per project; a pattern is a whole number of bars                                    |
 | Step buttons   | One bar of sixteenths for the selected sound; a long bar continues on a short second page                |
-| Grid           | One setting for step entry, quantize and later note repeat and the arpeggiator; 1/16 in version 1        |
+| Grid           | Each track's: step entry, quantize and later note repeat and the arpeggiator; a new track is at 1/16     |
 | Tempo          | Per project, 30 to 300 BPM; holding TEMPO shows the timing strip, a tap turns the metronome on or off    |
-| STEP and ROLL  | One scrolling view at a fixed scale; rows are sounds on STEP and pitches on ROLL                         |
+| STEP and ROLL  | One scrolling view at a fixed scale for each grid; rows are sounds on STEP and pitches on ROLL           |
 | Cursor         | A cell; OK adds a note or opens the NOTE panel, CANCEL removes                                           |
 | Editing        | Hold a step for the NOTE strip: pitch, velocity, length and position                                     |
 | Recording      | REC drops in and out while playing and arms when stopped; overdub; quantize to the nearest grid position |
@@ -90,8 +90,6 @@ in it may get in their way.
 - **Step extras:** probability or conditions, ratchets and micro-timing.
 - **When a pattern switch happens:** at once or at the end of the pattern, as a choice.
 - **Scales and chords** in KEYS mode.
-- **A changeable grid** from 1/1 to 1/64, triplets included. Whether it belongs to the project or to
-  each track is decided then.
 - **Note repeat and an arpeggiator,** at the grid's rate.
 - **Automation:** knob movements recorded into the pattern; see "Automation, later".
 - **Randomization** of note values, applied as the pattern plays as deviations from the stored note.
@@ -172,21 +170,24 @@ Rejected:
 
 **(owner's choice)**, like the EP-133's TIMING note interval.
 
-- One setting, GRID, decides:
-  - where a step-entered note lands: the first grid position inside the button's sixteenth;
+- Each track's GRID (Groove) decides:
+  - where a step-entered note lands: the start of the button's sixteenth;
   - what recording with quantize on snaps to;
   - how long a step-entered note is: one grid step;
   - later, the rate of note repeat and the arpeggiator, and what swing works on.
 - Changing it never moves a stored note.
-- Grid positions are counted from the start of each bar.
-- Version 1 fixes it at 1/16. GRID is an item that reads "Grid" and "1/16" with its bar unfilled,
-  and turns, − and + and OK leave it alone. It becomes an entry of the master list (Foundation) when
-  it can change; until then there is nothing to store. Later it ranges from 1/1 to 1/64, triplets
-  included; every value is a whole number of ticks (1/16 is 480, 1/8 triplets 640, 1/64 120).
-- Once it can change, buttons whose sixteenth holds no grid position are dark and do nothing: at 1/4
-  only buttons 1, 5, 9 and 13 work, and at 1/8 triplets buttons 4, 8, 12 and 16 are dark. With a
-  grid finer than 1/16 a button holds several positions. A press uses the first; the others are
-  reached with the cursor, by recording, with POSITION or, later, with ratchets.
+- Grid positions are counted from the start of each bar. A bar the grid does not divide ends its
+  last cell with the bar, so that cell is shorter than a grid step: 1/4 in 7/8 or 1/1 in 3/4.
+- GRID is a track entry of the master list (Foundation); a new project starts every track at 1/16.
+  It ranges from 1/1 to 1/64, triplets included; every value is a whole number of ticks, which is
+  also its permanent key (Foundation), and they are ordered by length, as DELAY_TIME's choices are:
+  1/64T 80, 1/64 120, 1/32T 160, 1/32 240, 1/16T 320, 1/16 480, 1/8T 640, 1/8 960, 1/4T 1,280, 1/4
+  1,920, 1/2T 2,560, 1/2 3,840 and 1/1 7,680. A turn to the right lengthens it.
+- **Every step button works at every grid (owner's choice, 2026-12-13).** A tap puts its note on its
+  own sixteenth, one grid step long, at every grid, triplets included (owner's choice, 2026-12-14):
+  at 1/8T step 2 puts a note at 480 ticks, 640 long. The light under the music runs over all 16
+  buttons at every grid. Triplet positions and positions between sixteenths are reached with the
+  cursor on STEP or ROLL, or by recording with quantize on.
 
 ### Changing the signature or the length
 
@@ -274,8 +275,8 @@ stray press stop the music, and SHIFT + PLAY covers listening from a bar.
 - **Held:** the strip shows TEMPO, GRID, SWING and QUANTIZE, the PATTERN screen's TIMING page, from
   any screen, and the encoders hold those items there. Letting go brings back what was there. A turn
   moves the value; the cursor moves to the item where the screen shows the TIMING page and stays
-  everywhere else, since the item is not there to move to. In version 1 GRID shows 1/16 and does
-  nothing, and SWING is empty.
+  everywhere else, since the item is not there to move to. GRID shows the current track's grid; in
+  version 1 SWING is empty.
 - **Dropped,** press and release alike, while a picker or a question is open: it neither turns the
   metronome on or off nor brings the timing strip.
 - **A tap** turns the metronome on or off. It acts when you let go, and only if the press was short
@@ -356,31 +357,39 @@ row per pitch. Everything else in this section works the same on both.
 
 ### The view
 
-- **One long view that scrolls,** at a fixed scale: a sixteenth always takes the same width and
-  every row has the same height. The view fills the screen's width with as many bars as fit, for
-  example 1.5 bars.
-- **A cell is one grid step wide,** so in version 1 a cell is a sixteenth. With a coarser grid later
-  the cells get wider, with a finer one narrower.
+- **One long view that scrolls,** at a fixed scale for each grid (Groove): on one grid a sixteenth
+  always takes the same width and every row has the same height. The view fills the screen's width
+  with as many bars as fit, for example 1.5 bars. Its left edge is kept as a time, not as a number
+  of columns, so when the scale changes, by selecting a track with another grid or by turning GRID,
+  the view keeps the moment at its left edge, rounded down to a whole column (Look), and the
+  cursor's cell is then brought into sight as below.
+- **A cell is one grid step wide,** a sixteenth at 1/16; a coarser grid makes the cells wider and a
+  finer one narrower. Where the grid does not divide a bar, the bar's last cell ends with the bar.
 - **The bar the step buttons show** is drawn slightly lighter.
 - How many pixels a sixteenth takes, and so how much fits, is the Look spec's choice.
 
 ### The cursor
 
-- **The cursor is a cell:** one row and one grid step.
-- **Left and right** move one grid step, over the dark cells at a bar's end into the next or
-  previous bar, and stop at the pattern's first and last sixteenth. An arrow starts from the cursor
-  as it shows when the arrow is pressed: while following, from the bar playing. One that moves the
-  cursor into another bar stops following, and the cursor keeps that bar.
+- **The cursor is a cell:** one row and one grid step. It keeps its place in ticks from its bar's
+  start and shows, and acts on, the grid step of the current track's grid that this place lies in.
+  Selecting a track with another grid, or turning GRID, changes only which cell shows, so coming
+  back finds the old place.
+- **Left and right** move from the shown cell to the next or the previous one, over the dark cells
+  at a bar's end into the next or previous bar, and stop at the pattern's first and last cell. An
+  arrow starts from the cursor as it shows when the arrow is pressed: while following, from the bar
+  playing. One that moves the cursor into another bar stops following, and the cursor keeps that
+  bar.
 - **Up and down** move one row and stop at the first and last. On STEP that is the next lane: a pad
   lane selects its pad as hitting it would (an empty pad too) and an extra lane selects its sound,
   which is on no pad; this is also how a lane whose sound is on no pad is reached. On ROLL it is one
   semitone.
-- **SHIFT + left or right** jumps a page of 16 cells, the bar's page or a page of a long bar: to the
-  same place on that page, or to its last sixteenth where that page is shorter. In 5/4, from the
-  fourth sixteenth of the first page the jump lands on the fourth of the short second page, the
-  bar's last; from the fifth or any later one it lands on that same last sixteenth. A jump past the
-  pattern's first or last cell does nothing. **SHIFT + up or down** jumps 12 rows and stops at the
-  first and last: an octave on ROLL, and between the pad lanes and the extra lanes on STEP.
+- **SHIFT + left or right** jumps a page of 16 sixteenths (7,680 ticks), the bar's page or a page of
+  a long bar: to the same place on that page, or to the bar's last cell where that page is shorter.
+  In 5/4, from the fourth sixteenth of the first page the jump lands on the fourth of the short
+  second page, the bar's last; from the fifth or any later one it lands on that same last sixteenth.
+  A jump past the pattern's first or last cell does nothing. **SHIFT + up or down** jumps 12 rows
+  and stops at the first and last: an octave on ROLL, and between the pad lanes and the extra lanes
+  on STEP.
 - **The cursor never leaves the screen.** When it lands on the last visible cell and more cells
   follow, the view moves on by whole beats until that cell is before the last one; when it lands on
   the first visible cell and cells precede, the view moves back by whole beats until it is after the
@@ -389,17 +398,17 @@ row per pitch. Everything else in this section works the same on both.
   the next bar. The view never starts before the first cell or lane and never ends past the last; a
   pattern narrower than the grid starts at its first cell. The cursor does not wrap round.
 - **The step buttons show the bar, or the page, the cursor is in.**
-- **STEP and ROLL share the cursor's bar and step,** so switching between them keeps your place;
+- **STEP and ROLL share the cursor's bar and place,** so switching between them keeps your place;
   each keeps its own row **(my call)**.
 - **On STEP the cursor's lane is the selection's:** the selected pad's lane, or the selected sound's
   extra lane. A pad hit, T1–T4 and a sound selected on POOL therefore move the cursor, and STEP
   keeps only which lane and cell its view starts at.
 - **Using a control moves the cursor to what it acts on,** as using an encoder does in Workflow A.
-  Pressing a step moves the cursor to that step, scrolling if needed. Hitting a pad in PADS mode
-  moves the STEP cursor to its lane. Keys in KEYS mode do not move the ROLL cursor, since playing a
-  melody would make the view jump about.
-- **T1–T4** show that track. The cursor keeps its bar and step and moves to the new track's selected
-  sound.
+  Pressing a step puts the cursor's place on that step's sixteenth, scrolling if needed. Hitting a
+  pad in PADS mode moves the STEP cursor to its lane. Keys in KEYS mode do not move the ROLL cursor,
+  since playing a melody would make the view jump about.
+- **T1–T4** show that track. The cursor keeps its bar and place and moves to the new track's
+  selected sound.
 - **− and +** do nothing on a cell: a cell has no value that moves by a click, and OK and CANCEL are
   what act on it.
 
@@ -427,9 +436,10 @@ row per pitch. Everything else in this section works the same on both.
 
 - A vertical line that moves with the music.
 - An outline on the cursor's cell.
-- A thin line at each beat as the signature counts them: every 4 cells in 4/4, every 2 in 7/8.
+- A thin line at each beat as the signature counts them: at 1/16 every 4 cells in 4/4, every 2 in
+  7/8.
 - The bar the step buttons show, slightly lighter.
-- Dark cells after the end of a bar shorter than 16 sixteenths, as on the buttons.
+- Dark cells after the end of a bar shorter than 16 sixteenths.
 
 ### Alternatives rejected
 
@@ -562,8 +572,9 @@ there. A step is lit when the selected sound has a note starting in its sixteent
 
 - the current pattern and track, and the bar the cursor is in;
 - the selected sound;
-- the first grid position in the button's sixteenth, one grid step long: with the grid at 1/16 its
-  place in the bar is the sixteenth, counted from 0, times 480 ticks, and its length is 480 ticks;
+- the start of the button's sixteenth, one grid step long; with OK, the cell's start (see "The
+  cursor on cells"): with the grid at 1/16 its place in the bar is the sixteenth, counted from 0,
+  times 480 ticks, and its length is 480 ticks;
 - full velocity, as with the VELOCITY switch off, so the sound plays exactly as set: 127;
 - no pressure;
 - its pitch:
@@ -597,21 +608,26 @@ go brings back what the strip showed before.
   choice)**, as every counted value does.
 - **VELOCITY** runs from 1 to 127 **(my call)** and moves one per click, SHIFT too **(owner's
   choice)**.
-- **LENGTH,** one grid step per click, 16 times finer with SHIFT, as for every smooth value: while
-  the grid is 1/16, 480 ticks a click and 30 with SHIFT. It runs from 30 ticks, one SHIFT click, to
-  one bar of the signature, as the EP-133's runs from one tick to one bar **(owner's choice)**. It
-  is written as the shortened fraction of a whole note: 1/16, 1/8, 3/16, 1/4 and on to 1/1, up to
-  2/1 in an 8/4 bar; a length between steps is shortened as far as it goes, so 510 ticks is 17/256
-  and 60 is 1/128 **(owner's choice)**. A fraction of a whole note also stays exact when triplet
-  grids come.
+- **LENGTH,** one grid step per click, 16 times finer with SHIFT, as for every smooth value, rounded
+  half up to whole ticks (at 1/64, 120 ticks divided by 16 is 7.5, so a SHIFT click is 8): while the
+  grid is 1/16, 480 ticks a click and 30 with SHIFT. At every grid it runs from 30 ticks, one SHIFT
+  click at 1/16, to one bar of the signature, as the EP-133's runs from one tick to one bar
+  **(owner's choice)**. It is written as the shortened fraction of a whole note: 1/16, 1/8, 3/16,
+  1/4 and on to 1/1, up to 2/1 in an 8/4 bar; a length between steps is shortened as far as it goes,
+  so 510 ticks is 17/256 and 60 is 1/128 **(owner's choice)**. A fraction of a whole note also stays
+  exact when triplet grids come.
 - **POSITION,** one grid step per click, SHIFT too **(my call)**, so a note can move onto another
   step; the edit follows the note, not the button. It reads as the number of grid steps the notes
   lie from the sixteenth their step showed when it went down: "+0", "+1", "−2", with the minus sign
   of signed values **(my call)**. A note moves through the pattern's grid positions in order, bar
-  after bar and over dark cells, between the pattern's first and last; each held step then stands
-  for the sixteenth its notes moved to and edits every note of the sound there **(my call)**. Finer
-  positions belong to micro-timing, which comes later, so in version 1 a note's time is set by hand
-  only on the grid. Times off the grid come only from recording with quantize off.
+  after bar and over dark cells, between the pattern's first and last, keeping its ticks past its
+  grid position as far as its new cell allows; each held step stands for 480 ticks from its place,
+  its sixteenth when it went down, and its place moves with its notes, so it keeps editing the same
+  notes even at a grid finer than 1/16. A turn stops where a held step's first or last tick, notes
+  there or not, reaches the pattern's first or last grid step. Held steps whose ticks overlap edit a
+  shared note once **(my call)**. Finer positions belong to micro-timing, which comes later, so in
+  version 1 a note's time is set by hand only on the grid. Times off the grid come only from
+  recording with quantize off.
 - **Several notes,** such as a chord, several notes in one sixteenth or several held steps, change
   by the same amount. Values that differ show as a range, as on Push and Maschine: the lowest and
   the highest joined by an en dash, such as "C3–E3", "60–100", "1/16–1/8" and "−1–+2" **(my call)**.
@@ -633,22 +649,21 @@ clashes with holding several steps, and LENGTH covers it.
 **(owner's choice)**
 
 - **OK on an empty cell** adds a note: the lane's sound on STEP, the selected sound at the cursor's
-  pitch on ROLL. On STEP a cell is empty when the lane's sound has no note starting in its
-  sixteenth, and the note is the one a step's tap enters (see "What a step-entered note gets"), in
-  the bar and sixteenth the cursor shows, in the cursor's lane. On ROLL a cell is one pitch: it is
-  empty when the selected sound has no note of the row's pitch starting in its sixteenth, whatever
-  other sounds have there, and the note is a step-entered one at that pitch. It is refused with NOT
-  ENOUGH MEMORY when it does not fit, as every step entry is. On the lane of an empty pad, and on
-  ROLL with no selected sound, OK does nothing.
+  pitch on ROLL. On STEP a cell is empty when the lane's sound has no note starting in the cell, and
+  the note is the one a step's tap enters (see "What a step-entered note gets"), in the bar and cell
+  the cursor shows, in the cursor's lane. On ROLL a cell is one pitch: it is empty when the selected
+  sound has no note of the row's pitch starting in the cell, whatever other sounds have there, and
+  the note is a step-entered one at that pitch. It is refused with NOT ENOUGH MEMORY when it does
+  not fit, as every step entry is. On the lane of an empty pad, and on ROLL with no selected sound,
+  OK does nothing.
 - **OK on a cell with notes** opens the NOTE panel: on STEP where the selected sound has notes
-  starting in the cell's sixteenth, whatever their pitch, and on ROLL where it has notes of the
-  row's pitch.
+  starting in the cell, whatever their pitch, and on ROLL where it has notes of the row's pitch.
 - **CANCEL on a cell with notes** removes them: on STEP every note of the lane's sound that starts
-  in the cell's sixteenth, whatever its pitch; on ROLL the selected sound's notes of the row's pitch
-  that start in it. Like every button that also does something when held, its tap acts when you let
-  go, on the cell the cursor showed when CANCEL went down, so a bar line between the press and the
-  release moves nothing, and a tap cannot change the row. On an empty cell it does nothing. A
-  removal works even when memory is nearly full, as every removal does (Project model).
+  in the cell, whatever its pitch; on ROLL the selected sound's notes of the row's pitch that start
+  in it. Like every button that also does something when held, its tap acts when you let go, on the
+  cell the cursor showed when CANCEL went down, so a bar line between the press and the release
+  moves nothing, and a tap cannot change the row. On an empty cell it does nothing. A removal works
+  even when memory is nearly full, as every removal does (Project model).
 - **With a picker or a question open** OK and CANCEL act on that instead (Workflow A).
 
 ### The NOTE panel
@@ -735,10 +750,11 @@ no way to arm and then start at a moment you choose, for example from the cursor
 - **Velocity** from the hit when VELOCITY is on, full when it is off.
 - **Pressure** as played, and **length** as held: the note's end less its hit, both corrected for
   the output delay (Foundation), so the delay does not change it. A note is at least 1 tick long.
-- **Quantize on,** the default: the start snaps to the nearest grid position, so a hit slightly
-  early lands on the step it was aimed at, and a hit exactly halfway between two positions lands on
-  the later one. The length stays as played: the note moves, it does not stretch. The stored note is
-  quantized for good.
+- **Quantize on,** the default: the start snaps to the nearest grid position of the current track's
+  grid, counted from each bar's start, the next bar's start included, so a hit slightly early lands
+  on the step it was aimed at, and a hit exactly halfway between two positions lands on the later
+  one. The count-in's bar counts the same way. The length stays as played: the note moves, it does
+  not stretch. The stored note is quantized for good.
 - **Quantize off:** the start is kept exactly as played, corrected for the output delay
   (Foundation).
 - **A hit just before the loop restarts,** whose nearest grid position is the pattern's start, snaps
@@ -1070,9 +1086,9 @@ MENU + 9. Its pages, picked with PAGE + step as on every screen:
     that one's number wait instead; an undo that brings the deleted pattern back drops that switch
     and the deleted pattern plays on **(my call)**. The number shown is a pattern's position; each
     pattern also carries an internal number that never changes and is never reused (Project model).
-- **LENGTH** belongs to the current pattern; TEMPO, SIGNATURE, GRID, SWING and QUANTIZE to the
-  project **(my call for GRID, SWING and QUANTIZE)**. Screens are grouped by use, not by where a
-  value is saved, as on MIX.
+- **LENGTH** belongs to the current pattern and GRID to the current track (Groove); TEMPO,
+  SIGNATURE, SWING and QUANTIZE to the project **(my call for SWING and QUANTIZE)**. Screens are
+  grouped by use, not by where a value is saved, as on MIX.
 
 ## Controls and bindings
 
@@ -1184,7 +1200,7 @@ TEMPO, and screens 11 to 16.
 On top of Foundation's and Workflow A's testing:
 
 - **Ordinary tests** for every action and rule:
-  - placing step-entered notes on the grid, and which buttons are dark;
+  - placing step-entered notes on the grid;
   - pages of long bars;
   - signature and length changes keeping each note's bar and place, deleting what no longer fits,
     and their questions;
@@ -1308,8 +1324,8 @@ from a bullet below, the target spec's current text holds.
 - **Project model:**
   - stores up to 999 patterns, with 1 to 16 always present and cheap while empty, each with its
     notes, its length and whether it has ever been changed;
-  - stores the tempo, the time signature, GRID, SWING and QUANTIZE with the project, and reads the
-    signature as "this pattern's signature";
+  - stores the tempo, the time signature, SWING and QUANTIZE with the project and GRID with each
+    track, and reads the signature as "this pattern's signature";
   - stores notes as plain data (time and length in ticks, pitch, velocity, pressure curve and
     sound), and adds, replaces and removes notes while the pattern loops;
   - sizes one level of undo and tells the workflow when an action is too big to keep;

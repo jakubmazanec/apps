@@ -47,8 +47,12 @@ for what the EP-133 lacks (2026-12-12). In short:
 
 - **Each track has its own grid (owner's choice).** It decides, for its track, what Workflow B's
   GRID decides: where a step-entered note lands and how long it is, what recording with quantize on
-  snaps to, which step buttons are dark, the speed of note repeat and the arpeggiator, and what
-  swing works on. Changing it never moves a stored note (Workflow B).
+  snaps to, the speed of note repeat and the arpeggiator, and what swing works on. Changing it never
+  moves a stored note (Workflow B).
+- **Every step button works at every grid (owner's choice, 2026-12-13):** a tap puts its note on its
+  own sixteenth, one grid step long, triplet grids included (owner's choice, 2026-12-14). Triplet
+  positions and positions between sixteenths are reached with the cursor on STEP or ROLL, or by
+  recording with quantize on.
 - **Values (approved proposal):** 1/1, 1/2, 1/4, 1/8, 1/16, 1/32 and 1/64, and the triplets 1/2T,
   1/4T, 1/8T, 1/16T, 1/32T and 1/64T, written as on the EP-133. Each is a whole number of ticks (480
   to a sixteenth): 7,680, 3,840, 1,920, 960, 480, 240 and 120; 2,560, 1,280, 640, 320, 160 and 80. A
@@ -83,7 +87,8 @@ number of pixels and at least 8 px wide:
 
 Rejected: a fixed scale with cells as narrow as the grid (2 px at 1/64, uneven triplet cells, no
 room for the marks below); cells that stay a sixteenth wide with a 1 px mark for the cursor's
-position inside (a 1/64 roll would show as blocks labelled "4", hiding its rhythm).
+position inside (a 1/64 roll would show as blocks labelled "4", hiding its rhythm); buttons whose
+sixteenth holds no grid position going dark (Workflow B's first rule).
 
 ## Swing
 
@@ -367,8 +372,9 @@ This reverses Workflow B's rejection of tap tempo, as the version 2 overview dec
 
 **(approved proposal)**
 
-- **Saved projects.** The project file changes, so under version 2's rule projects saved before
-  Groove can no longer be opened, only deleted.
+- **Saved projects.** The grid needs no new format, as GRID travels in each track's pairs; the
+  note's new fields bring the change, so under version 2's rule projects saved before Groove can no
+  longer be opened, only deleted.
 - **Hardware.** REPEAT makes 23 function buttons; where it sits is Look's and the enclosure's job.
   In the browser it gets a free computer key, which the plan names for the owner to check.
 - **Room in each note.** CONDITION (41 values), RATCHET (8) and SHAPE (3) need 11 bits, and a note
@@ -412,7 +418,9 @@ As in version 1:
 ## Plans
 
 Once this spec is approved, the split into plans is proposed to the owner. The grid comes first,
-since note repeat, the arpeggiator, swing and ratchets depend on it.
+since note repeat, the arpeggiator, swing and ratchets depend on it. Split on 2026-12-13 into six
+plans: the grid; swing and tap tempo; scales and chords; note repeat and the arpeggiator; step
+extras; randomization.
 
 ## Research sources
 

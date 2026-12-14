@@ -43,7 +43,7 @@ hardware.
 | Page           | Its items in one column at the left, as many as the page has, scrolling when they do not fit; the strip repeats the items the encoders hold                                                             |
 | Colour         | Black, three greys, one orange accent, red for recording and errors; twelve sound colours that belong to the sound, not the pad (owner's choice)                                                        |
 | Header         | One row: where you are at the left, the transport at the right, the page named after the screen; messages replace the transport group (accepted for now)                                                |
-| STEP           | 8 px per sixteenth, pages of 16 as the step buttons show them, 13 px lanes top-aligned under the header (owner's choice)                                                                                |
+| STEP           | A scale for each grid (Groove), 8 px per sixteenth at 1/16, pages of 16 as the step buttons show them, 13 px lanes top-aligned under the header (owner's choice)                                        |
 | ROLL           | One 13 px row per semitone, notes in their sound's colour, the selected sound bright by velocity, the others dim                                                                                        |
 | Pictures       | Cheap and informative only: the pad grid, the waveform with its marks, envelope shapes, the filter curve (owner's choice)                                                                               |
 | Panel          | The owner's layout "L9", 321 × 128 mm: volume and transport top left, display in the middle, encoders and keys top right, steps and pads with the cursor cluster below; no STEP button (owner's choice) |
@@ -261,8 +261,12 @@ value out of 127; under a range, under Length and under Position it is the bare 
 
 ## STEP
 
-**Scale** **(owner's choice)**: 8 px per sixteenth, so 3.5 pages of 16 are visible in 4/4. 12 and 10
-px were drawn and rejected.
+**Scale** **(owner's choice)**: each grid has its own (Groove), drawn in columns 8 px wide. A column
+stands for the grid step at 1/16, 1/16T and the finer grids, and for a sixteenth (480 ticks) at the
+coarser straight grids or a sixteenth triplet (320 ticks) at the coarser triplets. So a sixteenth
+takes 8 px at 1/16 and coarser, 12 at the triplets from 1/2T to 1/16T, 16 at 1/32, 24 at 1/32T, 32
+at 1/64 and 48 at 1/64T, and a grid step is always a whole number of pixels, at least 8. At 1/16,
+3.5 pages of 16 are visible in 4/4; 12 and 10 px a sixteenth were drawn and rejected for it.
 
 **Lanes.** A compact list of 13 px rows with 1 px gaps (14 px pitch), top-aligned 2 px under the
 header's line; empty space below the lanes stays empty. The names column at the left: 3 px, the
@@ -285,34 +289,33 @@ where the next bar would start closes it, so a pattern too short to fill the gri
 the row empty but for the lines between lanes, which run on to the grid's right end **(owner's
 choice)**.
 
-**Notes.** Each note is drawn at its real start and end **(owner's choice)**, 60 ticks a pixel, so
-480 ticks, a step, are 8 px. Its start and its end, counted from the line at the left of its cell,
-are each rounded to the nearest whole pixel, a half rounding up, so every edge is crisp. Its first
-pixel is 2 px right of the line at its start and its last is 2 px left of the line at its end, which
-leaves 1 px clear beside each line, so an on-time note whose length is a whole number of steps looks
-as before: 5 px wide for one step, 13 px for two. The first 5 px are the block, 11 px tall in the 13
-px row, in three greys by velocity; the rest is a tail 2 px tall on the block's middle rows. A
-note's end lies in the bar and sixteenth of its last tick, as on ROLL, so a tail over a short bar's
-end runs over the dark cells to where the next bar shows that end, and a note that runs past the
-pattern's end stops at its last step **(owner's choice)**. A note is never drawn narrower than the
-block, so a short tap stays visible. A cell with several notes draws one block from the earliest
-start to the latest end, with a chord's count from 2 to 9 as a digit on the block (5 px, no side
-padding at this scale), and none for 10 or more, since two digits do not fit. A note that starts
-before the first shown cell shows its tail alone from the grid's left line, one tail a lane to the
-latest end in the grey of the loudest note whose tail shows **(owner's choice)**. Nothing is drawn
-past the grid's end, where the pattern or the screen ends: a tail stops 2 px before the line that
-closes the grid, and a block that would cross that line moves left to end on it, still 5 px wide. A
-note belongs to the step whose sixteenth it starts in, so a slightly early loose hit belongs to and
-lights the step before the one aimed at, though it is drawn where it was played, and nothing is
-drawn left of centre. `step-playing.png`'s left-shifted note is older than this choice, which the
-text overrules.
+**Notes.** Each note is drawn at its real start and end **(owner's choice)**, at the grid's scale, 8
+px a column. Its start and its end, counted from the line at the left of its cell, are each rounded
+to the nearest whole pixel, a half rounding up, so every edge is crisp. Its first pixel is 2 px
+right of the line at its start and its last is 2 px left of the line at its end, which leaves 1 px
+clear beside each line, so an on-time note whose length is a whole number of steps looks as before:
+5 px wide for one step, 13 px for two. The first 5 px are the block, 11 px tall in the 13 px row, in
+three greys by velocity; the rest is a tail 2 px tall on the block's middle rows. A note's end lies
+in the bar and sixteenth of its last tick, as on ROLL, so a tail over a short bar's end runs over
+the dark cells to where the next bar shows that end, and a note that runs past the pattern's end
+stops at its last step **(owner's choice)**. A note is never drawn narrower than the block, so a
+short tap stays visible. A cell with several notes draws one block from the earliest start to the
+latest end, with a chord's count from 2 to 9 as a digit on the block (5 px, no side padding at this
+scale), and none for 10 or more, since two digits do not fit. A note that starts before the first
+shown cell shows its tail alone from the grid's left line, one tail a lane to the latest end in the
+grey of the loudest note whose tail shows **(owner's choice)**. Nothing is drawn past the grid's
+end, where the pattern or the screen ends: a tail stops 2 px before the line that closes the grid,
+and a block that would cross that line moves left to end on it, still 5 px wide. A note belongs to
+the step whose sixteenth it starts in, so a slightly early loose hit belongs to and lights the step
+before the one aimed at, though it is drawn where it was played, and nothing is drawn left of
+centre. `step-playing.png`'s left-shifted note is older than this choice, which the text overrules.
 
-**The music** is a 1 px white line. **The cursor** is the orange outline around the cell, 1 px
-outside it. **A region being copied** (COPY held with the arrows, Workflow B) takes the cursor's
-place: the same outline drawn around all its cells, 1 px outside them, on STEP and on ROLL **(my
-call)**. It is one outline from the region's first cell to its last, with a short bar's dark cells
-between two bars inside it. Only the part on the screen is outlined, and a side whose cells go on
-past the screen's edge is left open, so the outline never claims an end it does not have.
+**The music** is a 1 px white line. **The cursor** is the orange outline around the cursor's whole
+cell, 1 px outside it. **A region being copied** (COPY held with the arrows, Workflow B) takes the
+cursor's place: the same outline drawn around all its cells, 1 px outside them, on STEP and on ROLL
+**(my call)**. It is one outline from the region's first cell to its last, with a short bar's dark
+cells between two bars inside it. Only the part on the screen is outlined, and a side whose cells go
+on past the screen's edge is left open, so the outline never claims an end it does not have.
 
 ![STEP in 7/8](./2026-11-07-groovebox-look/step-7-8.png)
 ![STEP in 5/4](./2026-11-07-groovebox-look/step-5-4.png)
@@ -335,7 +338,7 @@ for 55 cells and its left line is at x 38. The lines between rows run as on STEP
 line grey between each B and the C above it, which marks each octave (`roll.png`).
 
 **Notes.** A note is a block from its exact start as long as the note, drawn by STEP's rule (see
-"Notes" under STEP): its start and its end each at 60 ticks a pixel, counted from the line at the
+"Notes" under STEP): its start and its end each at the grid's scale, counted from the line at the
 left of its cell and rounded to the nearest whole pixel, a half rounding up; its first pixel 2 px
 right of the line at its start and its last 2 px left of the line at its end, never fewer than 5 px
 wide; 11 px tall in the 13 px row, with no tail and no count. Its end lies in the bar and sixteenth
