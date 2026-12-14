@@ -2,7 +2,7 @@
 //! notes, the cursor and the music (Look, "STEP" and "ROLL").
 
 use crate::control::roll::ROLL_PIXELS;
-use crate::control::step_view::{CELL, GRID_CELLS, GRID_END, PAGE, grid_left, place_of};
+use crate::control::step_view::{CELL, GRID_CELLS, GRID_END, PAGE_TICKS, grid_left, place_of};
 use crate::font::glyph;
 use crate::palette::{
     ACCENT, BACKGROUND, FAINT, LINE, NOTE_LOUD, NOTE_MID, NOTE_SOFT, SHOWN_BAR, TEXT,
@@ -20,7 +20,7 @@ pub const NOTE_X: i32 = 2;
 pub const NOTE_WIDTH: i32 = CELL - 3;
 const NOTE_HEIGHT: i32 = ROW_HEIGHT - 2;
 
-/// What a cell shows (S6): the notes of its lane's sound that start in its sixteenth, or for a
+/// What a cell shows (S6): the notes of its lane's sound that start in its grid step, or for a
 /// lane's tail from the left, those that start before the first shown cell and reach into it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mark {
@@ -31,14 +31,14 @@ pub struct Mark {
     /// The earliest start of the notes, in ticks after their cell's first tick, 0 for notes from
     /// before the first shown cell.
     pub start: u16,
-    /// The latest end of the notes, in ticks after their cell's first tick at 480 to a cell, dark
-    /// cells too.
+    /// The latest end of the notes, in layout ticks after their cell's first tick, dark cells
+    /// too.
     pub end: u16,
 }
 
-/// The pixel nearest to `ticks`, half up: 8 px to 480 ticks, so 60 ticks to a pixel.
-pub fn pixel(ticks: u16) -> i32 {
-    (i32::from(ticks) + 30) / 60
+/// The pixel nearest to `ticks` at `column` ticks to `CELL` pixels, half up.
+pub fn pixel(ticks: u32, column: u32) -> i32 {
+    ((ticks * CELL as u32 + column / 2) / column) as i32
 }
 
 /// A lane as the names column shows it.
@@ -79,6 +79,8 @@ pub struct StepPicture<'a> {
     pub first_cell: u32,
     /// The pattern's cells.
     pub cells: u32,
+    /// The ticks a cell stands for (S3).
+    pub column: u32,
     pub signature: Signature,
     /// The page the step buttons show, counted over the pattern.
     pub shown_page: u32,
@@ -101,6 +103,7 @@ pub fn draw_step(canvas: &mut impl Canvas, picture: &StepPicture) {
         columns,
         first_cell,
         cells,
+        column: column_ticks,
         signature,
         shown_page,
         notes,
@@ -113,21 +116,20 @@ pub fn draw_step(canvas: &mut impl Canvas, picture: &StepPicture) {
     let height = (ROW_PITCH * lanes.len() as i32 - 1) as u32;
     for column in 0..shown {
         let cell = first_cell + column;
-        let tint = if place_of(cell, signature).is_none() {
+        let tint = if place_of(cell, signature, column_ticks).is_none() {
             FAINT
-        } else if cell / PAGE == shown_page {
+        } else if cell / (PAGE_TICKS / column_ticks) == shown_page {
             SHOWN_BAR
         } else {
             continue;
         };
         canvas.fill_rect(rect(x(column), ROW_FIRST, CELL, height as i32), tint);
     }
-    let beat = PAGE / u32::from(signature.unit);
     for column in 0..=shown {
         // A page's start is a beat's too.
-        let line = match place_of(first_cell + column, signature) {
+        let line = match place_of(first_cell + column, signature, column_ticks) {
             Some(place) if place.place == 0 => LINE,
-            Some(place) if u32::from(place.place) / 480 % beat == 0 => FAINT,
+            Some(place) if u32::from(place.place) % signature.beat_ticks() == 0 => FAINT,
             _ => continue,
         };
         canvas.vline(x(column), ROW_FIRST, height, line);
@@ -178,7 +180,9 @@ pub fn draw_step(canvas: &mut impl Canvas, picture: &StepPicture) {
         };
         // The last pixel of `mark` in `column`: 2 px before the line at its end or the grid's
         // closing line, whichever comes first.
-        let last = |column: u32, mark: Mark| (x(column) + pixel(mark.end)).min(x(shown)) - NOTE_X;
+        let last = |column: u32, mark: Mark| {
+            (x(column) + pixel(u32::from(mark.end), column_ticks)).min(x(shown)) - NOTE_X
+        };
         if let Some(mark) = from_left {
             canvas.fill_rect(
                 rect(x(0), y + ROW_HEIGHT / 2 - 1, last(0, mark) + 1 - x(0), 2),
@@ -190,7 +194,8 @@ pub fn draw_step(canvas: &mut impl Canvas, picture: &StepPicture) {
             let color = grey(mark);
             // From the cell's left line to the grid's closing line, which no block crosses.
             let edge = CELL * (shown - column) as i32;
-            let first = (NOTE_X + pixel(mark.start)).min(edge - NOTE_WIDTH + 1);
+            let first =
+                (NOTE_X + pixel(u32::from(mark.start), column_ticks)).min(edge - NOTE_WIDTH + 1);
             let block = x(column) + first;
             canvas.fill_rect(rect(block, y + 1, NOTE_WIDTH, NOTE_HEIGHT), color);
             // The tail runs on the block's middle rows from its right edge to the note's last
@@ -277,6 +282,7 @@ mod tests {
             columns: 57,
             first_cell: 0,
             cells: 16,
+            column: 480,
             signature: FOUR_FOUR,
             shown_page: 0,
             notes: GridNotes::Marks(&NO_MARKS[..1], &[None]),
@@ -310,6 +316,51 @@ mod tests {
             start: 0,
             end,
         }
+    }
+
+    #[test]
+    fn pixels_round_half_up_at_every_scale() {
+        assert_eq!(pixel(30, 480), 1);
+        assert_eq!(pixel(29, 480), 0);
+        assert_eq!(pixel(60, 120), 4);
+        assert_eq!(pixel(5, 80), 1);
+        assert_eq!(pixel(4, 80), 0);
+    }
+
+    #[test]
+    fn lines_follow_the_scale() {
+        // 4/4 at 120 ticks a column: a bar is 64 columns and a beat 16.
+        let screen = drawn(&StepPicture {
+            columns: 49,
+            cells: 64,
+            column: 120,
+            ..one_lane()
+        });
+        let rows = 17..=29;
+
+        assert!(filled(&screen, 86..=86, rows.clone(), LINE));
+        for column in 1..49 {
+            let x = 86 + 8 * column;
+            let color = if column % 16 == 0 { FAINT } else { SHOWN_BAR };
+            assert!(filled(&screen, x..=x, rows.clone(), color), "x {x}");
+        }
+    }
+
+    #[test]
+    fn a_note_at_1_32_takes_16_px_a_sixteenth() {
+        let mut marks = NO_MARKS;
+        marks[0][2] = Some(note(100, 1, 960));
+        let screen = drawn(&StepPicture {
+            columns: 49,
+            cells: 32,
+            column: 240,
+            notes: GridNotes::Marks(&marks[..1], &[None]),
+            ..one_lane()
+        });
+
+        // Column 2's left line at x 102: the block from + 2 and 960 ticks, 32 px, less 2 px.
+        assert_eq!(span(&screen, 0..=479, 18..=18, NOTE_LOUD), Some((104, 108)));
+        assert_eq!(span(&screen, 0..=479, 22..=22, NOTE_LOUD), Some((104, 132)));
     }
 
     #[test]

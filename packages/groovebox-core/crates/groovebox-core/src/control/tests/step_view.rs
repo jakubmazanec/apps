@@ -362,6 +362,7 @@ fn step_picture(
                     columns: (480 - 2 - names as u32 - 2) / 8,
                     first_cell: 0,
                     cells: 16,
+                    column: 480,
                     signature: FOUR_FOUR,
                     shown_page: 0,
                     notes: GridNotes::Marks(marks, &[None; LANES_SHOWN][..marks.len()]),
@@ -581,6 +582,99 @@ fn the_marks_start_at_the_views_first_cell() {
         .filter(|&column| noted(&rig)[0][column].is_some())
         .collect();
     assert_eq!(marked, [0, 7, 54]);
+}
+
+/// Lane 0's marks as their column, count, start and end, with Syn 1 on pad 1, T1's grid at `grid`
+/// and these notes of Syn 1 in bar 0, each at its place for its length.
+fn marked_at(grid: i32, notes: &[(u16, u32)]) -> Vec<(usize, u8, u16, u16)> {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let syn_1 = rig.synth_on(0);
+    rig.control.project.tracks[0].set(GRID.id, grid);
+    let notes: Vec<_> = notes
+        .iter()
+        .map(|&(place, length)| Note {
+            place,
+            length,
+            ..entered(0, syn_1, 60)
+        })
+        .collect();
+    put(&mut rig, 0, 0, &notes);
+
+    rig.tap(10, Button::T1);
+    rig.step(20);
+
+    (0..GRID_CELLS)
+        .filter_map(|column| {
+            noted(&rig)[0][column].map(|mark| (column, mark.count, mark.start, mark.end))
+        })
+        .collect()
+}
+
+#[test]
+fn marks_fall_in_the_grids_cells() {
+    let notes = [(0, 120), (120, 120), (600, 120)];
+
+    // At 1/64 each note has a cell of its own.
+    assert_eq!(
+        marked_at(120, &notes),
+        [(0, 1, 0, 120), (1, 1, 0, 120), (5, 1, 0, 120)]
+    );
+    // At 1/16 the first two share sixteenth 0, and the third starts 120 ticks into sixteenth 1.
+    assert_eq!(marked_at(480, &notes), [(0, 2, 0, 240), (1, 1, 120, 240)]);
+}
+
+#[test]
+fn a_coarse_cell_marks_its_notes_once() {
+    // At 1/4 notes at 0 and 960 share the cell of columns 0 to 3, which ends with the later one.
+    assert_eq!(
+        marked_at(1_920, &[(0, 480), (960, 700)]),
+        [(0, 2, 0, 960 + 700)]
+    );
+}
+
+#[test]
+fn the_cursor_outlines_its_cell() {
+    for (signature, grid, place, cells, start) in [
+        (FOUR_FOUR, 1_920, 480, (0, 3), 0),
+        (FOUR_FOUR, 640, 700, (2, 3), 640),
+        // 7/8's last cell at 1/4 is 2 columns.
+        (
+            Signature { beats: 7, unit: 8 },
+            1_920,
+            6_000,
+            (12, 13),
+            5_760,
+        ),
+    ] {
+        let queue = Queue::new();
+        let mut rig = shaped(&queue, 1, signature, StepCursor { bar: 0, place });
+        rig.control.project.tracks[0].set(GRID.id, grid);
+        rig.step(10);
+
+        assert_eq!(rig.control.cursor_cells(10), cells, "{grid} {place}");
+        assert_eq!(
+            rig.control.cursor_at(10),
+            StepCursor {
+                bar: 0,
+                place: start
+            },
+            "{grid} {place}"
+        );
+        // From the first column's left line, x 22 + 8 a column, to the line after the last.
+        let width = 8 * (cells.1 - cells.0 + 1) as usize + 1;
+        assert!(
+            outlined(
+                &picture(&rig.control),
+                22 + 8 * cells.0 as usize,
+                16,
+                width,
+                15,
+                ACCENT
+            ),
+            "{grid} {place}"
+        );
+    }
 }
 
 #[test]

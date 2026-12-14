@@ -234,7 +234,7 @@ pub struct StepCursor {
 }
 
 /// ROLL's own state: its cursor's pitch, the pitch of the top row it shows and the track and
-/// selected sound its row was last put on (S5). Its bar and sixteenth are STEP's (`StepCursor`).
+/// selected sound its row was last put on (S5). Its bar and place are STEP's (`StepCursor`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RollView {
     pub pitch: u8,
@@ -472,7 +472,7 @@ impl View {
                     self.steps = StepCursor { bar, place };
                 }
                 let (first_tick, first_lane) = (fields.u32()?, fields.u16()?);
-                if first_tick < cells(pattern.bars, project.signature) * 480 {
+                if first_tick < cells(pattern.bars, project.signature, 1) {
                     self.step_view.first_tick = first_tick;
                 }
                 self.step_view.first_lane = usize::from(first_lane);

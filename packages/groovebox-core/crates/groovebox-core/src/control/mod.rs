@@ -73,7 +73,8 @@ use roll::{HIGHEST, ROLL_COLUMNS, ROLL_PIXELS};
 use samples::Deleting;
 use save::Save;
 use step_view::{
-    CELL, GRID_CELLS, LANES_SHOWN, PAGE, PAGE_TICKS, cell_of, cells, grid_left, note_end, place_of,
+    CELL, GRID_CELLS, LANES_SHOWN, PAGE, PAGE_TICKS, cell_of, cells, column_ticks, grid_left,
+    grid_step, note_end, place_of,
 };
 use undo::Kept;
 use view::{
@@ -645,7 +646,7 @@ impl Control {
                     && control.erases.iter().any(Option::is_some))
                 .then(|| control.player.at(sample))
                 .flatten()
-                .map(|(_, place)| place * CELL as u32 / 480),
+                .map(|(_, place)| place * CELL as u32 / control.column()),
             )
         };
         let shown = header(self, self.now);
@@ -998,7 +999,8 @@ impl Control {
             let signature = self.project.signature;
             let bars = self.project.patterns[usize::from(self.project.pattern)].bars;
             let view = self.view.step_view;
-            let first_cell = view.first_tick / 480;
+            let (grid, column) = (self.grid(), self.column());
+            let first_cell = view.first_tick / column;
             let columns = self.step_columns().1;
             // The sound each shown lane shows: none on a copy lane or an empty pad's.
             let mut sounds = [None; LANES_SHOWN];
@@ -1013,13 +1015,13 @@ impl Control {
             // shortcut: reads every note before the view to find the ones that reach into it, as
             // ROLL does; keep each track's longest note if the device's redraw time matters.
             for note in store.reader().notes(self.track_tree(), Key::at(0, 0)) {
-                let cell = cell_of(
-                    StepCursor {
-                        bar: note.bar,
-                        place: note.place,
-                    },
-                    signature,
-                );
+                // A note marks the cell of the grid step it starts in (S7).
+                let at = StepCursor {
+                    bar: note.bar,
+                    place: note.place,
+                };
+                let step = grid_step(at, grid, signature).0;
+                let cell = cell_of(StepCursor { place: step, ..at }, signature, column);
                 if cell >= first_cell + columns {
                     break;
                 }
@@ -1031,14 +1033,15 @@ impl Control {
                 }
                 // A note from before the view counts from the view's first tick.
                 let (mark, from, start) = match cell.checked_sub(first_cell) {
-                    Some(column) => (&mut marks[row][column as usize], cell, note.place % 480),
+                    Some(shown) => (&mut marks[row][shown as usize], cell, note.place - step),
                     None => (&mut from_left[row], first_cell, 0),
                 };
-                let end = u16::try_from(note_end(note, bars, signature).saturating_sub(from * 480))
-                    .unwrap_or(u16::MAX);
+                let end =
+                    u16::try_from(note_end(note, bars, signature).saturating_sub(from * column))
+                        .unwrap_or(u16::MAX);
                 // One that ends too close to the grid's left line for its tail to draw a pixel
                 // shows nothing.
-                if cell < first_cell && pixel(end) < NOTE_X {
+                if cell < first_cell && pixel(u32::from(end), column) < NOTE_X {
                     continue;
                 }
                 *mark = Some(match *mark {
@@ -1061,16 +1064,17 @@ impl Control {
         if redraw && self.view.screen == Screen::Roll {
             let signature = self.project.signature;
             let bars = self.project.patterns[usize::from(self.project.pattern)].bars;
-            let first_cell = self.view.step_view.first_tick / 480;
+            let column = self.column();
+            let first_cell = self.view.step_view.first_tick / column;
             let left = grid_left(ROLL_COLUMNS);
-            // The x of a tick of the grid, counted 480 to a cell from the pattern's first (S7). It
-            // starts at the left line of the tick's cell and adds its ticks into the cell, 60 to a
-            // pixel.
+            // The x of a tick of the grid, in layout ticks (S7). It starts at the left line of the
+            // tick's cell and adds its ticks into the cell, `column` ticks to `CELL` px.
             let x = |tick: u32| {
-                left + CELL * ((tick / 480) as i32 - first_cell as i32) + pixel((tick % 480) as u16)
+                left + CELL * ((tick / column) as i32 - first_cell as i32)
+                    + pixel(tick % column, column)
             };
             let closing =
-                left + CELL * ROLL_COLUMNS.min(cells(bars, signature) - first_cell) as i32;
+                left + CELL * ROLL_COLUMNS.min(cells(bars, signature, column) - first_cell) as i32;
             let mut pixels = [[BACKGROUND; ROLL_PIXELS]; LANES_SHOWN];
             // The other sounds' notes first, then the selected sound's on top (S7).
             for on_top in [false, true] {
@@ -1083,6 +1087,7 @@ impl Control {
                             place: note.place,
                         },
                         signature,
+                        column,
                     );
                     if cell >= first_cell + ROLL_COLUMNS {
                         break;
@@ -1106,7 +1111,7 @@ impl Control {
                     // A note from before the view runs in from the grid's left line once it reaches
                     // into the view, and a block that would cross the closing line ends on it.
                     let first = if cell >= first_cell {
-                        (x(cell * 480 + u32::from(note.place % 480)) + NOTE_X)
+                        (x(cell * column + u32::from(note.place) % column) + NOTE_X)
                             .min(closing - NOTE_WIDTH + 1)
                     } else if end > left {
                         left
@@ -2312,21 +2317,24 @@ impl Control {
                 Button::Left | Button::Right => {
                     let signature = self.project.signature;
                     let cursor = self.cursor_at(sample);
-                    let cell = cell_of(cursor, signature);
+                    let cell = cell_of(cursor, signature, 480);
                     let total = cells(
                         self.project.patterns[usize::from(self.project.pattern)].bars,
                         signature,
+                        480,
                     );
                     // A page may be shorter than 16 sixteenths: its dark cells land on its last.
                     let jumped = |cell: u32| StepCursor {
-                        bar: (cell / cells(1, signature)) as u16,
-                        place: ((cell % cells(1, signature)).min(signature.sixteenths() - 1) * 480)
-                            as u16,
+                        bar: (cell / cells(1, signature, 480)) as u16,
+                        place: ((cell % cells(1, signature, 480)).min(signature.sixteenths() - 1)
+                            * 480) as u16,
                     };
                     let target = match (button == Button::Left, shift) {
-                        (true, false) => (0..cell).rev().find_map(|cell| place_of(cell, signature)),
+                        (true, false) => (0..cell)
+                            .rev()
+                            .find_map(|cell| place_of(cell, signature, 480)),
                         (false, false) => {
-                            (cell + 1..total).find_map(|cell| place_of(cell, signature))
+                            (cell + 1..total).find_map(|cell| place_of(cell, signature, 480))
                         }
                         (true, true) => cell.checked_sub(PAGE).map(jumped),
                         (false, true) => (cell + PAGE < total).then(|| jumped(cell + PAGE)),
@@ -3186,12 +3194,34 @@ impl Control {
     }
 
     /// The step cursor as shown at `sample`: the bar the step buttons show (`shown_bar`) and the
-    /// cursor's sixteenth.
+    /// start of the current track's grid step that the cursor's place lies in (S5).
     fn cursor_at(&self, sample: u64) -> StepCursor {
-        StepCursor {
+        let at = StepCursor {
             bar: self.shown_bar(sample),
             ..self.view.steps
+        };
+        StepCursor {
+            place: grid_step(at, self.grid(), self.project.signature).0,
+            ..at
         }
+    }
+
+    /// The first and the last column of the cursor's cell at `sample` (S6).
+    fn cursor_cells(&self, sample: u64) -> (u32, u32) {
+        let (signature, column) = (self.project.signature, self.column());
+        let at = self.cursor_at(sample);
+        let end = grid_step(at, self.grid(), signature).1;
+        (
+            cell_of(at, signature, column),
+            cell_of(
+                StepCursor {
+                    place: end - 1,
+                    ..at
+                },
+                signature,
+                column,
+            ),
+        )
     }
 
     /// A button goes up. A tap of PADS/KEYS switches the current track's pad mode, a tap of a step
@@ -3347,16 +3377,14 @@ impl Control {
     }
 
     /// The current track's grid: the ticks of one grid step.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "nothing outside the tests reads it until STEP and ROLL draw at the grid"
-        )
-    )]
     fn grid(&self) -> u32 {
         // At least 80, so it fits.
         self.track().value(GRID.id) as u32
+    }
+
+    /// The ticks a column of STEP and ROLL stands for at the current track's grid (S3).
+    fn column(&self) -> u32 {
+        column_ticks(self.grid())
     }
 
     /// The selected sound of the current track.

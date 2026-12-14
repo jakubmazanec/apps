@@ -304,7 +304,7 @@ fn position_carries_the_cell_and_the_view_with_the_notes() {
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = on_t2(&queue);
     let last = rig.control.step_columns().1 - 1;
-    let before = place_of(last - 1, FOUR_FOUR).unwrap();
+    let before = place_of(last - 1, FOUR_FOUR, 480).unwrap();
     let notes = |at: StepCursor| {
         [
             soft(at.bar, at.place / 480, bass, 48),
@@ -316,7 +316,7 @@ fn position_carries_the_cell_and_the_view_with_the_notes() {
     rig.tap(100, Button::Ok);
     rig.turn(200, 3, 1);
     rig.step(210);
-    let on_last = place_of(last, FOUR_FOUR).unwrap();
+    let on_last = place_of(last, FOUR_FOUR, 480).unwrap();
     assert_eq!(notes_in(&rig, rig.control.track_tree()), notes(on_last));
     assert_eq!(rig.control.view.steps, on_last);
     assert_eq!(rig.control.view.step_view.first_tick, 4 * 480);

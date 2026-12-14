@@ -2,7 +2,7 @@
 
 use super::library::converted_with;
 use super::pattern::{count, entered, fill_until, notes_in, put, versions};
-use super::timing::playing_4_bars;
+use super::timing::{choose, on_bars, playing_4_bars};
 use super::*;
 use crate::palette::{SHOWN_BAR, sound_color};
 use crate::param::ROOT_NOTE;
@@ -852,6 +852,136 @@ fn roll_redraws_when_a_note_goes_in() {
     let screen = picture(&rig.control);
     assert_eq!(block(&rig, &screen, 60, bright), Some((40, 44)));
     assert_eq!(ink(&screen, bright), 5 * 11);
+}
+
+#[test]
+fn roll_keeps_its_left_edge_when_the_scale_changes() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    // 8 bars: at 1/16 4 bars are 64 columns, and 55 of them show from column 9 at most.
+    rig.control.project.patterns[0].bars = 8;
+    rig.control.project.tracks[1].set(GRID.id, 120);
+    rig.control.view.step_view.first_tick = 7_680;
+    rig.control.view.steps = StepCursor {
+        bar: 1,
+        place: 7_200,
+    };
+    rig.menu(0, 1);
+    rig.step(10);
+    // At 1/16 the cursor's column 31 shows among the 55 from column 16.
+    assert_eq!(rig.control.view.step_view.first_tick, 7_680);
+
+    // At T2's 1/64 the left edge is column 64 and the cursor's column 124 lies past the last
+    // shown, 118: the view moves a beat, 16 columns.
+    rig.tap(100, Button::T2);
+    rig.step(110);
+    assert_eq!(rig.control.view.step_view.first_tick, 9_600);
+
+    // Back at T1's 1/16 the left edge is column 20, and the cursor's 31 shows.
+    rig.tap(200, Button::T1);
+    rig.step(210);
+    assert_eq!(rig.control.view.step_view.first_tick, 9_600);
+}
+
+#[test]
+fn roll_draws_notes_at_the_grids_scale() {
+    // At 1/8T a column is 320 ticks: a note of 640 ticks from 640 lies on columns 2 and 3.
+    let queue = Queue::new();
+    let (mut rig, [bass, ..]) = on_t2(&queue);
+    rig.control.project.tracks[1].set(GRID.id, 640);
+    rolled(
+        &mut rig,
+        &[Note {
+            place: 640,
+            length: 640,
+            ..entered(0, bass, 60)
+        }],
+    );
+
+    let ShownNotes::Roll(pixels) = &rig.control.shown_notes else {
+        panic!("ROLL shows");
+    };
+    let row = pixels[usize::from(rig.control.view.roll.top - 60)];
+    // From column 2's left line + 2, x 56, to 2 px before column 4's, x 68.
+    let bright = sound_color(bass, 127, true);
+    assert!(row[18..=30].iter().all(|&color| color == bright));
+    assert_eq!([row[17], row[31]], [BACKGROUND; 2]);
+}
+
+#[test]
+fn the_music_line_moves_at_the_grids_scale() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.menu(0, 1);
+    rig.tap(100, Button::Play);
+    // 120 BPM: 12.5 samples a tick from PLAY.
+    rig.step(7_600);
+    assert_eq!(rig.control.player.at(7_600), Some((0, 600)));
+
+    // Column 1 and 120 ticks, 2 px, at 1/16; column 5 at 1/64.
+    assert_eq!(rig.control.music_x(7_600), Some(48));
+    rig.control.project.tracks[0].set(GRID.id, 120);
+    assert_eq!(rig.control.music_x(7_600), Some(78));
+}
+
+#[test]
+fn a_scale_change_while_following_stays_in_range() {
+    // On STEP and on ROLL.
+    for screen in [0, 1] {
+        let queue = Queue::new();
+        let mut rig = Rig::new(&queue);
+        let syn_1 = rig.synth_on(0);
+        let bars = *LENGTHS.last().unwrap();
+        on_bars(&mut rig, 0);
+        choose(&mut rig, 100, 0, &[Button::Down; 6]);
+        choose(&mut rig, 300, 1, &[Button::Down; 12]);
+        rig.menu(400, screen);
+        rig.step(410);
+        assert_eq!(rig.control.project.patterns[0].bars, bars);
+        assert_eq!(
+            rig.control.project.signature,
+            Signature { beats: 16, unit: 4 }
+        );
+        // A note over each bar and one on its last 1/64T, where the cursor is.
+        let notes: Vec<_> = (0..bars)
+            .flat_map(|bar| {
+                [
+                    Note {
+                        bar,
+                        length: 30_720,
+                        ..entered(0, syn_1, 60)
+                    },
+                    Note {
+                        bar,
+                        place: 30_640,
+                        length: 80,
+                        ..entered(0, syn_1, 60)
+                    },
+                ]
+            })
+            .collect();
+        put(&mut rig, 0, 0, &notes);
+        rig.control.view.steps.place = 30_640;
+        rig.tap(500, Button::Play);
+        rig.press(600, Button::Tempo);
+
+        // 1/16 to 1/64T, then to 1/1, about 12.6 bars apart: 1/64T comes in the last bar.
+        for (click, clicks) in (1..).zip([-1; 5].into_iter().chain([1; 12])) {
+            let sample = 600 + click * 4_850_000;
+            rig.turn(sample, 1, clicks);
+            rig.step(sample + 10);
+
+            picture(&rig.control);
+            let (first, last) = rig.control.cursor_cells(sample + 10);
+            let shown = rig.control.view.step_view.first_tick / rig.control.column();
+            assert!(
+                shown <= first && last < shown + rig.control.columns(),
+                "screen {screen}, grid {}: columns {first} to {last} from {shown}",
+                rig.control.grid()
+            );
+        }
+        assert_eq!(rig.control.grid(), 7_680);
+    }
 }
 
 /// Shows ROLL on T2 and puts its cursor on `pitch` in sixteenth `step` of bar 1.

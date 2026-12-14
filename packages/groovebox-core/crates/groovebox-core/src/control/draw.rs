@@ -5,7 +5,7 @@ use super::pages::{ItemDef, ItemKind, LIBRARY_METER, NOTE, Picture};
 use super::problems::BOX_LINE_WIDTH;
 use super::record::Rec;
 use super::samples::{self, rows};
-use super::step_view::{self, LANES_SHOWN, PAGE, cell_of};
+use super::step_view::{self, LANES_SHOWN, PAGE_TICKS};
 use super::view::{PatternAction, Picker, Question, Screen};
 use super::{Control, Entry, HeaderMessage, ShownNotes, Switch, To};
 use crate::audio::delay::ticks_in_use;
@@ -637,7 +637,7 @@ impl Control {
             let signature = self.project.signature;
             let view = self.view.step_view;
             let roll = self.view.roll;
-            let columns = self.columns();
+            let (columns, column) = (self.columns(), self.column());
             let mut labels = [(Label::<NAME_BYTES>::new(), TEXT); LANES_SHOWN];
             let mut shown = 0;
             if screen == Screen::Roll {
@@ -666,15 +666,15 @@ impl Control {
                 },
             });
             // The cursor's cell, whose page is the page the step buttons show.
-            let cell = cell_of(self.cursor_at(self.now), signature);
+            let cell = self.cursor_cells(self.now);
             // The lanes or pitches and the cells to outline: a region's on its screen, otherwise the
             // cursor's.
             let (outlined_lanes, outlined_cells) = match self.shown_region() {
                 Some(Region { beats, lanes, .. }) => (
                     lanes,
                     (
-                        step_view::beat_cells(beats.0.min(beats.1), signature).0,
-                        step_view::beat_cells(beats.0.max(beats.1), signature).1,
+                        step_view::beat_cells(beats.0.min(beats.1), signature, column).0,
+                        step_view::beat_cells(beats.0.max(beats.1), signature, column).1,
                     ),
                 ),
                 None => {
@@ -683,7 +683,7 @@ impl Control {
                     } else {
                         cursor_lane as u32
                     };
-                    ((lane, lane), (cell, cell))
+                    ((lane, lane), cell)
                 }
             };
             // ROLL's rows run down from its top row's pitch.
@@ -695,7 +695,7 @@ impl Control {
                 }
             };
             let rows = (row(outlined_lanes.0), row(outlined_lanes.1));
-            let first_cell = view.first_tick / 480;
+            let first_cell = view.first_tick / column;
             draw_step(
                 canvas,
                 &StepPicture {
@@ -705,9 +705,11 @@ impl Control {
                     cells: step_view::cells(
                         self.project.patterns[usize::from(self.project.pattern)].bars,
                         signature,
+                        column,
                     ),
+                    column,
                     signature,
-                    shown_page: cell / PAGE,
+                    shown_page: cell.0 / (PAGE_TICKS / column),
                     notes: match &self.shown_notes {
                         ShownNotes::Step(marks, from_left) => {
                             GridNotes::Marks(&marks[..shown], &from_left[..shown])

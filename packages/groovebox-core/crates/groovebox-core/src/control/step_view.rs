@@ -20,7 +20,7 @@ pub const LANES_SHOWN: usize = 16;
 pub const GRID_CELLS: usize = 58;
 /// A cell's width in pixels.
 pub const CELL: i32 = 8;
-/// Cells in a page: the sixteenths the step buttons show.
+/// Sixteenths in a page: the ones the step buttons show.
 pub const PAGE: u32 = 16;
 /// A page's ticks: the 16 sixteenths the step buttons show.
 pub const PAGE_TICKS: u32 = PAGE * 480;
@@ -31,7 +31,7 @@ const NAMES_INSET: i32 = 3;
 /// The width in pixels that a label of 12 characters takes, the most one may (S3).
 const LABEL_WIDTH: i32 = 71;
 
-/// STEP's view (S8): the first column and the first lane it shows.
+/// STEP's view (S8): its left edge and the first lane it shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepView {
     /// The view's left edge in layout ticks: every bar takes its pages of `PAGE_TICKS` (S6).
@@ -39,43 +39,58 @@ pub struct StepView {
     pub first_lane: usize,
 }
 
-/// A bar's pages: as many of 16 cells as its sixteenths need (S5).
+/// The ticks a column of `CELL` pixels stands for at grid `grid` (S3).
+pub const fn column_ticks(grid: u32) -> u32 {
+    if grid <= 480 {
+        grid
+    } else if grid.is_multiple_of(480) {
+        480
+    } else {
+        320
+    }
+}
+
+/// A bar's pages: as many as its sixteenths need, 16 to a page (S5).
 fn pages(signature: Signature) -> u32 {
     signature.sixteenths().div_ceil(PAGE)
 }
 
-/// The cell of `at`: its bar's pages come before it and its sixteenth counts from the first
-/// page's start.
-pub fn cell_of(at: StepCursor, signature: Signature) -> u32 {
-    u32::from(at.bar) * pages(signature) * PAGE + u32::from(at.place) / 480
+/// `at` in layout ticks: its bar's pages come before it.
+pub fn layout(at: StepCursor, signature: Signature) -> u32 {
+    u32::from(at.bar) * pages(signature) * PAGE_TICKS + u32::from(at.place)
 }
 
-/// The cells of the first and the last sixteenth of `beat`, counted over the pattern from 0.
-pub fn beat_cells(beat: u32, signature: Signature) -> (u32, u32) {
-    let sixteenths = PAGE / u32::from(signature.unit);
+/// The column `at` lies in: `layout(at) / column`.
+pub fn cell_of(at: StepCursor, signature: Signature, column: u32) -> u32 {
+    layout(at, signature) / column
+}
+
+/// The cells of the first and the last tick of `beat`, counted over the pattern from 0.
+pub fn beat_cells(beat: u32, signature: Signature, column: u32) -> (u32, u32) {
     let first = cell_of(
         StepCursor {
             bar: (beat / u32::from(signature.beats)) as u16,
-            place: (beat % u32::from(signature.beats) * sixteenths * 480) as u16,
+            place: (beat % u32::from(signature.beats) * signature.beat_ticks()) as u16,
         },
         signature,
+        column,
     );
-    (first, first + sixteenths - 1)
+    (first, first + signature.beat_ticks() / column - 1)
 }
 
-/// The place of a cell, none for a dark one: a cell past its bar's last sixteenth.
-pub fn place_of(cell: u32, signature: Signature) -> Option<StepCursor> {
-    let bar_cells = pages(signature) * PAGE;
-    let step = cell % bar_cells;
-    (step < signature.sixteenths()).then(|| StepCursor {
-        bar: (cell / bar_cells) as u16,
-        place: (step * 480) as u16,
+/// The place of a column's first tick, none for a dark one.
+pub fn place_of(cell: u32, signature: Signature, column: u32) -> Option<StepCursor> {
+    let bar_ticks = pages(signature) * PAGE_TICKS;
+    let place = cell * column % bar_ticks;
+    (place < signature.bar_ticks()).then(|| StepCursor {
+        bar: (cell * column / bar_ticks) as u16,
+        place: place as u16,
     })
 }
 
-/// Where `note` ends on the grid, in ticks counted 480 to a cell from the pattern's first, dark
-/// cells too, of a pattern of `bars`. No note ends past the pattern's end. A note ends in the bar
-/// and sixteenth of its last tick, a note of no ticks in those of its first.
+/// Where `note` ends on the grid, in layout ticks, of a pattern of `bars`. No note ends past the
+/// pattern's end. A note ends in the bar and sixteenth of its last tick, a note of no ticks in
+/// those of its first.
 pub fn note_end(note: Note, bars: u16, signature: Signature) -> u32 {
     let bar_ticks = signature.bar_ticks();
     let start = u32::from(note.bar) * bar_ticks + u32::from(note.place);
@@ -83,20 +98,27 @@ pub fn note_end(note: Note, bars: u16, signature: Signature) -> u32 {
         .min(u32::from(bars) * bar_ticks)
         .max(start + 1)
         - 1;
-    cell_of(
+    layout(
         StepCursor {
             bar: (last / bar_ticks) as u16,
             place: (last % bar_ticks) as u16,
         },
         signature,
-    ) * 480
-        + last % 480
-        + 1
+    ) + 1
 }
 
 /// A pattern's cells: every bar takes its pages.
-pub fn cells(bars: u16, signature: Signature) -> u32 {
-    u32::from(bars) * pages(signature) * PAGE
+pub fn cells(bars: u16, signature: Signature, column: u32) -> u32 {
+    u32::from(bars) * pages(signature) * PAGE_TICKS / column
+}
+
+/// The grid step `at` lies in: its first place and the place after its last, at most the bar's end.
+pub fn grid_step(at: StepCursor, grid: u32, signature: Signature) -> (u16, u16) {
+    let first = u32::from(at.place) / grid * grid;
+    (
+        first as u16,
+        (first + grid).min(signature.bar_ticks()) as u16,
+    )
 }
 
 /// Where the grid's left line stands for `columns` cells: the grid ends at `GRID_END` (S4).
@@ -168,20 +190,24 @@ impl Control {
 
     /// Moves STEP's view so the cursor's cell at `sample` and its lane show (S8): cells by a beat
     /// and lanes by one. ROLL shares the first cell and keeps it with its own columns (`columns`).
-    /// While a region shows its end takes the cursor's place: the end beat's last sixteenth when
-    /// it lies at or right of the start, its first otherwise, and on STEP its end lane.
+    /// While a region shows its end takes the cursor's place: the end beat's last column when it
+    /// lies at or right of the start, its first otherwise, and on STEP its end lane. The view's
+    /// left edge counts in the columns of the current track's grid (`column`), so a scale change
+    /// keeps the moment at its left edge, rounded down to a column (S6).
     pub(super) fn keep_step_view(&mut self, sample: u64) {
         let signature = self.project.signature;
         let view = self.view.step_view;
-        let (cell, lane) = match self.shown_region() {
+        let column = self.column();
+        let ((first, last), lane) = match self.shown_region() {
             Some(Region {
                 screen,
                 beats: (start, end),
                 lanes,
             }) => {
-                let (first, last) = beat_cells(end, signature);
+                let (first, last) = beat_cells(end, signature, column);
+                let cell = if end < start { first } else { last };
                 (
-                    if end < start { first } else { last },
+                    (cell, cell),
                     if screen == Screen::Step {
                         lanes.1
                     } else {
@@ -189,22 +215,24 @@ impl Control {
                     },
                 )
             }
-            None => (
-                cell_of(self.cursor_at(sample), signature),
-                self.cursor_lane() as u32,
-            ),
+            None => (self.cursor_cells(sample), self.cursor_lane() as u32),
         };
-        self.view.step_view = StepView {
-            first_tick: kept(
+        let keep = |cell, first| {
+            kept(
                 cell,
-                view.first_tick / 480,
+                first,
                 self.columns(),
-                PAGE / u32::from(signature.unit),
+                signature.beat_ticks() / column,
                 cells(
                     self.project.patterns[usize::from(self.project.pattern)].bars,
                     signature,
+                    column,
                 ),
-            ) * 480,
+            )
+        };
+        self.view.step_view = StepView {
+            // The cell's last column first, then its first (S6).
+            first_tick: keep(first, keep(last, view.first_tick / column)) * column,
             first_lane: kept(
                 lane,
                 view.first_lane as u32,
@@ -216,39 +244,45 @@ impl Control {
     }
 
     /// The x of the music's line while STEP or ROLL shows it (S7): the left line of the music's
-    /// cell and its ticks into the sixteenth at 8 px to 480 ticks, rounded down, where that cell
-    /// shows among the shown screen's columns (`columns`).
+    /// cell and its ticks into the cell at `CELL` px to the column's ticks (`column`), rounded
+    /// down, where that cell shows among the shown screen's columns (`columns`).
     pub(super) fn music_x(&self, sample: u64) -> Option<i32> {
         let (bar, place) = self
             .player
             .at(sample)
             .filter(|_| matches!(self.view.screen, Screen::Step | Screen::Roll))?;
         let signature = self.project.signature;
-        let cell = cell_of(
+        let ticks = self.column();
+        let tick = layout(
             StepCursor {
                 bar,
                 place: place as u16,
             },
             signature,
         );
+        let cell = tick / ticks;
         let columns = self.columns();
         let column = cell
-            .checked_sub(self.view.step_view.first_tick / 480)
+            .checked_sub(self.view.step_view.first_tick / ticks)
             .filter(|&column| {
                 column < columns
                     && cell
                         < cells(
                             self.project.patterns[usize::from(self.project.pattern)].bars,
                             signature,
+                            ticks,
                         )
             })?;
-        Some(grid_left(columns) + CELL * column as i32 + (place % 480 * CELL as u32 / 480) as i32)
+        Some(
+            grid_left(columns) + CELL * column as i32 + (tick % ticks * CELL as u32 / ticks) as i32,
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::FOUR_FOUR;
 
     #[test]
     fn cells_count_pages_of_16_and_dark_cells() {
@@ -259,7 +293,8 @@ mod tests {
                     bar: 1,
                     place: 3 * 480
                 },
-                five_four
+                five_four,
+                480
             ),
             35
         );
@@ -269,19 +304,72 @@ mod tests {
                     bar: 0,
                     place: 19 * 480
                 },
-                five_four
+                five_four,
+                480
             ),
             19
         );
         // The short page's dark cells.
-        assert_eq!(place_of(20, five_four), None);
+        assert_eq!(place_of(20, five_four, 480), None);
         assert_eq!(
-            place_of(32, five_four),
+            place_of(32, five_four, 480),
             Some(StepCursor { bar: 1, place: 0 })
         );
-        assert_eq!(cells(4, five_four), 128);
-        assert_eq!(cells(2, Signature { beats: 16, unit: 4 }), 128);
-        assert_eq!(place_of(12, Signature { beats: 3, unit: 4 }), None);
+        assert_eq!(cells(4, five_four, 480), 128);
+        assert_eq!(cells(2, Signature { beats: 16, unit: 4 }, 480), 128);
+        assert_eq!(place_of(12, Signature { beats: 3, unit: 4 }, 480), None);
+    }
+
+    #[test]
+    fn columns_follow_the_grid() {
+        assert_eq!(
+            [
+                80, 120, 160, 240, 320, 480, 640, 960, 1_280, 1_920, 2_560, 3_840, 7_680
+            ]
+            .map(column_ticks),
+            [
+                80, 120, 160, 240, 320, 480, 320, 480, 320, 480, 320, 480, 480
+            ]
+        );
+    }
+
+    #[test]
+    fn cells_count_columns_at_every_scale() {
+        assert_eq!(
+            cell_of(StepCursor { bar: 1, place: 360 }, FOUR_FOUR, 120),
+            67
+        );
+        assert_eq!(cells(4, FOUR_FOUR, 120), 256);
+        let five_four = Signature { beats: 5, unit: 4 };
+        assert_eq!(
+            cell_of(StepCursor { bar: 1, place: 480 }, five_four, 240),
+            66
+        );
+        assert_eq!(
+            place_of(39, five_four, 240),
+            Some(StepCursor {
+                bar: 0,
+                place: 9_360
+            })
+        );
+        // Past the bar's 9,600 ticks: dark.
+        assert_eq!(place_of(40, five_four, 240), None);
+        assert_eq!(
+            place_of(64, five_four, 240),
+            Some(StepCursor { bar: 1, place: 0 })
+        );
+        assert_eq!(beat_cells(5, five_four, 240), (64, 71));
+        assert_eq!(cells(2, five_four, 320), 96);
+    }
+
+    #[test]
+    fn a_grid_step_ends_at_the_next_position_or_the_bar() {
+        let seven_eight = Signature { beats: 7, unit: 8 };
+        let at = |place| StepCursor { bar: 0, place };
+        assert_eq!(grid_step(at(5_000), 1_920, seven_eight), (3_840, 5_760));
+        // The bar's last cell is short: 960 ticks of 1,920.
+        assert_eq!(grid_step(at(6_000), 1_920, seven_eight), (5_760, 6_720));
+        assert_eq!(grid_step(at(700), 640, FOUR_FOUR), (640, 1_280));
     }
 
     #[test]
