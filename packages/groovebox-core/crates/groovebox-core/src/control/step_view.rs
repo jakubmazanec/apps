@@ -121,6 +121,23 @@ pub fn grid_step(at: StepCursor, grid: u32, signature: Signature) -> (u16, u16) 
     )
 }
 
+/// The pattern-wide index of the grid step `at` lies in, bar after bar.
+pub fn grid_index(at: StepCursor, grid: u32, signature: Signature) -> u32 {
+    u32::from(at.bar) * signature.bar_ticks().div_ceil(grid) + u32::from(at.place) / grid
+}
+
+/// `at` moved `by` grid steps through the grid positions in order (S10).
+pub fn moved(at: StepCursor, by: i32, grid: u32, signature: Signature) -> StepCursor {
+    let steps = signature.bar_ticks().div_ceil(grid);
+    let index = (grid_index(at, grid, signature) as i32 + by) as u32;
+    StepCursor {
+        bar: (index / steps) as u16,
+        // Its ticks past its grid position, as far as a bar's short last cell allows.
+        place: (index % steps * grid + u32::from(at.place) % grid).min(signature.bar_ticks() - 1)
+            as u16,
+    }
+}
+
 /// Where the grid's left line stands for `columns` cells: the grid ends at `GRID_END` (S4).
 pub fn grid_left(columns: u32) -> i32 {
     GRID_END - CELL * columns as i32
@@ -370,6 +387,18 @@ mod tests {
         // The bar's last cell is short: 960 ticks of 1,920.
         assert_eq!(grid_step(at(6_000), 1_920, seven_eight), (5_760, 6_720));
         assert_eq!(grid_step(at(700), 640, FOUR_FOUR), (640, 1_280));
+    }
+
+    #[test]
+    fn moving_goes_through_the_grid_positions() {
+        // 7/8 at 1/8T: 11 positions a bar, the last 320 ticks long.
+        let seven_eight = Signature { beats: 7, unit: 8 };
+        let at = |bar, place| StepCursor { bar, place };
+        assert_eq!(grid_index(at(0, 6_400), 640, seven_eight), 10);
+        assert_eq!(moved(at(0, 6_400), 1, 640, seven_eight), at(1, 0));
+        // 480 ticks past its position only as far as the bar allows.
+        assert_eq!(moved(at(0, 6_240), 1, 640, seven_eight), at(0, 6_719));
+        assert_eq!(moved(at(0, 7_560), -63, 120, FOUR_FOUR), at(0, 0));
     }
 
     #[test]

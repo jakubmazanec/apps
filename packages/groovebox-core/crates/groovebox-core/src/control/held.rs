@@ -5,7 +5,8 @@
 
 use super::Control;
 use super::pages::ItemKind;
-use super::steps::{is_of, sixteenth};
+use super::step_view::{grid_index, moved};
+use super::steps::{grid_keys, is_of, sixteenth};
 use super::view::StepCursor;
 use crate::input::{Button, STEPS};
 use crate::message::{VERSION_QUEUE, Version};
@@ -13,9 +14,10 @@ use crate::palette::RECORD;
 use crate::project::pool::SoundNumber;
 use crate::project::track::PadMode;
 use crate::queue::Producer;
-use crate::store::note::Note;
+use crate::store::note::{Key, Note};
 use crate::store::{RESERVE, Store};
 use core::fmt::Write;
+use core::ops::Range;
 
 /// The held steps' notes as the strip shows them (S13): the lowest and the highest of each value.
 /// The NOTE panel's notes show the same way.
@@ -37,11 +39,6 @@ pub fn write_length(ticks: u32, out: &mut impl Write) -> core::fmt::Result {
         (common, rest) = (rest, common % rest);
     }
     write!(out, "{}/{}", ticks / common, 7_680 / common)
-}
-
-/// The grid position of `place` in bars of `sixteenths` (S14): bar after bar, over dark cells.
-fn grid(place: StepCursor, sixteenths: u32) -> u32 {
-    u32::from(place.bar) * sixteenths + u32::from(place.place) / 480
 }
 
 /// `range` widened to take in `value`.
@@ -122,16 +119,28 @@ impl Control {
         (cells, None)
     }
 
+    /// The keys of the notes an edited cell at `place` holds (`edited`): the NOTE panel's grid
+    /// step, or a held step's 480 ticks (S9, S10).
+    fn edited_keys(&self, place: StepCursor) -> Range<Key> {
+        if self.view.note_panel.is_some() {
+            grid_keys(place, self.grid(), self.project.signature)
+        } else {
+            sixteenth(place, self.project.signature)
+        }
+    }
+
     /// The edited notes as the strip and the panel show them: the selected sound's notes in each
-    /// edited cell's sixteenth, of its pitch on ROLL (`edited`). None while there are none.
+    /// edited cell's keys (`edited_keys`), of its pitch on ROLL (`edited`). None while there are
+    /// none.
     pub(super) fn summary(&self, store: &Store<'_>) -> Option<Held> {
         let sound = self.track().selected_sound?;
-        let sixteenths = self.project.signature.sixteenths();
+        let (grid, signature) = (self.grid(), self.project.signature);
         let (cells, pitch) = self.edited();
         let mut summary = None;
         for &(place, from) in cells.iter().flatten() {
-            let position = grid(place, sixteenths) as i32 - grid(from, sixteenths) as i32;
-            let keys = sixteenth(place, self.project.signature);
+            let position = grid_index(place, grid, signature) as i32
+                - grid_index(from, grid, signature) as i32;
+            let keys = self.edited_keys(place);
             for note in store
                 .reader()
                 .notes(self.track_tree(), keys.start)
@@ -156,19 +165,20 @@ impl Control {
     }
 
     /// A turn of `clicks` on the NOTE item `kind` (S13, S14). Every edited note (`edited`) moves by
-    /// the same amount: PITCH a semitone and VELOCITY one a click, LENGTH 480 ticks and 30 while
-    /// SHIFT is held, POSITION a grid step. VELOCITY and LENGTH stop each note at its own end, 1 to
+    /// the same amount: PITCH a semitone and VELOCITY one a click, LENGTH a grid step and a
+    /// sixteenth of it, rounded half up, while SHIFT is held (S11), POSITION a grid step through
+    /// the grid positions (`moved`, S10). VELOCITY and LENGTH stop each note at its own end, 1 to
     /// 127 and 30 ticks to a bar, or at its own length for a note longer or shorter than that
-    /// (S18); PITCH stops all of them where the first note reaches 0 or 127, and
-    /// POSITION where the first edited cell, with notes or without, reaches the pattern's first or
-    /// last grid position, so no edited note lands on another. A turn that changes nothing does
-    /// nothing, and with fewer than `RESERVE` blocks free once undo gave way (`room`) none changes
-    /// and "Not enough memory" shows in red. The edited notes leave the track's tree and go back
-    /// changed, read from the old tree, which the track holds until `edit`. A moved note replaces a
-    /// note of the sound and pitch where it lands, which goes off its counts, and every held step
-    /// moves by the same number (`held`), so each stands for the sixteenth its notes moved to. The
-    /// NOTE panel's cell moves with its notes too: POSITION moves the step cursor and, on ROLL,
-    /// PITCH its row.
+    /// (S18); PITCH stops all of them where the first note reaches 0 or 127, and POSITION where the
+    /// first tick of an edited cell or the last a held step stands for, with notes or without,
+    /// reaches the pattern's first or last grid step, so no edited note lands on another. A turn
+    /// that changes nothing does nothing, and with fewer than `RESERVE` blocks free once undo gave
+    /// way (`room`) none changes and "Not enough memory" shows in red. The edited notes leave the
+    /// track's tree and go back changed, read from the old tree, which the track holds until
+    /// `edit`. A moved note replaces a note of the sound and pitch where it lands, which goes off
+    /// its counts, and every held place moves as its notes do (`held`), so each stands for the
+    /// ticks its notes moved to. The NOTE panel's cell moves with its notes too: POSITION moves the
+    /// step cursor and, on ROLL, PITCH its row.
     pub(super) fn turn_held(
         &mut self,
         kind: ItemKind,
@@ -181,30 +191,50 @@ impl Control {
             return;
         };
         let (cells, pitch) = self.edited();
-        let signature = self.project.signature;
-        let sixteenths = signature.sixteenths();
+        let (grid, signature) = (self.grid(), self.project.signature);
         let by = match kind {
             ItemKind::NotePitch => {
                 clicks.clamp(-i32::from(held.pitch.0), 127 - i32::from(held.pitch.1))
             }
             ItemKind::NotePosition => {
+                // A held step's last tick lies 479 on, maybe in the next bar.
+                let reach = if self.view.note_panel.is_some() {
+                    0
+                } else {
+                    479
+                };
+                let bar_ticks = signature.bar_ticks();
                 let (first, last) = cells
                     .iter()
                     .flatten()
-                    .map(|&(place, _)| grid(place, sixteenths))
+                    .flat_map(|&(place, _)| {
+                        let end = u32::from(place.bar) * bar_ticks + u32::from(place.place) + reach;
+                        [
+                            place,
+                            StepCursor {
+                                bar: (end / bar_ticks) as u16,
+                                place: (end % bar_ticks) as u16,
+                            },
+                        ]
+                    })
+                    .map(|place| grid_index(place, grid, signature))
                     .fold((u32::MAX, 0), spread);
+                let end = StepCursor {
+                    bar: self.project.patterns[usize::from(self.project.pattern)].bars,
+                    place: 0,
+                };
                 // A held place lies inside the pattern (`held_steps`), as the cursor's does, so the
-                // last grid position is never before it.
+                // last grid position is never before it; a held step's last tick may lie past a
+                // shortened pattern's end, leaving it no room on.
                 clicks.clamp(
                     -(first as i32),
-                    (u32::from(self.project.patterns[usize::from(self.project.pattern)].bars)
-                        * sixteenths
-                        - 1
-                        - last) as i32,
+                    (grid_index(end, grid, signature) - 1).saturating_sub(last) as i32,
                 )
             }
-            ItemKind::NoteLength if self.buttons.is_held(Button::Shift) => clicks * 30,
-            ItemKind::NoteLength => clicks * 480,
+            ItemKind::NoteLength if self.buttons.is_held(Button::Shift) => {
+                clicks * ((grid + 8) / 16) as i32
+            }
+            ItemKind::NoteLength => clicks * grid as i32,
             _ => clicks,
         };
         let velocity = |velocity: u8| (i32::from(velocity) + by).clamp(1, 127) as u8;
@@ -213,13 +243,6 @@ impl Control {
         let length = |length: u32| {
             let old = length as i32;
             (old + by).clamp(old.min(30), old.max(signature.bar_ticks() as i32)) as u32
-        };
-        let moved = |place: StepCursor| {
-            let at = (grid(place, sixteenths) as i32 + by) as u32;
-            StepCursor {
-                bar: (at / sixteenths) as u16,
-                place: (at % sixteenths * 480) as u16,
-            }
         };
         if match kind {
             ItemKind::NoteVelocity => {
@@ -241,7 +264,7 @@ impl Control {
                 .cleared(
                     self.project.pattern,
                     tree,
-                    sixteenth(place, signature),
+                    self.edited_keys(place),
                     sound,
                     pitch,
                     store,
@@ -249,9 +272,10 @@ impl Control {
                 .0;
         }
         // A step pressed where an earlier one's notes lie shares them, which `edited` leaves out,
-        // so they go in once.
+        // so they go in once. A note two overlapping held steps share goes in twice, read from the
+        // old tree both times, and lands once (S10).
         for &(place, _) in cells.iter().flatten() {
-            let keys = sixteenth(place, signature);
+            let keys = self.edited_keys(place);
             let mut cursor = store.reader().seek(old, keys.start);
             while let Some(note) = store
                 .reader()
@@ -278,10 +302,18 @@ impl Control {
                             ..note
                         },
                         _ => {
-                            let to = moved(place);
+                            let to = moved(
+                                StepCursor {
+                                    bar: note.bar,
+                                    place: note.place,
+                                },
+                                by,
+                                grid,
+                                signature,
+                            );
                             Note {
                                 bar: to.bar,
-                                place: to.place + note.place % 480,
+                                place: to.place,
                                 ..note
                             }
                         }
@@ -299,12 +331,12 @@ impl Control {
         }
         match (kind, pitch) {
             (ItemKind::NotePosition, _) if self.view.note_panel.is_some() => {
-                self.view.steps = moved(self.view.steps);
+                self.view.steps = moved(self.view.steps, by, grid, signature);
             }
             (ItemKind::NotePosition, _) => {
                 let mut held = self.held;
                 for (step, place) in self.held_steps() {
-                    held[usize::from(step)] = moved(place);
+                    held[usize::from(step)] = moved(place, by, grid, signature);
                 }
                 self.held = held;
             }

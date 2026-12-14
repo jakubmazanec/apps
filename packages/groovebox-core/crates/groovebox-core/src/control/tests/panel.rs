@@ -7,7 +7,7 @@ use super::step_view::note_strip;
 use super::timing::playing_4_bars;
 use super::*;
 use crate::control::step_view::place_of;
-use crate::project::FOUR_FOUR;
+use crate::project::{FOUR_FOUR, Signature};
 use crate::store::note::Note;
 use crate::ui::layout::rect;
 use crate::ui::test_pixels::MOVED;
@@ -686,4 +686,193 @@ fn the_panel_draws_a_box_with_its_four_items_and_the_cursor() {
     assert_eq!(screen.pixel(177, 100), FAINT);
     // The items unnumbered from (181, 99) 18 px apart; the strip shows the same four.
     assert!(panel_shows(&rig, &chord_items("+0"), 0));
+}
+
+/// A rig on T1's STEP at grid `grid` with Syn 1 on pad 1 and selected, and Syn 1's note at C4 as a
+/// tap enters it, put at a bar and a place.
+fn on_t1(
+    queue: &Queue<Message, MESSAGE_QUEUE>,
+    grid: i32,
+) -> (Rig<'_>, SoundNumber, impl Fn(u16, u16) -> Note) {
+    let mut rig = Rig::new(queue);
+    let syn_1 = rig.synth_on(0);
+    rig.control.project.tracks[0].set(GRID.id, grid);
+    (rig, syn_1, move |bar, place| Note {
+        bar,
+        place,
+        ..entered(0, syn_1, 60)
+    })
+}
+
+/// The notes of the current track.
+fn notes(rig: &Rig<'_>) -> Vec<Note> {
+    notes_in(rig, rig.control.track_tree())
+}
+
+#[test]
+fn position_moves_held_notes_a_grid_step_a_click() {
+    let queue = Queue::new();
+    let (mut rig, _, at) = on_t1(&queue, 120);
+    put(&mut rig, 0, 0, &[at(0, 480), at(0, 600)]);
+    rig.press(10, Button::Step(1));
+    let position = |rig: &Rig<'_>| rig.control.held_values.map(|held| held.position);
+
+    rig.turn(20, 3, 1);
+    rig.step(30);
+    assert_eq!(notes(&rig), [at(0, 600), at(0, 720)]);
+    assert_eq!(position(&rig), Some((1, 1)));
+
+    rig.turn(40, 3, 3);
+    rig.step(50);
+    assert_eq!(notes(&rig), [at(0, 960), at(0, 1_080)]);
+    assert_eq!(position(&rig), Some((4, 4)));
+
+    // The held step still stands for both.
+    rig.turn(60, 1, -10);
+    rig.step(70);
+    assert_eq!(
+        notes(&rig)
+            .iter()
+            .map(|note| note.velocity)
+            .collect::<Vec<_>>(),
+        [117, 117]
+    );
+}
+
+#[test]
+fn position_follows_its_notes_across_a_bar_line() {
+    // 7/8 at 1/8T: 11 grid positions a bar, the last at 6,400 and 320 ticks long.
+    let queue = Queue::new();
+    let (mut rig, _, at) = on_t1(&queue, 640);
+    rig.control.project.patterns[0].bars = 2;
+    rig.control.project.signature = Signature { beats: 7, unit: 8 };
+    put(&mut rig, 0, 0, &[at(0, 6_400)]);
+    // Step 14 stands for 6,240 to 6,720.
+    rig.press(10, Button::Step(13));
+
+    rig.turn(20, 3, 1);
+    rig.step(30);
+    assert_eq!(notes(&rig), [at(1, 0)]);
+
+    rig.turn(40, 3, 1);
+    rig.step(50);
+    assert_eq!(notes(&rig), [at(1, 640)]);
+    assert_eq!(
+        rig.control.held_values.map(|held| held.position),
+        Some((2, 2))
+    );
+    rig.turn(60, 1, -10);
+    rig.step(70);
+    assert_eq!(
+        notes(&rig),
+        [Note {
+            velocity: 117,
+            ..at(1, 640)
+        }]
+    );
+}
+
+#[test]
+fn position_stops_where_a_held_step_reaches_the_patterns_end() {
+    let queue = Queue::new();
+    let (mut rig, _, at) = on_t1(&queue, 120);
+    put(&mut rig, 0, 0, &[at(0, 7_560)]);
+    // Step 16 stands for the bar's last 480 ticks.
+    rig.press(10, Button::Step(15));
+
+    rig.turn(20, 3, 1);
+    rig.step(30);
+    assert_eq!(notes(&rig), [at(0, 7_560)]);
+    assert_eq!(versions(&mut rig), []);
+
+    rig.turn(40, 3, -1);
+    rig.step(50);
+    assert_eq!(notes(&rig), [at(0, 7_440)]);
+}
+
+#[test]
+fn length_moves_a_grid_step_a_click_and_a_sixteenth_of_it_with_shift() {
+    let queue = Queue::new();
+    let (mut rig, _, at) = on_t1(&queue, 120);
+    put(
+        &mut rig,
+        0,
+        0,
+        &[Note {
+            length: 120,
+            ..at(0, 0)
+        }],
+    );
+    rig.press(10, Button::Step(0));
+    let length = |rig: &Rig<'_>| notes(rig)[0].length;
+    let shifted = |rig: &mut Rig<'_>, sample| {
+        rig.press(sample, Button::Shift);
+        rig.turn(sample + 1, 2, 1);
+        rig.let_go(sample + 2, Button::Shift);
+        rig.step(sample + 10);
+    };
+
+    rig.turn(20, 2, 1);
+    rig.step(30);
+    assert_eq!(length(&rig), 240);
+    // A sixteenth of 120 is 7.5, rounded up.
+    shifted(&mut rig, 40);
+    assert_eq!(length(&rig), 248);
+
+    rig.control.project.tracks[0].set(GRID.id, 640);
+    rig.turn(60, 2, 1);
+    rig.step(70);
+    assert_eq!(length(&rig), 888);
+    shifted(&mut rig, 80);
+    assert_eq!(length(&rig), 928);
+}
+
+#[test]
+fn the_panel_moves_its_cell_a_grid_step() {
+    let queue = Queue::new();
+    let (mut rig, _, at) = on_t1(&queue, 240);
+    put(&mut rig, 0, 0, &[at(0, 240)]);
+    rig.control.view.steps = StepCursor { bar: 0, place: 240 };
+    rig.tap(100, Button::Ok);
+    let at_position = taps(&mut rig, 200, Button::Down, false, 3);
+
+    taps(&mut rig, at_position, Button::Plus, false, 1);
+
+    assert_eq!(notes(&rig), [at(0, 480)]);
+    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, place: 480 });
+    assert!(panel_shows(
+        &rig,
+        &note_strip(
+            ("C4", Bar::Fill(60, 127)),
+            ("127", Bar::Fill(127, 127)),
+            "1/16",
+            "+1"
+        ),
+        3
+    ));
+}
+
+#[test]
+fn held_steps_that_share_notes_edit_them_once() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, at) = on_t1(&queue, 120);
+    put(&mut rig, 0, 0, &[at(0, 480), at(0, 1_000)]);
+    // Step 2 and its note move to 840, where its 480 ticks reach the note at 1,000.
+    rig.press(10, Button::Step(1));
+    rig.turn(20, 3, 3);
+    rig.step(30);
+    assert_eq!(notes(&rig), [at(0, 840), at(0, 1_000)]);
+    assert_eq!(rig.control.held[1], StepCursor { bar: 0, place: 840 });
+
+    // Step 3's sixteenth holds the note at 1,000 as well.
+    rig.press(40, Button::Step(2));
+    rig.turn(50, 1, -10);
+    rig.step(60);
+
+    let soft = |place| Note {
+        velocity: 117,
+        ..at(0, place)
+    };
+    assert_eq!(notes(&rig), [soft(840), soft(1_000)]);
+    assert_eq!(count(&rig, syn_1), 2);
 }
