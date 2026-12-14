@@ -1066,7 +1066,7 @@ fn a_paste_never_asks_unless_its_undo_is_too_big() {
         rig.control.view.question,
         Some(Question::Paste {
             count: put_in,
-            at: StepCursor { bar: 0, step: 0 }
+            at: StepCursor { bar: 0, place: 0 }
         })
     );
     assert!(asks(

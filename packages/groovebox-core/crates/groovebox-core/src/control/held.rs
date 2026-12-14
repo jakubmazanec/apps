@@ -41,7 +41,7 @@ pub fn write_length(ticks: u32, out: &mut impl Write) -> core::fmt::Result {
 
 /// The grid position of `place` in bars of `sixteenths` (S14): bar after bar, over dark cells.
 fn grid(place: StepCursor, sixteenths: u32) -> u32 {
-    u32::from(place.bar) * sixteenths + u32::from(place.step)
+    u32::from(place.bar) * sixteenths + u32::from(place.place) / 480
 }
 
 /// `range` widened to take in `value`.
@@ -91,9 +91,9 @@ impl Control {
             .filter(move |&step| {
                 let now = self.held[usize::from(step)];
                 self.buttons.first_held(&[Button::Step(step)]).is_some()
-                    && u32::from(self.pressed[usize::from(step)].step) < sixteenths
+                    && u32::from(self.pressed[usize::from(step)].place) / 480 < sixteenths
                     && now.bar < bars
-                    && u32::from(now.step) < sixteenths
+                    && u32::from(now.place) / 480 < sixteenths
             })
             .map(move |step| (step, self.held[usize::from(step)]))
     }
@@ -218,7 +218,7 @@ impl Control {
             let at = (grid(place, sixteenths) as i32 + by) as u32;
             StepCursor {
                 bar: (at / sixteenths) as u16,
-                step: (at % sixteenths) as u8,
+                place: (at % sixteenths * 480) as u16,
             }
         };
         if match kind {
@@ -274,7 +274,7 @@ impl Control {
                             let to = moved(place);
                             Note {
                                 bar: to.bar,
-                                place: u16::from(to.step) * 480 + note.place % 480,
+                                place: to.place + note.place % 480,
                                 ..note
                             }
                         }

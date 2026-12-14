@@ -209,7 +209,7 @@ fn a_step_under_cancel_or_copy_does_nothing() {
         rig.step(100 + REPEAT_DELAY);
 
         assert_eq!(on(&rig), [entered(4, syn_1, 60)]);
-        assert_eq!(rig.control.view.steps.step, 0);
+        assert_eq!(rig.control.view.steps.place, 0);
         assert_eq!(rig.sent(), []);
     }
 

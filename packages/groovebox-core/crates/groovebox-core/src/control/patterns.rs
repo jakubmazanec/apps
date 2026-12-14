@@ -172,7 +172,7 @@ impl Control {
         if self.project.patterns[usize::from(slot)].notes == 0 {
             self.paste = Some(Paste {
                 sample,
-                at: StepCursor { bar: 0, step: 0 },
+                at: StepCursor { bar: 0, place: 0 },
                 keep: true,
                 lost: false,
                 into: Some(slot),

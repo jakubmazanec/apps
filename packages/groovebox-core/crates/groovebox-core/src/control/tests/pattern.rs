@@ -178,7 +178,7 @@ fn a_new_project_has_16_empty_one_bar_patterns_at_120_in_4_4() {
         (0, 12_000, FOUR_FOUR)
     );
     // STEP and ROLL's cursor is on bar 1, step 1 (S5).
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 0 });
+    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, place: 0 });
 }
 
 #[test]
@@ -558,7 +558,7 @@ fn a_long_press_or_a_used_hold_does_nothing() {
 
     assert_eq!(versions(&mut rig), []);
     assert_eq!(track_1(&rig), Tree(None));
-    assert_eq!(rig.control.view.steps.step, 0);
+    assert_eq!(rig.control.view.steps.place, 0);
 
     // A short tap of the same step adds its note.
     rig.tap(30_000, Button::Step(4));
@@ -590,7 +590,7 @@ fn shift_menu_page_or_a_picker_take_the_step() {
 
     assert_eq!(versions(&mut rig), []);
     assert_eq!(track_1(&rig), Tree(None));
-    assert_eq!(rig.control.view.steps.step, 0);
+    assert_eq!(rig.control.view.steps.place, 0);
     assert_eq!(rig.control.view.picker, None);
 
     // A tap on its own adds the note.
@@ -609,7 +609,13 @@ fn with_an_empty_pad_a_tap_does_nothing() {
 
     assert_eq!(versions(&mut rig), []);
     assert_eq!(track_1(&rig), Tree(None));
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 4 });
+    assert_eq!(
+        rig.control.view.steps,
+        StepCursor {
+            bar: 0,
+            place: 4 * 480
+        }
+    );
 }
 
 #[test]
@@ -620,11 +626,23 @@ fn a_tap_moves_the_cursors_step() {
 
     rig.tap(100, Button::Step(8));
     rig.step(200);
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 8 });
+    assert_eq!(
+        rig.control.view.steps,
+        StepCursor {
+            bar: 0,
+            place: 8 * 480
+        }
+    );
 
     rig.tap(300, Button::Step(2));
     rig.step(400);
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 2 });
+    assert_eq!(
+        rig.control.view.steps,
+        StepCursor {
+            bar: 0,
+            place: 2 * 480
+        }
+    );
 }
 
 #[test]
@@ -787,7 +805,7 @@ fn a_step_past_the_bars_end_stays_dark_and_does_nothing() {
     rig.step(200);
 
     assert_eq!(versions(&mut rig), []);
-    assert_eq!(rig.control.view.steps.step, 0);
+    assert_eq!(rig.control.view.steps.place, 0);
     assert_eq!(rig.lit(), [pad(0), step(11), track(0)]);
 }
 

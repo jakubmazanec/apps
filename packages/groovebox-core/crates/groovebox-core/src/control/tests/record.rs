@@ -169,16 +169,16 @@ fn during_the_count_in_the_panel_stands_on_the_start_bar() {
     rig.menu(100, 0);
     rig.step(200);
     // By hand, the view as far right as it goes, which shows bar 3 but not bar 1's first cell.
-    rig.control.view.steps = StepCursor { bar: 2, step: 0 };
-    rig.control.view.step_view.first_cell = 7;
+    rig.control.view.steps = StepCursor { bar: 2, place: 0 };
+    rig.control.view.step_view.first_tick = 7 * 480;
     rig.step(300);
-    assert_eq!(rig.control.view.step_view.first_cell, 7);
+    assert_eq!(rig.control.view.step_view.first_tick, 7 * 480);
     rig.tap(1_000, Button::Rec);
     rig.tap(2_000, Button::Play);
 
     rig.step(50_000);
 
-    assert_eq!(rig.control.view.step_view.first_cell, 0);
+    assert_eq!(rig.control.view.step_view.first_tick, 0);
     assert_eq!(rig.control.shown_bar(50_000), 0);
     assert!(rig.lit().contains(&step(0)));
     assert!(shows_header(
@@ -216,7 +216,7 @@ fn shift_play_after_arming_counts_in_from_the_cursors_bar() {
     choose(&mut rig, 50, 0, &[Button::Down]);
     rig.step(100);
     rig.sent();
-    rig.control.view.steps = StepCursor { bar: 1, step: 0 };
+    rig.control.view.steps = StepCursor { bar: 1, place: 0 };
     rig.tap(1_000, Button::Rec);
     rig.press(1_500, Button::Shift);
     rig.tap(2_000, Button::Play);

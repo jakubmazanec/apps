@@ -1566,7 +1566,7 @@ fn an_arrow_held_from_the_new_row_does_nothing_while_a_project_is_made() {
 
     assert_eq!(rig.control.project_number, 5);
     assert_eq!(rig.control.view.screen, Screen::Step);
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 0 });
+    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, place: 0 });
     let sent: Vec<_> = rig.sent().into_iter().map(|message| message.kind).collect();
     assert_eq!(sent, sent_by_new());
 }

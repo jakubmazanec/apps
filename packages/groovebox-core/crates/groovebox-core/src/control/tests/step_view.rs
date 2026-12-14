@@ -232,8 +232,22 @@ fn the_view_stops_at_the_patterns_end() {
     // 4/4 and 5/4, 4 bars each: the cursor on the last cell of the last bar, and on the last
     // sixteenth of 5/4's last bar, whose dark cells then lie past the screen.
     for (signature, cursor, first_cell) in [
-        (&[][..], StepCursor { bar: 3, step: 15 }, 64 - 57),
-        (&[Button::Down][..], StepCursor { bar: 3, step: 19 }, 60),
+        (
+            &[][..],
+            StepCursor {
+                bar: 3,
+                place: 15 * 480,
+            },
+            64 - 57,
+        ),
+        (
+            &[Button::Down][..],
+            StepCursor {
+                bar: 3,
+                place: 19 * 480,
+            },
+            60,
+        ),
     ] {
         let queue = Queue::new();
         let mut rig = Rig::new(&queue);
@@ -241,12 +255,12 @@ fn the_view_stops_at_the_patterns_end() {
         choose(&mut rig, 60, 0, &[Button::Down, Button::Down]);
         choose(&mut rig, 160, 1, signature);
         rig.step(170);
-        assert_eq!(rig.control.view.step_view.first_cell, 0);
+        assert_eq!(rig.control.view.step_view.first_tick, 0);
 
         rig.control.view.steps = cursor;
         rig.step(180);
 
-        assert_eq!(rig.control.view.step_view.first_cell, first_cell);
+        assert_eq!(rig.control.view.step_view.first_tick, first_cell * 480);
     }
 }
 
@@ -264,11 +278,11 @@ fn following_moves_the_view_at_the_bar_line() {
 
         // PLAY at 100 puts bar 4's line at 288,100.
         rig.step(288_000);
-        assert_eq!(rig.control.view.step_view.first_cell, 0);
+        assert_eq!(rig.control.view.step_view.first_tick, 0);
 
         rig.step(288_200);
         assert_eq!(rig.control.shown_bar(288_200), 3);
-        assert_eq!(rig.control.view.step_view.first_cell, first_cell);
+        assert_eq!(rig.control.view.step_view.first_tick, first_cell * 480);
     }
 }
 
@@ -551,8 +565,8 @@ fn the_marks_start_at_the_views_first_cell() {
     // The cursor in bar 3 and the view from cell 9, the furthest it can start with the 55 columns
     // that "Syn 1" leaves of 64 cells: the notes at cells 3, 9, 16 and 63, the first before the
     // view.
-    rig.control.view.steps = StepCursor { bar: 2, step: 0 };
-    rig.control.view.step_view.first_cell = 9;
+    rig.control.view.steps = StepCursor { bar: 2, place: 0 };
+    rig.control.view.step_view.first_tick = 9 * 480;
     let at = |bar, sixteenth| Note {
         bar,
         ..entered(sixteenth, syn_1, 60)
@@ -562,7 +576,7 @@ fn the_marks_start_at_the_views_first_cell() {
     rig.tap(10, Button::T1);
     rig.step(20);
 
-    assert_eq!(rig.control.view.step_view.first_cell, 9);
+    assert_eq!(rig.control.view.step_view.first_tick, 9 * 480);
     let marked: Vec<_> = (0..GRID_CELLS)
         .filter(|&column| noted(&rig)[0][column].is_some())
         .collect();
@@ -618,7 +632,7 @@ fn from_cell_16(notes: &[(u16, u32, u8)]) -> Screen {
     let queue = Queue::new();
     let mut rig = shaped(&queue, 8, FOUR_FOUR, place(2, 4));
     let syn_1 = rig.synth_on(0);
-    rig.control.view.step_view.first_cell = 16;
+    rig.control.view.step_view.first_tick = 16 * 480;
     let notes: Vec<_> = notes
         .iter()
         .map(|&(place, length, velocity)| Note {
@@ -633,7 +647,7 @@ fn from_cell_16(notes: &[(u16, u32, u8)]) -> Screen {
     rig.tap(10, Button::T1);
     rig.step(20);
 
-    assert_eq!(rig.control.view.step_view.first_cell, 16);
+    assert_eq!(rig.control.view.step_view.first_tick, 16 * 480);
     picture(&rig.control)
 }
 
@@ -739,7 +753,10 @@ fn shaped(
 }
 
 fn place(bar: u16, step: u8) -> StepCursor {
-    StepCursor { bar, step }
+    StepCursor {
+        bar,
+        place: u16::from(step) * 480,
+    }
 }
 
 /// Where the cursor is after a tap of `button` at `sample`, with SHIFT held when `shift`.

@@ -15,7 +15,7 @@ use core::ops::Range;
 
 /// The keys of the notes that start in the sixteenth of `place`.
 pub(super) fn sixteenth(place: StepCursor) -> Range<Key> {
-    let start = u16::from(place.step) * 480;
+    let start = place.place / 480 * 480;
     Key::at(place.bar, start)..Key::at(place.bar, start + 480)
 }
 
@@ -39,10 +39,10 @@ impl Control {
         store: &mut Store<'_>,
     ) {
         let place = self.pressed[usize::from(button)];
-        if u32::from(place.step) >= self.project.signature.sixteenths() {
+        if u32::from(place.place) >= self.project.signature.bar_ticks() {
             return;
         }
-        self.view.steps.step = place.step;
+        self.view.steps.place = place.place;
         if !self.remove_notes(self.project.pattern, place, None, sample, versions, store) {
             self.enter_note(place, None, sample, versions, store);
         }
@@ -195,7 +195,7 @@ impl Control {
     ) -> Tree {
         let note = Note {
             bar: place.bar,
-            place: u16::from(place.step) * 480,
+            place: place.place / 480 * 480,
             length: 480,
             sound,
             pitch,

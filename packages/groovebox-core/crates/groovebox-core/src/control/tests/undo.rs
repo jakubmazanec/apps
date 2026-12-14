@@ -152,7 +152,10 @@ fn ok_and_cancel_on_cells_are_one_action_each() {
 
         rig.tap(100, Button::Ok);
         rig.step(110);
-        rig.control.view.steps = StepCursor { bar: 0, step: 3 };
+        rig.control.view.steps = StepCursor {
+            bar: 0,
+            place: 3 * 480,
+        };
         rig.tap(200, Button::Cancel);
         rig.step(210);
         assert_eq!(on(&rig, 0), [&[added][..], &chord[removed..]].concat());
@@ -175,11 +178,11 @@ fn undo_acts_on_every_screen_and_moves_nothing() {
     // Step 5 of bar 2 on T2, then T1, bar 1 and SOUND.
     rig.tap(100, Button::T2);
     rig.step(110);
-    rig.control.view.steps = StepCursor { bar: 1, step: 0 };
+    rig.control.view.steps = StepCursor { bar: 1, place: 0 };
     rig.tap(200, Button::Step(4));
     rig.tap(300, Button::T1);
     rig.step(310);
-    rig.control.view.steps = StepCursor { bar: 0, step: 0 };
+    rig.control.view.steps = StepCursor { bar: 0, place: 0 };
     rig.menu(400, 2);
     rig.step(500);
     let tapped = [Note {
@@ -230,7 +233,7 @@ fn shift_cancel_acts_at_its_press_whichever_button_goes_up_first() {
         rig.tap(100, Button::Step(4));
         rig.step(110);
         // The cursor back on the note put by hand, which CANCEL alone would remove.
-        rig.control.view.steps = StepCursor { bar: 0, step: 0 };
+        rig.control.view.steps = StepCursor { bar: 0, place: 0 };
         rig.control.view.roll.pitch = 60;
         let tapped = on(&rig, 0);
 
@@ -1026,7 +1029,10 @@ fn cancelled_chord(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumb
         0,
         &[entered(3, syn_1, 60), entered(3, syn_1, 64)],
     );
-    rig.control.view.steps = StepCursor { bar: 0, step: 3 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 3 * 480,
+    };
     rig.tap(100, Button::Cancel);
     rig.step(110);
     assert_eq!(on(&rig, 0), []);

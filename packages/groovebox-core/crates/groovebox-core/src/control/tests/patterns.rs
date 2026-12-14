@@ -585,7 +585,7 @@ fn a_fresh_slot_skips_what_names_it_and_what_a_list_has() {
         |control| {
             control.paste = Some(Paste {
                 sample: 0,
-                at: StepCursor { bar: 0, step: 0 },
+                at: StepCursor { bar: 0, place: 0 },
                 keep: true,
                 lost: false,
                 into: Some(3),

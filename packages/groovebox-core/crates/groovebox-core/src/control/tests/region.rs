@@ -20,7 +20,10 @@ fn three_pads(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, [SoundNumber; 
     let mut rig = Rig::new(queue);
     let sounds = [0, 1, 2].map(|pad| rig.synth_on(pad));
     rig.control.project.patterns[0].bars = 2;
-    rig.control.view.steps = StepCursor { bar: 0, step: 5 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 5 * 480,
+    };
     rig.control.project.tracks[0].select(1);
     rig.step(10);
     (rig, sounds)
@@ -157,12 +160,15 @@ fn a_region_stays_inside_the_pattern() {
     let (mut rig, _) = three_pads(&queue);
 
     // Bar 2's step 16 is in the last beat, 7.
-    rig.control.view.steps = StepCursor { bar: 1, step: 15 };
+    rig.control.view.steps = StepCursor {
+        bar: 1,
+        place: 15 * 480,
+    };
     assert_eq!(
         grown_by(&mut rig, 100, Button::Right),
         on_step((7, 7), (1, 1))
     );
-    rig.control.view.steps = StepCursor { bar: 0, step: 0 };
+    rig.control.view.steps = StepCursor { bar: 0, place: 0 };
     assert_eq!(
         grown_by(&mut rig, 200, Button::Left),
         on_step((0, 0), (1, 1))
@@ -195,7 +201,7 @@ fn in_x_8_a_beat_is_an_eighth() {
     let queue = Queue::new();
     let (mut rig, _) = three_pads(&queue);
     rig.control.project.signature = Signature { beats: 7, unit: 8 };
-    rig.control.view.steps = StepCursor { bar: 0, step: 0 };
+    rig.control.view.steps = StepCursor { bar: 0, place: 0 };
 
     rig.press(100, Button::Copy);
     taps(&mut rig, 110, Button::Right, false, 7);
@@ -204,7 +210,10 @@ fn in_x_8_a_beat_is_an_eighth() {
     rig.let_go(200, Button::Copy);
 
     // Step 3 starts the second eighth.
-    rig.control.view.steps = StepCursor { bar: 0, step: 2 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 2 * 480,
+    };
     assert_eq!(
         grown_by(&mut rig, 300, Button::Right),
         on_step((1, 2), (1, 1))
@@ -333,20 +342,20 @@ fn while_following_a_region_starts_at_copys_press_and_the_view_keeps_its_end() {
     // 57 columns show cells 0 to 56: beat 13 ends on cell 55 and beat 14 on cell 59, which moves
     // the view a beat.
     let at = taps(&mut rig, at, Button::Right, false, 12);
-    assert_eq!(rig.control.view.step_view.first_cell, 0);
+    assert_eq!(rig.control.view.step_view.first_tick, 0);
     taps(&mut rig, at, Button::Right, false, 1);
     assert_eq!(region(&rig), on_step((0, 14), (0, 0)));
-    assert_eq!(rig.control.view.step_view.first_cell, 4);
+    assert_eq!(rig.control.view.step_view.first_tick, 4 * 480);
     // Bar 1 plays again from 384,100, and the view stays on the region's end.
     rig.step(390_000);
     assert_eq!(rig.control.shown_bar(390_000), 0);
-    assert_eq!(rig.control.view.step_view.first_cell, 4);
+    assert_eq!(rig.control.view.step_view.first_tick, 4 * 480);
     assert!(rig.control.view.following);
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 0 });
+    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, place: 0 });
 
     rig.let_go(390_000, Button::Copy);
     rig.step(390_010);
-    assert_eq!(rig.control.view.step_view.first_cell, 0);
+    assert_eq!(rig.control.view.step_view.first_tick, 0);
 }
 
 #[test]
@@ -392,7 +401,10 @@ fn a_region_across_a_short_bar_line_takes_in_its_dark_cells() {
     let queue = Queue::new();
     let (mut rig, _) = three_pads(&queue);
     rig.control.project.signature = Signature { beats: 3, unit: 4 };
-    rig.control.view.steps = StepCursor { bar: 0, step: 8 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 8 * 480,
+    };
 
     rig.press(100, Button::Copy);
     taps(&mut rig, 110, Button::Right, false, 1);
@@ -435,7 +447,7 @@ fn letting_go_of_copy_copies_the_region() {
     assert_eq!(rig.sent(), []);
 
     // Pad 2's lane alone, grown the other way from beat 3.
-    rig.control.view.steps.step = 8;
+    rig.control.view.steps.place = 8 * 480;
     copy_over(&mut rig, 300, &[Button::Left]);
     assert_eq!(
         rig.control.clip,
@@ -579,17 +591,26 @@ fn a_region_lands_on_the_cursors_beat() {
     // Pad 2's and pad 3's lanes over beats 2 and 3, and the cursor on step 15 of bar 2, in its
     // beat 4.
     copy_over(&mut rig, 100, &[Button::Right, Button::Down]);
-    rig.control.view.steps = StepCursor { bar: 1, step: 14 };
+    rig.control.view.steps = StepCursor {
+        bar: 1,
+        place: 14 * 480,
+    };
     shift_copy(&mut rig, 200);
     assert_eq!(rig.control.view.question, None);
     assert_eq!(on(&rig, 0)[..12], every_beat(sounds));
     assert_eq!(after_bar_1(&rig), after(67));
 
     // Pad 2's lane alone, pasted with Syn 1 selected.
-    rig.control.view.steps = StepCursor { bar: 0, step: 5 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 5 * 480,
+    };
     copy_over(&mut rig, 300, &[Button::Right]);
     rig.control.project.tracks[0].select(0);
-    rig.control.view.steps = StepCursor { bar: 1, step: 14 };
+    rig.control.view.steps = StepCursor {
+        bar: 1,
+        place: 14 * 480,
+    };
     shift_copy(&mut rig, 400);
     assert_eq!(after_bar_1(&rig), after(60));
 }
@@ -625,7 +646,7 @@ fn a_region_replaces_the_notes_of_a_lane_with_none_to_paste_too() {
     // Pad 2's and pad 3's lanes over beats 2 and 3, pasted on beat 1 of bar 2.
     copy_over(&mut rig, 100, &[Button::Right, Button::Down]);
     assert_eq!(said(&rig), Some(("2 sounds, 2 beats copied", ACCENT)));
-    rig.control.view.steps = StepCursor { bar: 1, step: 0 };
+    rig.control.view.steps = StepCursor { bar: 1, place: 0 };
     assert_eq!(
         counted_and_held(&rig, sounds),
         [(2, 2), (4, 4), (4, 4)],
@@ -689,7 +710,7 @@ fn a_roll_region_lands_on_its_pitches_and_replaces_only_them() {
     // bar 2.
     copy_over(&mut rig, 100, &[Button::Down, Button::Down]);
     rig.control.project.tracks[0].select(0);
-    rig.control.view.steps = StepCursor { bar: 1, step: 1 };
+    rig.control.view.steps = StepCursor { bar: 1, place: 480 };
     assert_eq!(
         counted_and_held(&rig, sounds),
         [(6, 6), (6, 6), (4, 4)],
@@ -744,10 +765,13 @@ fn a_region_pasted_near_the_end_drops_what_runs_past_it() {
     put(&mut rig, 0, 0, &notes);
 
     // Pad 2's lane over bar 1's 4 beats, and the cursor on step 9 of bar 2, in its beat 3.
-    rig.control.view.steps = StepCursor { bar: 0, step: 0 };
+    rig.control.view.steps = StepCursor { bar: 0, place: 0 };
     copy_over(&mut rig, 100, &[Button::Right; 3]);
     assert_eq!(said(&rig), Some(("Syn 2, 4 beats copied", ACCENT)));
-    rig.control.view.steps = StepCursor { bar: 1, step: 8 };
+    rig.control.view.steps = StepCursor {
+        bar: 1,
+        place: 8 * 480,
+    };
     shift_copy(&mut rig, 200);
 
     assert_eq!(
@@ -786,7 +810,7 @@ fn a_region_keeps_its_notes_distances_across_a_signature_change() {
         &(0..8).map(|beat| on_beat(beat, 7_680)).collect::<Vec<_>>(),
     );
     rig.control.project.tracks[0].select(0);
-    rig.control.view.steps = StepCursor { bar: 0, step: 0 };
+    rig.control.view.steps = StepCursor { bar: 0, place: 0 };
     copy_over(&mut rig, 100, &[Button::Right; 5]);
     assert_eq!(said(&rig), Some(("Syn 1, 6 beats copied", ACCENT)));
 

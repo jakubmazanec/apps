@@ -276,13 +276,25 @@ fn left_and_right_move_the_shared_cursor() {
     rig.step(10);
 
     taps(&mut rig, 100, Button::Right, false, 5);
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 5 });
+    assert_eq!(
+        rig.control.view.steps,
+        StepCursor {
+            bar: 0,
+            place: 5 * 480
+        }
+    );
 
     // STEP shows the same bar and sixteenth.
     rig.menu(1_000, 0);
     rig.step(1_010);
     assert_eq!(rig.control.view.screen, view::Screen::Step);
-    assert_eq!(rig.control.cursor_at(1_010), StepCursor { bar: 0, step: 5 });
+    assert_eq!(
+        rig.control.cursor_at(1_010),
+        StepCursor {
+            bar: 0,
+            place: 5 * 480
+        }
+    );
 
     // An arrow on ROLL into bar 2 stops following, as it does on STEP.
     let queue = Queue::new();
@@ -291,11 +303,17 @@ fn left_and_right_move_the_shared_cursor() {
     rig.step(200_000);
     assert_eq!(rig.control.view.screen, view::Screen::Roll);
     assert!(rig.control.view.following);
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 0 });
+    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, place: 0 });
 
     // Bar 3 plays, so left from its first sixteenth is bar 2's last.
     taps(&mut rig, 200_100, Button::Left, false, 1);
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 1, step: 15 });
+    assert_eq!(
+        rig.control.view.steps,
+        StepCursor {
+            bar: 1,
+            place: 15 * 480
+        }
+    );
     assert!(!rig.control.view.following);
 }
 
@@ -309,26 +327,32 @@ fn the_first_cell_is_shared_and_kept_with_each_screens_columns() {
     assert_eq!(rig.control.step_columns(), (77, 49));
 
     // On STEP the cursor on cell 60 moves the view a beat at a time to 16.
-    rig.control.view.steps = StepCursor { bar: 3, step: 12 };
+    rig.control.view.steps = StepCursor {
+        bar: 3,
+        place: 12 * 480,
+    };
     rig.step(10);
-    assert_eq!(rig.control.view.step_view.first_cell, 16);
+    assert_eq!(rig.control.view.step_view.first_tick, 16 * 480);
 
     // ROLL keeps that first cell, as the cursor shows on it already.
     rig.menu(20, 1);
     rig.step(30);
     assert_eq!(rig.control.view.screen, view::Screen::Roll);
-    assert_eq!(rig.control.view.step_view.first_cell, 16);
+    assert_eq!(rig.control.view.step_view.first_tick, 16 * 480);
 
     // The cursor on cell 110 moves it for ROLL's 55 columns: cell 110 is the 51st.
-    rig.control.view.steps = StepCursor { bar: 6, step: 14 };
+    rig.control.view.steps = StepCursor {
+        bar: 6,
+        place: 14 * 480,
+    };
     rig.step(40);
-    assert_eq!(rig.control.view.step_view.first_cell, 60);
+    assert_eq!(rig.control.view.step_view.first_tick, 60 * 480);
 
     // Back on STEP the first cell is kept for its 49 columns, 64 to 112.
     rig.menu(50, 0);
     rig.step(60);
     assert_eq!(rig.control.view.screen, view::Screen::Step);
-    assert_eq!(rig.control.view.step_view.first_cell, 64);
+    assert_eq!(rig.control.view.step_view.first_tick, 64 * 480);
 }
 
 #[test]
@@ -604,9 +628,12 @@ fn roll_draws_its_names_rows_and_octave_lines() {
 
     // With the cursor on the pattern's last cell the view starts at cell 9 and the pattern's end
     // closes the grid at x 478.
-    rig.control.view.steps = StepCursor { bar: 3, step: 15 };
+    rig.control.view.steps = StepCursor {
+        bar: 3,
+        place: 15 * 480,
+    };
     rig.step(20);
-    assert_eq!(rig.control.view.step_view.first_cell, 9);
+    assert_eq!(rig.control.view.step_view.first_tick, 9 * 480);
     assert!(filled(&picture(&rig.control), 478..=478, 17..=29, LINE));
 }
 
@@ -700,8 +727,11 @@ fn a_note_reaching_in_from_the_left_and_one_over_dark_cells() {
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = on_t2(&queue);
     rig.control.project.patterns[0].bars = 8;
-    rig.control.view.steps = StepCursor { bar: 1, step: 4 };
-    rig.control.view.step_view.first_cell = 16;
+    rig.control.view.steps = StepCursor {
+        bar: 1,
+        place: 4 * 480,
+    };
+    rig.control.view.step_view.first_tick = 16 * 480;
     let screen = rolled(
         &mut rig,
         &[Note {
@@ -710,7 +740,7 @@ fn a_note_reaching_in_from_the_left_and_one_over_dark_cells() {
         }],
     );
     let bright = sound_color(bass, 127, true);
-    assert_eq!(rig.control.view.step_view.first_cell, 16);
+    assert_eq!(rig.control.view.step_view.first_tick, 16 * 480);
     assert_eq!(block(&rig, &screen, 60, bright), Some((38, 164)));
 
     // In 3/4 a note at bar 0 step 10 for 3 sixteenths has its last tick in bar 1 step 0: over the
@@ -829,7 +859,10 @@ pub(super) fn at_cell(rig: &mut Rig<'_>, pitch: u8, step: u8) {
     rig.menu(0, 1);
     rig.step(10);
     rig.control.view.roll.pitch = pitch;
-    rig.control.view.steps = StepCursor { bar: 0, step };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: u16::from(step) * 480,
+    };
 }
 
 #[test]
@@ -861,7 +894,10 @@ fn ok_on_an_empty_roll_cell_adds_a_note_at_its_pitch() {
     // In KEYS mode the last key played, D4 on pad 3, does not change the pitch.
     rig.tap(200, Button::PadsKeys);
     hit(&mut rig, 210, 2);
-    rig.control.view.steps = StepCursor { bar: 0, step: 4 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 4 * 480,
+    };
     rig.tap(300, Button::Ok);
     rig.step(310);
     assert!(notes_in(&rig, rig.control.track_tree()).contains(&entered(4, bass, 43)));
@@ -958,7 +994,10 @@ fn ok_and_cancel_do_nothing_on_roll_with_an_empty_pad() {
     // OK on an empty cell and CANCEL on the cell with the note.
     rig.tap(100, Button::Ok);
     rig.step(110);
-    rig.control.view.steps = StepCursor { bar: 0, step: 3 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 3 * 480,
+    };
     rig.tap(200, Button::Cancel);
     rig.step(210);
 
@@ -1026,7 +1065,10 @@ fn ok_on_roll_under_the_reserve_says_not_enough_memory() {
     assert_eq!(message.color, RECORD);
 
     // A removal may use the reserve.
-    rig.control.view.steps = StepCursor { bar: 0, step: 4 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 4 * 480,
+    };
     rig.tap(200, Button::Cancel);
     rig.step(210);
     assert_eq!(notes_in(&rig, rig.control.track_tree()), []);

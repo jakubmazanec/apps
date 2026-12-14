@@ -32,7 +32,10 @@ fn chord(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, [SoundNumber; 3]) {
         1,
         &[soft(0, 3, sounds[0], 48), soft(0, 3, sounds[0], 52)],
     );
-    rig.control.view.steps = StepCursor { bar: 0, step: 3 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 3 * 480,
+    };
     (rig, sounds)
 }
 
@@ -79,7 +82,10 @@ fn ok_on_a_cell_with_notes_opens_the_panel_on_pitch() {
         rig.control.view.note_panel,
         Some(NotePanel {
             item: 0,
-            from: StepCursor { bar: 0, step: 3 }
+            from: StepCursor {
+                bar: 0,
+                place: 3 * 480
+            }
         })
     );
     assert_eq!(rig.control.track_tree(), before);
@@ -103,7 +109,10 @@ fn ok_on_a_cell_with_notes_opens_the_panel_on_pitch() {
         rig.control.view.note_panel,
         Some(NotePanel {
             item: 0,
-            from: StepCursor { bar: 0, step: 3 }
+            from: StepCursor {
+                bar: 0,
+                place: 3 * 480
+            }
         })
     );
     assert_eq!(
@@ -216,7 +225,10 @@ fn the_name_under_the_panels_cursor_scrolls_from_where_it_landed() {
         ..soft(0, 3, bass, pitch)
     };
     put(&mut rig, 0, 1, &[long(48, 510), long(52, 570)]);
-    rig.control.view.steps = StepCursor { bar: 0, step: 3 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 3 * 480,
+    };
     rig.tap(100, Button::Ok);
     // The Length item in the panel, `scroll` samples after the cursor landed on it or shortened
     // with "…" without.
@@ -262,20 +274,29 @@ fn position_carries_the_cell_and_the_view_with_the_notes() {
     let (mut rig, [bass, ..]) = on_t2(&queue);
     let notes = |bar, step| [soft(bar, step, bass, 48), soft(bar, step, bass, 52)];
     put(&mut rig, 0, 1, &notes(0, 15));
-    rig.control.view.steps = StepCursor { bar: 0, step: 15 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 15 * 480,
+    };
     rig.tap(100, Button::Ok);
     let at = taps(&mut rig, 200, Button::Down, false, 3);
 
     // From bar 1's last sixteenth into bar 2's first, the cursor with them.
     let at = taps(&mut rig, at, Button::Plus, false, 1);
     assert_eq!(notes_in(&rig, rig.control.track_tree()), notes(1, 0));
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 1, step: 0 });
+    assert_eq!(rig.control.view.steps, StepCursor { bar: 1, place: 0 });
     assert!(panel_shows(&rig, &chord_items("+1"), 3));
 
     // Back twice: the same notes, one before the cell the panel opened on.
     taps(&mut rig, at, Button::Minus, false, 2);
     assert_eq!(notes_in(&rig, rig.control.track_tree()), notes(0, 14));
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 14 });
+    assert_eq!(
+        rig.control.view.steps,
+        StepCursor {
+            bar: 0,
+            place: 14 * 480
+        }
+    );
     assert!(panel_shows(&rig, &chord_items("\u{2212}1"), 3));
     assert_eq!(count(&rig, bass), 2);
 
@@ -286,8 +307,8 @@ fn position_carries_the_cell_and_the_view_with_the_notes() {
     let before = place_of(last - 1, FOUR_FOUR).unwrap();
     let notes = |at: StepCursor| {
         [
-            soft(at.bar, u16::from(at.step), bass, 48),
-            soft(at.bar, u16::from(at.step), bass, 52),
+            soft(at.bar, at.place / 480, bass, 48),
+            soft(at.bar, at.place / 480, bass, 52),
         ]
     };
     put(&mut rig, 0, 1, &notes(before));
@@ -298,12 +319,15 @@ fn position_carries_the_cell_and_the_view_with_the_notes() {
     let on_last = place_of(last, FOUR_FOUR).unwrap();
     assert_eq!(notes_in(&rig, rig.control.track_tree()), notes(on_last));
     assert_eq!(rig.control.view.steps, on_last);
-    assert_eq!(rig.control.view.step_view.first_cell, 4);
+    assert_eq!(rig.control.view.step_view.first_tick, 4 * 480);
 
     // A turn past the pattern's last sixteenth stops there.
     rig.turn(300, 3, 20);
     rig.step(310);
-    let end = StepCursor { bar: 3, step: 15 };
+    let end = StepCursor {
+        bar: 3,
+        place: 15 * 480,
+    };
     assert_eq!(notes_in(&rig, rig.control.track_tree()), notes(end));
     assert_eq!(rig.control.view.steps, end);
     assert_eq!(
@@ -418,7 +442,13 @@ fn cancel_closes_the_panel_on_its_cell() {
     rig.tap(400, Button::Cancel);
     rig.step(410);
     assert_eq!(rig.control.view.note_panel, None);
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, step: 5 });
+    assert_eq!(
+        rig.control.view.steps,
+        StepCursor {
+            bar: 0,
+            place: 5 * 480
+        }
+    );
     assert_eq!(notes_in(&rig, rig.control.track_tree()), moved);
     assert_eq!(count(&rig, bass), 2);
     assert_eq!(versions(&mut rig), []);
@@ -449,7 +479,7 @@ fn the_panel_stops_following_and_play_follows_once_it_closes() {
     put(&mut rig, 0, 0, &[entered(7, syn_1, 60)]);
     rig.menu(120, 0);
     rig.step(130);
-    rig.control.view.steps.step = 7;
+    rig.control.view.steps.place = 7 * 480;
     assert!(rig.control.view.following);
 
     rig.tap(1_000, Button::Ok);
@@ -458,7 +488,10 @@ fn the_panel_stops_following_and_play_follows_once_it_closes() {
     assert!(rig.control.view.note_panel.is_some());
 
     // The music in bar 2: the cursor and the step buttons stay on bar 1, and the panel edits it.
-    let at_1 = StepCursor { bar: 0, step: 7 };
+    let at_1 = StepCursor {
+        bar: 0,
+        place: 7 * 480,
+    };
     rig.step(100_000);
     assert_eq!(rig.control.cursor_at(100_000), at_1);
     assert!(rig.lit().contains(&step(7)));
@@ -479,7 +512,7 @@ fn the_panel_stops_following_and_play_follows_once_it_closes() {
     assert_eq!(rig.control.cursor_at(100_210), at_1);
     rig.step(288_200);
     assert_eq!(rig.control.cursor_at(288_200), at_1);
-    assert_eq!(rig.control.view.step_view.first_cell, 0);
+    assert_eq!(rig.control.view.step_view.first_tick, 0);
     assert!(rig.control.view.note_panel.is_some());
 
     // CANCEL: the cursor is in the bar playing, and the view moves to show it.
@@ -488,9 +521,12 @@ fn the_panel_stops_following_and_play_follows_once_it_closes() {
     assert_eq!(rig.control.view.note_panel, None);
     assert_eq!(
         rig.control.cursor_at(288_310),
-        StepCursor { bar: 3, step: 7 }
+        StepCursor {
+            bar: 3,
+            place: 7 * 480
+        }
     );
-    assert_eq!(rig.control.view.step_view.first_cell, 4);
+    assert_eq!(rig.control.view.step_view.first_tick, 4 * 480);
 }
 
 #[test]
@@ -569,7 +605,10 @@ fn a_pad_sounds_but_selects_and_edits_nothing_while_the_panel_is_open() {
         soft(0, 3, bass, 52),
     ];
     put(&mut rig, 0, 1, &notes);
-    rig.control.view.steps = StepCursor { bar: 0, step: 3 };
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 3 * 480,
+    };
     rig.press(50, Button::Step(0));
     rig.tap(100, Button::Ok);
     rig.step(110);

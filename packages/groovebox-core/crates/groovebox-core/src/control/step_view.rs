@@ -22,6 +22,8 @@ pub const GRID_CELLS: usize = 58;
 pub const CELL: i32 = 8;
 /// Cells in a page: the sixteenths the step buttons show.
 pub const PAGE: u32 = 16;
+/// A page's ticks: the 16 sixteenths the step buttons show.
+pub const PAGE_TICKS: u32 = PAGE * 480;
 /// The pixel the grid ends on, where its last line stands (S4).
 pub const GRID_END: i32 = WIDTH as i32 - 2;
 /// The space on each side of the names column's labels.
@@ -32,7 +34,8 @@ const LABEL_WIDTH: i32 = 71;
 /// STEP's view (S8): the first column and the first lane it shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepView {
-    pub first_cell: u32,
+    /// The view's left edge in layout ticks: every bar takes its pages of `PAGE_TICKS` (S6).
+    pub first_tick: u32,
     pub first_lane: usize,
 }
 
@@ -41,10 +44,10 @@ fn pages(signature: Signature) -> u32 {
     signature.sixteenths().div_ceil(PAGE)
 }
 
-/// The cell of `place`: its bar's pages come before it and its sixteenth counts from the first
+/// The cell of `at`: its bar's pages come before it and its sixteenth counts from the first
 /// page's start.
-pub fn cell_of(place: StepCursor, signature: Signature) -> u32 {
-    u32::from(place.bar) * pages(signature) * PAGE + u32::from(place.step)
+pub fn cell_of(at: StepCursor, signature: Signature) -> u32 {
+    u32::from(at.bar) * pages(signature) * PAGE + u32::from(at.place) / 480
 }
 
 /// The cells of the first and the last sixteenth of `beat`, counted over the pattern from 0.
@@ -53,7 +56,7 @@ pub fn beat_cells(beat: u32, signature: Signature) -> (u32, u32) {
     let first = cell_of(
         StepCursor {
             bar: (beat / u32::from(signature.beats)) as u16,
-            step: (beat % u32::from(signature.beats) * sixteenths) as u8,
+            place: (beat % u32::from(signature.beats) * sixteenths * 480) as u16,
         },
         signature,
     );
@@ -66,7 +69,7 @@ pub fn place_of(cell: u32, signature: Signature) -> Option<StepCursor> {
     let step = cell % bar_cells;
     (step < signature.sixteenths()).then(|| StepCursor {
         bar: (cell / bar_cells) as u16,
-        step: step as u8,
+        place: (step * 480) as u16,
     })
 }
 
@@ -83,7 +86,7 @@ pub fn note_end(note: Note, bars: u16, signature: Signature) -> u32 {
     cell_of(
         StepCursor {
             bar: (last / bar_ticks) as u16,
-            step: (last % bar_ticks / 480) as u8,
+            place: (last % bar_ticks) as u16,
         },
         signature,
     ) * 480
@@ -192,16 +195,16 @@ impl Control {
             ),
         };
         self.view.step_view = StepView {
-            first_cell: kept(
+            first_tick: kept(
                 cell,
-                view.first_cell,
+                view.first_tick / 480,
                 self.columns(),
                 PAGE / u32::from(signature.unit),
                 cells(
                     self.project.patterns[usize::from(self.project.pattern)].bars,
                     signature,
                 ),
-            ),
+            ) * 480,
             first_lane: kept(
                 lane,
                 view.first_lane as u32,
@@ -224,13 +227,13 @@ impl Control {
         let cell = cell_of(
             StepCursor {
                 bar,
-                step: (place / 480) as u8,
+                place: place as u16,
             },
             signature,
         );
         let columns = self.columns();
         let column = cell
-            .checked_sub(self.view.step_view.first_cell)
+            .checked_sub(self.view.step_view.first_tick / 480)
             .filter(|&column| {
                 column < columns
                     && cell
@@ -250,13 +253,31 @@ mod tests {
     #[test]
     fn cells_count_pages_of_16_and_dark_cells() {
         let five_four = Signature { beats: 5, unit: 4 };
-        assert_eq!(cell_of(StepCursor { bar: 1, step: 3 }, five_four), 35);
-        assert_eq!(cell_of(StepCursor { bar: 0, step: 19 }, five_four), 19);
+        assert_eq!(
+            cell_of(
+                StepCursor {
+                    bar: 1,
+                    place: 3 * 480
+                },
+                five_four
+            ),
+            35
+        );
+        assert_eq!(
+            cell_of(
+                StepCursor {
+                    bar: 0,
+                    place: 19 * 480
+                },
+                five_four
+            ),
+            19
+        );
         // The short page's dark cells.
         assert_eq!(place_of(20, five_four), None);
         assert_eq!(
             place_of(32, five_four),
-            Some(StepCursor { bar: 1, step: 0 })
+            Some(StepCursor { bar: 1, place: 0 })
         );
         assert_eq!(cells(4, five_four), 128);
         assert_eq!(cells(2, Signature { beats: 16, unit: 4 }), 128);

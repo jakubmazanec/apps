@@ -126,8 +126,8 @@ pub fn draw_step(canvas: &mut impl Canvas, picture: &StepPicture) {
     for column in 0..=shown {
         // A page's start is a beat's too.
         let line = match place_of(first_cell + column, signature) {
-            Some(place) if place.step == 0 => LINE,
-            Some(place) if u32::from(place.step) % beat == 0 => FAINT,
+            Some(place) if place.place == 0 => LINE,
+            Some(place) if u32::from(place.place) / 480 % beat == 0 => FAINT,
             _ => continue,
         };
         canvas.vline(x(column), ROW_FIRST, height, line);

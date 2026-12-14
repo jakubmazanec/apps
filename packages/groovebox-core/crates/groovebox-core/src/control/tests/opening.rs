@@ -237,7 +237,7 @@ fn the_last_project_opens_where_it_was_left() {
     t2.mode = PadMode::Keys;
     t2.octave = 3;
     source.control.view.screen = view::Screen::Roll;
-    source.control.view.steps = StepCursor { bar: 1, step: 0 };
+    source.control.view.steps = StepCursor { bar: 1, place: 0 };
     let mut files = saved(&source, 3);
     files.push(settings_at("settings", 3, 4));
     files.extend(library().map(|(path, bytes)| (String::from(path), bytes)));

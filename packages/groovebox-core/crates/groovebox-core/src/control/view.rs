@@ -225,12 +225,12 @@ pub enum PatternAction {
     Delete,
 }
 
-/// STEP and ROLL's shared cursor, from 0: a bar and a step of it (S5).
+/// STEP and ROLL's shared cursor, from 0: a bar and a place in it (S5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepCursor {
     pub bar: u16,
-    /// Sixteenths from the bar's start.
-    pub step: u8,
+    /// Ticks from the bar's start.
+    pub place: u16,
 }
 
 /// ROLL's own state: its cursor's pitch, the pitch of the top row it shows and the track and
@@ -311,9 +311,9 @@ impl View {
             },
             patterns: Cursor { item: 0, scroll: 0 },
             projects: Cursor { item: 0, scroll: 0 },
-            steps: StepCursor { bar: 0, step: 0 },
+            steps: StepCursor { bar: 0, place: 0 },
             step_view: StepView {
-                first_cell: 0,
+                first_tick: 0,
                 first_lane: 0,
             },
             roll: RollView {
@@ -402,7 +402,7 @@ impl View {
             *b"VIEW",
             // The pattern, track and screen; the pages; the step cursor; STEP's view; ROLL's rows;
             // 7 bytes of each track; the folder's length and text.
-            4 + SCREENS + 3 + 6 + 2 + 4 * 7 + 1 + folder.as_str().len(),
+            4 + SCREENS + 4 + 6 + 2 + 4 * 7 + 1 + folder.as_str().len(),
             |content| {
                 let mut fields = Writer(content);
                 fields.put(
@@ -419,8 +419,8 @@ impl View {
                     fields.put(&[self.page(screen) as u8]);
                 }
                 fields.put(&self.steps.bar.to_le_bytes());
-                fields.put(&[self.steps.step]);
-                fields.put(&self.step_view.first_cell.to_le_bytes());
+                fields.put(&self.steps.place.to_le_bytes());
+                fields.put(&self.step_view.first_tick.to_le_bytes());
                 fields.put(&(self.step_view.first_lane as u16).to_le_bytes());
                 fields.put(&[self.roll.pitch, self.roll.top]);
                 for track in &project.tracks {
@@ -467,13 +467,13 @@ impl View {
                     }
                 }
                 let pattern = project.patterns[usize::from(project.pattern)];
-                let (bar, step) = (fields.u16()?, fields.u8()?);
-                if bar < pattern.bars && u32::from(step) < project.signature.sixteenths() {
-                    self.steps = StepCursor { bar, step };
+                let (bar, place) = (fields.u16()?, fields.u16()?);
+                if bar < pattern.bars && u32::from(place) < project.signature.bar_ticks() {
+                    self.steps = StepCursor { bar, place };
                 }
-                let (first_cell, first_lane) = (fields.u32()?, fields.u16()?);
-                if first_cell < cells(pattern.bars, project.signature) {
-                    self.step_view.first_cell = first_cell;
+                let (first_tick, first_lane) = (fields.u32()?, fields.u16()?);
+                if first_tick < cells(pattern.bars, project.signature) * 480 {
+                    self.step_view.first_tick = first_tick;
                 }
                 self.step_view.first_lane = usize::from(first_lane);
                 let (pitch, top) = (fields.u8()?, fields.u8()?);
@@ -805,9 +805,12 @@ mod tests {
         view.show_page(Screen::Sound, 2);
         view.show_page(Screen::Settings, 1);
         view.show_page(Screen::Samples, 4);
-        view.steps = StepCursor { bar: 3, step: 9 };
+        view.steps = StepCursor {
+            bar: 3,
+            place: 9 * 480,
+        };
         view.step_view = StepView {
-            first_cell: 32,
+            first_tick: 32 * 480,
             first_lane: 3,
         };
         view.roll.pitch = 50;
@@ -822,6 +825,26 @@ mod tests {
         assert_eq!(read, view);
         assert_eq!(read.roll.shows, (2, Some(SoundNumber(3))));
         assert_eq!(*fresh, *project);
+    }
+
+    #[test]
+    fn the_view_file_keeps_the_cursors_ticks() {
+        let mut project = project();
+        project.pattern = 4;
+        let mut view = View::new();
+        view.steps = StepCursor {
+            bar: 3,
+            place: 4_440,
+        };
+        view.step_view = StepView {
+            first_tick: 15_360,
+            first_lane: 3,
+        };
+
+        let (read, _) = round_trip(&view, &project, &NO_FILES);
+
+        assert_eq!(read.steps, view.steps);
+        assert_eq!(read.step_view, view.step_view);
     }
 
     #[test]
@@ -874,14 +897,14 @@ mod tests {
             (2, &[7]),                        // a track that does not exist
             (3, &[200]),                      // screen 200
             (4, &[99]),                       // a page of no screen
-            (14, &[99, 0, 99]),               // a bar and a step past the pattern
-            (17, &u32::MAX.to_le_bytes()),    // a first cell past the pattern
-            (23, &[200, 200]),                // ROLL's pitch and top row past G9
-            (25, &[12]),                      // T1: pad 13
-            (32, &[255]),                     // T2: no pad,
-            (33, &77u32.to_le_bytes()),       //     and sound 77, which is not in the pool
-            (37, &[5]),                       //     in mode 5
-            (38, &[9]),                       //     at octave 9
+            (14, &[99, 0, 0xff, 0xff]),       // a bar and a place past the pattern
+            (18, &u32::MAX.to_le_bytes()),    // a first tick past the pattern
+            (24, &[200, 200]),                // ROLL's pitch and top row past G9
+            (26, &[12]),                      // T1: pad 13
+            (33, &[255]),                     // T2: no pad,
+            (34, &77u32.to_le_bytes()),       //     and sound 77, which is not in the pool
+            (38, &[5]),                       //     in mode 5
+            (39, &[9]),                       //     at octave 9
         ];
         for (at, bytes) in patches {
             content[at..at + bytes.len()].copy_from_slice(bytes);

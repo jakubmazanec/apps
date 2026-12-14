@@ -695,12 +695,13 @@ impl Control {
                 }
             };
             let rows = (row(outlined_lanes.0), row(outlined_lanes.1));
+            let first_cell = view.first_tick / 480;
             draw_step(
                 canvas,
                 &StepPicture {
                     lanes: &lanes[..shown],
                     columns,
-                    first_cell: view.first_cell,
+                    first_cell,
                     cells: step_view::cells(
                         self.project.patterns[usize::from(self.project.pattern)].bars,
                         signature,
@@ -717,8 +718,8 @@ impl Control {
                     cursor: Some(Outline {
                         lanes: (rows.0.min(rows.1), rows.0.max(rows.1)),
                         columns: (
-                            outlined_cells.0 as i32 - view.first_cell as i32,
-                            outlined_cells.1 as i32 - view.first_cell as i32,
+                            outlined_cells.0 as i32 - first_cell as i32,
+                            outlined_cells.1 as i32 - first_cell as i32,
                         ),
                     }),
                     music: self.music_x(self.now),

@@ -806,8 +806,8 @@ fn a_note_reaching_into_the_view_leaves_while_the_music_is_out_of_view() {
         let queue = Queue::new();
         let (mut rig, syn_1, _) = two_synths(&queue);
         rig.control.project.patterns[0].bars = 4;
-        rig.control.view.steps.step = 6;
-        rig.control.view.step_view.first_cell = 4;
+        rig.control.view.steps.place = 6 * 480;
+        rig.control.view.step_view.first_tick = 4 * 480;
         playing(
             &mut rig,
             &[Note {

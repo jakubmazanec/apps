@@ -73,7 +73,7 @@ use roll::{HIGHEST, ROLL_COLUMNS, ROLL_PIXELS};
 use samples::Deleting;
 use save::Save;
 use step_view::{
-    CELL, GRID_CELLS, LANES_SHOWN, PAGE, cell_of, cells, grid_left, note_end, place_of,
+    CELL, GRID_CELLS, LANES_SHOWN, PAGE, PAGE_TICKS, cell_of, cells, grid_left, note_end, place_of,
 };
 use undo::Kept;
 use view::{
@@ -461,11 +461,11 @@ impl Control {
             moment: 0,
             step_notes: 0,
             shown_notes: ShownNotes::Step([[None; GRID_CELLS]; LANES_SHOWN], [None; LANES_SHOWN]),
-            pressed: [StepCursor { bar: 0, step: 0 }; 16],
-            held: [StepCursor { bar: 0, step: 0 }; 16],
+            pressed: [StepCursor { bar: 0, place: 0 }; 16],
+            held: [StepCursor { bar: 0, place: 0 }; 16],
             held_values: None,
-            cancel_at: (0, StepCursor { bar: 0, step: 0 }),
-            copy_at: (0, StepCursor { bar: 0, step: 0 }),
+            cancel_at: (0, StepCursor { bar: 0, place: 0 }),
+            copy_at: (0, StepCursor { bar: 0, place: 0 }),
             copying: None,
             clip: None,
             paste: None,
@@ -952,10 +952,7 @@ impl Control {
                 self.waveform = Some((fingerprint, self.library.peaks(audio.file, tables, ram)));
             }
         }
-        let (bar, first) = (
-            self.shown_bar(until),
-            u16::from(self.view.steps.step / 16) * 16,
-        );
+        let (bar, first) = (self.shown_bar(until), self.view.steps.place / 480 / 16 * 16);
         self.step_notes = self.track().selected_sound.map_or(0, |sound| {
             store
                 .reader()
@@ -1001,6 +998,7 @@ impl Control {
             let signature = self.project.signature;
             let bars = self.project.patterns[usize::from(self.project.pattern)].bars;
             let view = self.view.step_view;
+            let first_cell = view.first_tick / 480;
             let columns = self.step_columns().1;
             // The sound each shown lane shows: none on a copy lane or an empty pad's.
             let mut sounds = [None; LANES_SHOWN];
@@ -1018,11 +1016,11 @@ impl Control {
                 let cell = cell_of(
                     StepCursor {
                         bar: note.bar,
-                        step: (note.place / 480) as u8,
+                        place: note.place,
                     },
                     signature,
                 );
-                if cell >= view.first_cell + columns {
+                if cell >= first_cell + columns {
                     break;
                 }
                 let Some(row) = sounds.iter().position(|&sound| sound == Some(note.sound)) else {
@@ -1032,15 +1030,15 @@ impl Control {
                     continue;
                 }
                 // A note from before the view counts from the view's first tick.
-                let (mark, from, start) = match cell.checked_sub(view.first_cell) {
+                let (mark, from, start) = match cell.checked_sub(first_cell) {
                     Some(column) => (&mut marks[row][column as usize], cell, note.place % 480),
-                    None => (&mut from_left[row], view.first_cell, 0),
+                    None => (&mut from_left[row], first_cell, 0),
                 };
                 let end = u16::try_from(note_end(note, bars, signature).saturating_sub(from * 480))
                     .unwrap_or(u16::MAX);
                 // One that ends too close to the grid's left line for its tail to draw a pixel
                 // shows nothing.
-                if cell < view.first_cell && pixel(end) < NOTE_X {
+                if cell < first_cell && pixel(end) < NOTE_X {
                     continue;
                 }
                 *mark = Some(match *mark {
@@ -1063,7 +1061,7 @@ impl Control {
         if redraw && self.view.screen == Screen::Roll {
             let signature = self.project.signature;
             let bars = self.project.patterns[usize::from(self.project.pattern)].bars;
-            let first_cell = self.view.step_view.first_cell;
+            let first_cell = self.view.step_view.first_tick / 480;
             let left = grid_left(ROLL_COLUMNS);
             // The x of a tick of the grid, counted 480 to a cell from the pattern's first (S7). It
             // starts at the left line of the tick's cell and adds its ticks into the cell, 60 to a
@@ -1082,7 +1080,7 @@ impl Control {
                     let cell = cell_of(
                         StepCursor {
                             bar: note.bar,
-                            step: (note.place / 480) as u8,
+                            place: note.place,
                         },
                         signature,
                     );
@@ -1280,7 +1278,8 @@ impl Control {
                         .at(self.now)
                         .filter(|&(bar, place)| {
                             bar == self.shown_bar(self.now)
-                                && place / 480 / 16 == u32::from(self.view.steps.step / 16)
+                                && place / PAGE_TICKS
+                                    == u32::from(self.view.steps.place) / PAGE_TICKS
                         })
                         .map_or(0, |(_, place)| 1 << (place / 480 % 16)),
             ) << Lights::STEP;
@@ -1843,7 +1842,7 @@ impl Control {
                 self.view.question = None;
                 self.paste = Some(Paste {
                     sample,
-                    at: StepCursor { bar: 0, step: 0 },
+                    at: StepCursor { bar: 0, place: 0 },
                     keep: undoable,
                     lost: false,
                     into: Some(slot),
@@ -2182,7 +2181,7 @@ impl Control {
             }
             Button::Step(step) => {
                 let place = StepCursor {
-                    step: self.view.steps.step / 16 * 16 + step,
+                    place: (self.view.steps.place / 480 / 16 * 16 + u16::from(step)) * 480,
                     ..self.cursor_at(sample)
                 };
                 self.pressed[usize::from(step)] = place;
@@ -2321,7 +2320,8 @@ impl Control {
                     // A page may be shorter than 16 sixteenths: its dark cells land on its last.
                     let jumped = |cell: u32| StepCursor {
                         bar: (cell / cells(1, signature)) as u16,
-                        step: (cell % cells(1, signature)).min(signature.sixteenths() - 1) as u8,
+                        place: ((cell % cells(1, signature)).min(signature.sixteenths() - 1) * 480)
+                            as u16,
                     };
                     let target = match (button == Button::Left, shift) {
                         (true, false) => (0..cell).rev().find_map(|cell| place_of(cell, signature)),

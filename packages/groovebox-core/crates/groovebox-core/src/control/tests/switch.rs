@@ -521,7 +521,7 @@ fn a_held_step_or_the_open_panel_keeps_the_pattern_until_let_go() {
     let synth = rig.synth_on(0);
     put(&mut rig, 0, 0, &[note(synth)]);
     rig.menu(10_000, 0);
-    rig.control.view.steps.step = 4;
+    rig.control.view.steps.place = 4 * 480;
     shift_step(&mut rig, 200_000, 1);
     rig.tap(380_000, Button::Ok);
     rig.step(380_010);

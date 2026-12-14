@@ -1218,12 +1218,24 @@ fn the_cursor_stays_inside_the_new_bar_and_length() {
     // 2 bars.
     choose(&mut rig, 300, 0, &[Button::Up]);
     rig.step(310);
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 1, step: 14 });
+    assert_eq!(
+        rig.control.view.steps,
+        StepCursor {
+            bar: 1,
+            place: 14 * 480
+        }
+    );
 
     // 3/4.
     choose(&mut rig, 400, 1, &[Button::Up]);
     rig.step(410);
-    assert_eq!(rig.control.view.steps, StepCursor { bar: 1, step: 11 });
+    assert_eq!(
+        rig.control.view.steps,
+        StepCursor {
+            bar: 1,
+            place: 11 * 480
+        }
+    );
 }
 
 /// The tree of track `track` of pattern `pattern`, both from 0.
@@ -1875,7 +1887,7 @@ fn in_3_4_and_7_8_the_steps_past_the_bar_are_dark_and_do_nothing() {
         }
         rig.step(400);
         assert_eq!(versions(&mut rig), [], "{sixteenths}");
-        assert_eq!(rig.control.view.steps.step, 0, "{sixteenths}");
+        assert_eq!(rig.control.view.steps.place, 0, "{sixteenths}");
         assert_eq!(rig.lit(), [pad(0), track(0)], "{sixteenths}");
 
         // The music lights the bar's last step, then bar 1's first.
@@ -1905,7 +1917,7 @@ fn a_5_4_bar_goes_on_over_a_short_second_page() {
     choose(&mut rig, 100, 1, &[Button::Down]);
     rig.step(110);
     // By hand, as no control moves the cursor to a later page before plan 3's arrows.
-    rig.control.view.steps.step = 17;
+    rig.control.view.steps.place = 17 * 480;
 
     rig.tap(200, Button::Step(1));
     for button in 4..16 {
@@ -1915,7 +1927,7 @@ fn a_5_4_bar_goes_on_over_a_short_second_page() {
 
     assert_eq!(notes_in(&rig, tree(&rig, 0, 0)), [entered(17, synth, 60)]);
     assert_eq!(entered(17, synth, 60).place, 8_160);
-    assert_eq!(rig.control.view.steps.step, 17);
+    assert_eq!(rig.control.view.steps.place, 17 * 480);
     assert_eq!(rig.lit(), [pad(0), step(1), track(0)]);
 
     // On the first page the music lights nothing here, and on the second its step.
@@ -1944,7 +1956,7 @@ fn a_16_4_bar_takes_four_pages() {
 
     // By hand, as no control moves the cursor to a later page before plan 3's arrows.
     for page in 0..4 {
-        rig.control.view.steps.step = page * 16;
+        rig.control.view.steps.place = page * 16 * 480;
         rig.tap(300 + 10 * u64::from(page), Button::Step(15));
         rig.step(305 + 10 * u64::from(page));
     }
@@ -1953,7 +1965,7 @@ fn a_16_4_bar_takes_four_pages() {
         notes_in(&rig, tree(&rig, 0, 0)),
         [15, 31, 47, 63].map(|sixteenth| entered(sixteenth, synth, 60))
     );
-    assert_eq!(rig.control.view.steps.step, 63);
+    assert_eq!(rig.control.view.steps.place, 63 * 480);
     assert_eq!(rig.lit(), [pad(0), step(15), track(0)]);
 
     // The music in sixteenth 51 lights step 3 of the fourth page.

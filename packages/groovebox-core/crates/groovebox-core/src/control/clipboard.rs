@@ -6,7 +6,6 @@
 
 use super::lanes::Lane;
 use super::roll::HIGHEST;
-use super::step_view::PAGE;
 use super::view::{Question, Screen, StepCursor};
 use super::{Control, HeaderMessage};
 use crate::budget;
@@ -338,7 +337,7 @@ impl Control {
     fn beat_of(&self, at: StepCursor) -> u32 {
         let signature = self.project.signature;
         u32::from(at.bar) * u32::from(signature.beats)
-            + u32::from(at.step) / (PAGE / u32::from(signature.unit))
+            + u32::from(at.place) / signature.beat_ticks()
     }
 
     /// COPY let go after its arrows grew `region` (S11, S12), whatever shows: copies the notes of
