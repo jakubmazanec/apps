@@ -11,7 +11,7 @@ input 9600 release step-2
 input 11200 press step-5
 input 12800 release step-5
 # TEMPO held with encoder 2 turned down twice moves the grid from 1/16 to 1/32: a sixteenth is
-# 16 pixels wide, so the view shows half of the page, and the cursor's cell is 8 pixels wide.
+# 16 pixels wide, so the whole page fits in the view, and the cursor's cell is 8 pixels wide.
 # Frame: STEP at 1/32 with TEMPO held (timing-strip.png).
 input 14400 press tempo
 input 16000 turn encoder-2 -2

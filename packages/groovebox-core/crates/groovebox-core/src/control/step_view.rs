@@ -89,8 +89,7 @@ pub fn place_of(cell: u32, signature: Signature, column: u32) -> Option<StepCurs
 }
 
 /// Where `note` ends on the grid, in layout ticks, of a pattern of `bars`. No note ends past the
-/// pattern's end. A note ends in the bar and sixteenth of its last tick, a note of no ticks in
-/// those of its first.
+/// pattern's end. A note ends just after its last tick, a note of no ticks just after its first.
 pub fn note_end(note: Note, bars: u16, signature: Signature) -> u32 {
     let bar_ticks = signature.bar_ticks();
     let start = u32::from(note.bar) * bar_ticks + u32::from(note.place);

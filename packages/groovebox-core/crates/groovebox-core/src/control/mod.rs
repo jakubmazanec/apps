@@ -2236,13 +2236,12 @@ impl Control {
     /// the start of the cell they land on, and one into another bar stops following, the cursor
     /// keeping that bar. STEP's up and down select the sound of the lane a lane above or below,
     /// SHIFT 12 lanes, stopping at the first and last, as a hit of a pad selects it or as POOL
-    /// selects a sound (S9). ROLL's move its pitch a semitone
-    /// up or down, SHIFT 12, stopping at G9 and C-1. In the NOTE panel up and down move its cursor
-    /// one item, stopping at Pitch and Position, and - and + change the item under it by a click
-    /// (`turn_held`), a fine one while SHIFT is held; SHIFT + up or down, left and right do nothing
-    /// there, as on a page of one column (S12). Outside the picker and the NOTE panel, while COPY
-    /// decides what a pad does (`holder`), the arrows move no cursor and grow a region to copy
-    /// (`grow_region`).
+    /// selects a sound (S9). ROLL's move its pitch a semitone up or down, SHIFT 12, stopping at G9
+    /// and C-1. In the NOTE panel up and down move its cursor one item, stopping at Pitch and
+    /// Position, and - and + change the item under it by a click (`turn_held`), a fine one while
+    /// SHIFT is held; SHIFT + up or down, left and right do nothing there, as on a page of one
+    /// column (S12). Outside the picker and the NOTE panel, while COPY decides what a pad does
+    /// (`holder`), the arrows move no cursor and grow a region to copy (`grow_region`).
     /// On the Patterns page they move its cursor as on POOL (`move_in_patterns`, S7), and on
     /// PROJECT too (`move_in_projects`, S4).
     fn nudge(
@@ -3215,12 +3214,11 @@ impl Control {
     fn cursor_cells(&self, sample: u64) -> (u32, u32) {
         let (signature, column) = (self.project.signature, self.column());
         let at = self.cursor_at(sample);
-        let end = grid_step(at, self.grid(), signature).1;
         (
             cell_of(at, signature, column),
             cell_of(
                 StepCursor {
-                    place: end - 1,
+                    place: grid_step(at, self.grid(), signature).1 - 1,
                     ..at
                 },
                 signature,

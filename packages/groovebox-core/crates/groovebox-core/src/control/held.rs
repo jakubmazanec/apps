@@ -82,15 +82,15 @@ impl Control {
     /// taken by a combination whose sixteenth at their press (`pressed`) lies inside the bar and
     /// whose place now lies inside the pattern, as a shorter length or signature may have left it.
     pub(super) fn held_steps(&self) -> impl Iterator<Item = (u8, StepCursor)> + '_ {
-        let sixteenths = self.project.signature.sixteenths();
+        let bar_ticks = self.project.signature.bar_ticks();
         let bars = self.project.patterns[usize::from(self.project.pattern)].bars;
         (0..STEPS)
             .filter(move |&step| {
                 let now = self.held[usize::from(step)];
                 self.buttons.first_held(&[Button::Step(step)]).is_some()
-                    && u32::from(self.pressed[usize::from(step)].place) / 480 < sixteenths
+                    && u32::from(self.pressed[usize::from(step)].place) < bar_ticks
                     && now.bar < bars
-                    && u32::from(now.place) / 480 < sixteenths
+                    && u32::from(now.place) < bar_ticks
             })
             .map(move |step| (step, self.held[usize::from(step)]))
     }
@@ -171,7 +171,7 @@ impl Control {
     /// 127 and 30 ticks to a bar, or at its own length for a note longer or shorter than that
     /// (S18); PITCH stops all of them where the first note reaches 0 or 127, and POSITION where the
     /// first tick of an edited cell or the last a held step stands for, with notes or without,
-    /// reaches the pattern's first or last grid step, so no edited note lands on another. A turn
+    /// reaches the pattern's first or last grid step, so no edited note leaves the pattern. A turn
     /// that changes nothing does nothing, and with fewer than `RESERVE` blocks free once undo gave
     /// way (`room`) none changes and "Not enough memory" shows in red. The edited notes leave the
     /// track's tree and go back changed, read from the old tree, which the track holds until
@@ -219,16 +219,22 @@ impl Control {
                     })
                     .map(|place| grid_index(place, grid, signature))
                     .fold((u32::MAX, 0), spread);
-                let end = StepCursor {
-                    bar: self.project.patterns[usize::from(self.project.pattern)].bars,
-                    place: 0,
-                };
                 // A held place lies inside the pattern (`held_steps`), as the cursor's does, so the
-                // last grid position is never before it; a held step's last tick may lie past a
-                // shortened pattern's end, leaving it no room on.
+                // last grid position is never before it; a held step's last tick may lie past the
+                // pattern's end after a shorter length or in a bar's short last cell, leaving it
+                // no room on. In that cell `moved` stops a place at the bar's last tick, so edited
+                // notes may land on one another.
                 clicks.clamp(
                     -(first as i32),
-                    (grid_index(end, grid, signature) - 1).saturating_sub(last) as i32,
+                    (grid_index(
+                        StepCursor {
+                            bar: self.project.patterns[usize::from(self.project.pattern)].bars,
+                            place: 0,
+                        },
+                        grid,
+                        signature,
+                    ) - 1)
+                        .saturating_sub(last) as i32,
                 )
             }
             ItemKind::NoteLength if self.buttons.is_held(Button::Shift) => {

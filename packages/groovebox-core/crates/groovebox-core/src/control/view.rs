@@ -923,6 +923,19 @@ mod tests {
     }
 
     #[test]
+    fn a_place_past_the_bar_falls_back_in_a_bar_of_the_pattern() {
+        let mut view = View::new();
+        view.steps = StepCursor {
+            bar: 0,
+            place: 0xffff,
+        };
+
+        let (read, _) = round_trip(&view, &project(), &NO_FILES);
+
+        assert_eq!(read.steps, View::new().steps);
+    }
+
+    #[test]
     fn a_damaged_view_leaves_the_defaults() {
         let mut project = project();
         project.pattern = 4;
