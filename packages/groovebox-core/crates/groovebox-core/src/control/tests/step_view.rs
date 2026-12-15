@@ -2016,7 +2016,8 @@ fn a_moved_note_replaces_one_it_lands_on() {
     rig.applied(1, 50);
     assert_eq!(ready(&rig), ready_before);
 
-    // A note of another pitch stays, and the held step edits it with the moved one.
+    // A note of another pitch stays, and the held step edits only the moved one, which it grabbed
+    // (owner's choice of 2026-12-15).
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     let syn_1 = rig.synth_on(0);
@@ -2032,11 +2033,16 @@ fn a_moved_note_replaces_one_it_lands_on() {
     rig.turn(30, 1, -10);
     rig.step(40);
 
-    let soft = |pitch| Note {
-        velocity: 117,
-        ..entered(2, syn_1, pitch)
-    };
-    assert_eq!(notes_in(&rig, track_1(&rig)), [soft(60), soft(62)]);
+    assert_eq!(
+        notes_in(&rig, track_1(&rig)),
+        [
+            Note {
+                velocity: 117,
+                ..entered(2, syn_1, 60)
+            },
+            entered(2, syn_1, 62)
+        ]
+    );
     assert_eq!(count(&rig, syn_1), 2);
 }
 

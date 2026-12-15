@@ -876,3 +876,235 @@ fn held_steps_that_share_notes_edit_them_once() {
     assert_eq!(notes(&rig), [soft(840), soft(1_000)]);
     assert_eq!(count(&rig, syn_1), 2);
 }
+
+#[test]
+fn position_moves_only_the_grabbed_notes() {
+    let queue = Queue::new();
+    let (mut rig, _, at) = on_t1(&queue, 480);
+    let d4 = |place| Note {
+        pitch: 62,
+        ..at(0, place)
+    };
+    put(&mut rig, 0, 0, &[at(0, 0), d4(480)]);
+    rig.press(10, Button::Step(0));
+
+    // D4, which C4 passes, stays where it is.
+    rig.turn(20, 3, 1);
+    rig.step(30);
+    rig.turn(40, 3, 1);
+    rig.step(50);
+    assert_eq!(notes(&rig), [d4(480), at(0, 960)]);
+
+    rig.turn(60, 1, -10);
+    rig.step(70);
+    assert_eq!(
+        notes(&rig),
+        [
+            d4(480),
+            Note {
+                velocity: 117,
+                ..at(0, 960)
+            }
+        ]
+    );
+}
+
+#[test]
+fn the_panel_moves_only_its_notes() {
+    let queue = Queue::new();
+    let (mut rig, _, at) = on_t1(&queue, 480);
+    let d4 = |place| Note {
+        pitch: 62,
+        ..at(0, place)
+    };
+    put(&mut rig, 0, 0, &[at(0, 0), d4(480)]);
+    rig.tap(100, Button::Ok);
+    let at_position = taps(&mut rig, 200, Button::Down, false, 3);
+
+    taps(&mut rig, at_position, Button::Plus, false, 2);
+
+    assert_eq!(notes(&rig), [d4(480), at(0, 960)]);
+    assert_eq!(rig.control.view.steps, StepCursor { bar: 0, place: 960 });
+    assert!(panel_shows(
+        &rig,
+        &note_strip(
+            ("C4", Bar::Fill(60, 127)),
+            ("127", Bar::Fill(127, 127)),
+            "1/16",
+            "+2"
+        ),
+        3
+    ));
+}
+
+#[test]
+fn a_note_passed_over_comes_back() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, at) = on_t1(&queue, 480);
+    let soft = |place, velocity| Note {
+        velocity,
+        ..at(0, place)
+    };
+    put(&mut rig, 0, 0, &[soft(0, 100), soft(480, 50)]);
+    rig.press(10, Button::Step(0));
+
+    rig.turn(20, 3, 1);
+    rig.step(30);
+    assert_eq!(notes(&rig), [soft(480, 100)]);
+    assert_eq!(count(&rig, syn_1), 1);
+
+    rig.turn(40, 3, 1);
+    rig.step(50);
+    assert_eq!(notes(&rig), [soft(480, 50), soft(960, 100)]);
+    assert_eq!(count(&rig, syn_1), 2);
+}
+
+#[test]
+fn a_note_replaced_when_the_edit_ends_stays_replaced() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, at) = on_t1(&queue, 480);
+    let soft = |place, velocity| Note {
+        velocity,
+        ..at(0, place)
+    };
+    put(&mut rig, 0, 0, &[soft(0, 100), soft(480, 50)]);
+    rig.press(10, Button::Step(0));
+    rig.turn(20, 3, 1);
+    rig.step(30);
+
+    // Step 2 grabs the note that took the place of the one at 480.
+    rig.let_go(40, Button::Step(0));
+    rig.press(50, Button::Step(1));
+    rig.turn(60, 3, 1);
+    rig.step(70);
+
+    assert_eq!(notes(&rig), [soft(960, 100)]);
+    assert_eq!(count(&rig, syn_1), 1);
+}
+
+#[test]
+fn a_held_step_at_a_fine_grid_does_not_sweep() {
+    // At 1/64 the held step's 480 ticks reach the note at 600 once they moved 360 on.
+    let queue = Queue::new();
+    let (mut rig, _, at) = on_t1(&queue, 120);
+    put(&mut rig, 0, 0, &[at(0, 0), at(0, 600)]);
+    rig.press(10, Button::Step(0));
+
+    rig.turn(20, 3, 3);
+    rig.step(30);
+    rig.turn(40, 3, 1);
+    rig.step(50);
+
+    assert_eq!(notes(&rig), [at(0, 480), at(0, 600)]);
+}
+
+#[test]
+fn a_short_last_cell_gives_its_notes_back() {
+    // 7/8 at 1/8T: the bar's last cell, at 6,400, is 320 ticks long.
+    let on_7_8 = |rig: &mut Rig<'_>| {
+        rig.control.project.patterns[0].bars = 2;
+        rig.control.project.signature = Signature { beats: 7, unit: 8 };
+    };
+    let queue = Queue::new();
+    let (mut rig, syn_1, at) = on_t1(&queue, 640);
+    on_7_8(&mut rig);
+    let cell = [at(0, 6_160), at(0, 6_260)];
+    put(&mut rig, 0, 0, &cell);
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 5_760,
+    };
+    rig.tap(100, Button::Ok);
+    let at_position = taps(&mut rig, 200, Button::Down, false, 3);
+
+    // Both stop at the bar's last tick, one on the other, and come apart again.
+    let at_minus = taps(&mut rig, at_position, Button::Plus, false, 1);
+    assert_eq!(notes(&rig), [at(0, 6_719)]);
+    taps(&mut rig, at_minus, Button::Minus, false, 1);
+    assert_eq!(notes(&rig), cell);
+    assert_eq!(count(&rig, syn_1), 2);
+
+    // Step 14 stands for 6,240 to 6,720, and again once it moved into the short cell and back.
+    let queue = Queue::new();
+    let (mut rig, _, at) = on_t1(&queue, 640);
+    on_7_8(&mut rig);
+    put(&mut rig, 0, 0, &[at(0, 6_400), at(0, 6_600)]);
+    rig.press(10, Button::Step(13));
+    rig.turn(20, 3, 1);
+    rig.step(30);
+    assert_eq!(notes(&rig), [at(1, 0), at(1, 200)]);
+    rig.turn(40, 3, -1);
+    rig.step(50);
+    assert_eq!(notes(&rig), [at(0, 6_400), at(0, 6_600)]);
+
+    rig.turn(60, 1, -10);
+    rig.step(70);
+    let soft = |place| Note {
+        velocity: 117,
+        ..at(0, place)
+    };
+    assert_eq!(notes(&rig), [soft(6_400), soft(6_600)]);
+}
+
+#[test]
+fn an_edit_starts_again_after_another_change() {
+    let queue = Queue::new();
+    let (mut rig, _, at) = on_t1(&queue, 480);
+    let syn_2 = rig.synth_on(1);
+    let d4 = |place| Note {
+        pitch: 62,
+        ..at(0, place)
+    };
+    put(&mut rig, 0, 0, &[at(0, 0), d4(480)]);
+    rig.press(10, Button::Step(0));
+    rig.turn(20, 3, 1);
+    rig.step(30);
+    assert_eq!(notes(&rig), [at(0, 480), d4(480)]);
+
+    // Pad 2 adds Syn 2 under the held step: the next turn grabs what the step holds then, C4 and D4.
+    rig.hit(40, 1, 100);
+    rig.release(50, 1);
+    rig.turn(60, 3, 1);
+    rig.step(70);
+
+    assert_eq!(
+        notes(&rig),
+        [
+            Note {
+                sound: syn_2,
+                ..at(0, 480)
+            },
+            at(0, 960),
+            d4(960)
+        ]
+    );
+}
+
+#[test]
+fn an_ended_edit_holds_no_tree() {
+    // The edit's notes, or the same notes put by hand, then two taps of step 9: two actions, so
+    // undo holds neither the edit's first tree nor its last.
+    let used = |turns: &[i8]| {
+        let queue = Queue::new();
+        let (mut rig, _, at) = on_t1(&queue, 480);
+        if turns.is_empty() {
+            put(&mut rig, 0, 0, &[at(0, 480), at(0, 960)]);
+        } else {
+            put(&mut rig, 0, 0, &[at(0, 0), at(0, 480)]);
+            rig.press(10, Button::Step(0));
+            for (sample, &clicks) in (20..).step_by(20).zip(turns) {
+                rig.turn(sample, 3, clicks);
+                rig.step(sample + 10);
+            }
+            rig.let_go(100, Button::Step(0));
+        }
+        rig.tap(200, Button::Step(8));
+        rig.tap(300, Button::Step(8));
+        rig.step(400);
+        assert_eq!(notes(&rig), [at(0, 480), at(0, 960)], "{turns:?}");
+        rig.control.note_memory
+    };
+
+    assert_eq!(used(&[1, 1]), used(&[]));
+    assert_eq!(used(&[2]), used(&[]));
+}

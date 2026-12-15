@@ -61,7 +61,7 @@ use clipboard::{Clipboard, Clipped, Copying, Paste, SoundSet, Sounds};
 use core::cell::Cell;
 use core::ops::ControlFlow;
 use erase::Erasing;
-use held::{Held, Holder};
+use held::{Grab, Held, Holder};
 use lanes::Lane;
 use notes::{Notes, Source};
 use open::{Opening, ROOM, SavedFiles};
@@ -360,6 +360,9 @@ pub struct Control {
     /// The held steps' notes, or the NOTE panel's, as the latest step that asked for a redraw left
     /// them, none while there are none (S13, `summary`).
     held_values: Option<Held>,
+    /// The edit of the NOTE strip or panel since its first turn, until a round finds that it no
+    /// longer goes on (`end_grab`).
+    grab: Option<Grab>,
     /// The current pattern and the cell the cursor showed when CANCEL last went down, on which its
     /// tap acts (S11).
     cancel_at: (u16, StepCursor),
@@ -466,6 +469,7 @@ impl Control {
             pressed: [StepCursor { bar: 0, place: 0 }; 16],
             held: [StepCursor { bar: 0, place: 0 }; 16],
             held_values: None,
+            grab: None,
             cancel_at: (0, StepCursor { bar: 0, place: 0 }),
             copy_at: (0, StepCursor { bar: 0, place: 0 }),
             copying: None,
@@ -656,6 +660,7 @@ impl Control {
             // Before this round's changes, so that a tap and the takes of the first beat after it
             // are two actions.
             self.open &= self.going();
+            self.end_grab(store);
             while messages.free() > 0
                 && let Some(sound) = self.unsent.pop()
             {

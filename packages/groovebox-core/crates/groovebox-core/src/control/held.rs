@@ -11,11 +11,12 @@ use super::view::StepCursor;
 use crate::input::{Button, STEPS};
 use crate::message::{VERSION_QUEUE, Version};
 use crate::palette::RECORD;
+use crate::project::Signature;
 use crate::project::pool::SoundNumber;
 use crate::project::track::PadMode;
 use crate::queue::Producer;
 use crate::store::note::{Key, Note};
-use crate::store::{RESERVE, Store};
+use crate::store::{RESERVE, Store, Tree};
 use core::fmt::Write;
 use core::ops::Range;
 
@@ -45,6 +46,31 @@ pub fn write_length(ticks: u32, out: &mut impl Write) -> core::fmt::Result {
 fn spread<T: Ord + Copy>((low, high): (T, T), value: T) -> (T, T) {
     (low.min(value), high.max(value))
 }
+
+/// An edit of the NOTE strip or panel (S13): its first turn grabs the selected sound's notes its
+/// cells hold, and every turn after that edits those notes wherever they moved, and no others,
+/// until it no longer goes on (`goes_on`) (owner's choice of 2026-12-15).
+#[derive(Clone, Copy)]
+pub(super) struct Grab {
+    /// The track's tree before the first turn, from which every turn starts again.
+    from: Tree,
+    /// The tree the latest turn made. The grab holds both trees, this one so that no other tree
+    /// takes its root while `goes_on` compares the track's tree with it.
+    made: Tree,
+    of: Grabbing,
+    /// The held places and the step cursor before the first turn.
+    held: [StepCursor; STEPS as usize],
+    cursor: StepCursor,
+    /// The grid steps POSITION and the semitones PITCH moved the notes.
+    position: i32,
+    pitch: i32,
+    /// How many notes fewer `made` has than `from`: those the moved notes replace.
+    lost: i32,
+}
+
+/// What an edit is of (`grabbing`): the pattern, the track, the grid, the signature, the selected
+/// sound and the held steps, a bit each, or none for the NOTE panel.
+type Grabbing = (u16, u8, u32, Signature, Option<SoundNumber>, Option<u16>);
 
 /// What decides a pad's hit while it is held (S1).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,21 +121,75 @@ impl Control {
             .map(move |step| (step, self.held[usize::from(step)]))
     }
 
-    /// The cells the NOTE strip or panel edits, each with where its notes lie now and where they
-    /// lay when it started, and ROLL's pitch for the panel (S13). While the panel is open they are
-    /// its cell, the step cursor's; otherwise they are the held steps, by step.
+    /// What an edit of the NOTE strip or panel is of now (`Grabbing`).
+    fn grabbing(&self) -> Grabbing {
+        (
+            self.project.pattern,
+            self.project.track,
+            self.grid(),
+            self.project.signature,
+            self.track().selected_sound,
+            self.view.note_panel.is_none().then(|| {
+                self.held_steps()
+                    .fold(0, |steps, (step, _)| steps | 1 << step)
+            }),
+        )
+    }
+
+    /// Whether `grab`'s edit goes on: nothing else changed the track's tree since its latest turn,
+    /// and what it is of is the same (`grabbing`). It ends once the panel closes or no held step
+    /// is left, and goes stale once a step joins or leaves, or another change of the notes, GRID,
+    /// the pattern or the track comes, so the next turn starts a new edit.
+    fn goes_on(&self, grab: &Grab) -> bool {
+        self.track_tree() == grab.made && self.grabbing() == grab.of
+    }
+
+    /// The edit that goes on, or the one the next turn starts, from the track's tree and the cells
+    /// as they are.
+    fn grab(&self) -> Grab {
+        self.grab.filter(|grab| self.goes_on(grab)).unwrap_or(Grab {
+            from: self.track_tree(),
+            made: self.track_tree(),
+            of: self.grabbing(),
+            held: self.held,
+            cursor: self.view.steps,
+            position: 0,
+            pitch: 0,
+            lost: 0,
+        })
+    }
+
+    /// Lets go of the edit's trees once it no longer goes on (`goes_on`).
+    pub(super) fn end_grab(&mut self, store: &mut Store<'_>) {
+        if let Some(grab) = self.grab.filter(|grab| !self.goes_on(grab)) {
+            self.grab = None;
+            store.release(grab.from, self.unreported);
+            store.release(grab.made, self.unreported);
+        }
+    }
+
+    /// The cells the NOTE strip or panel edits, each with where its notes lay before `grab`'s
+    /// first turn and where they lay when the step went down or the panel opened, and ROLL's pitch
+    /// then for the panel (S13). While the panel is open they are its cell, the step cursor's;
+    /// otherwise they are the held steps, by step.
     pub(super) fn edited(
         &self,
+        grab: &Grab,
     ) -> (
         [Option<(StepCursor, StepCursor)>; STEPS as usize],
         Option<u8>,
     ) {
         let mut cells = [None; STEPS as usize];
         if let Some(panel) = self.view.note_panel {
-            cells[0] = Some((self.view.steps, panel.from));
-            return (cells, self.cell_pitch());
+            cells[0] = Some((grab.cursor, panel.from));
+            return (
+                cells,
+                self.cell_pitch()
+                    .map(|pitch| (i32::from(pitch) - grab.pitch) as u8),
+            );
         }
-        for (step, place) in self.held_steps() {
+        for (step, _) in self.held_steps() {
+            let place = grab.held[usize::from(step)];
             // A step pressed where an earlier one's notes lie shares them, at the earlier one's
             // position.
             if !cells.iter().flatten().any(|&(at, _)| at == place) {
@@ -130,22 +210,24 @@ impl Control {
     }
 
     /// The edited notes as the strip and the panel show them: the selected sound's notes in each
-    /// edited cell's keys (`edited_keys`), of its pitch on ROLL (`edited`). None while there are
-    /// none.
+    /// edited cell's keys (`edited_keys`), of its pitch on ROLL (`edited`), before the edit's first
+    /// turn (`grab`), as they are now (`grabbed`). None while there are none.
     pub(super) fn summary(&self, store: &Store<'_>) -> Option<Held> {
         let sound = self.track().selected_sound?;
         let (grid, signature) = (self.grid(), self.project.signature);
-        let (cells, pitch) = self.edited();
+        let grab = self.grab();
+        let (cells, pitch) = self.edited(&grab);
         let mut summary = None;
         for &(place, from) in cells.iter().flatten() {
-            let position = grid_index(place, grid, signature) as i32
+            let position = grid_index(place, grid, signature) as i32 + grab.position
                 - grid_index(from, grid, signature) as i32;
             let keys = self.edited_keys(place);
             for note in store
                 .reader()
-                .notes(self.track_tree(), keys.start)
+                .notes(grab.from, keys.start)
                 .take_while(|note| keys.contains(&note.key()))
                 .filter(|note| is_of(note, sound, pitch))
+                .map(|note| self.grabbed(note, &grab, store))
             {
                 let held = summary.get_or_insert(Held {
                     pitch: (note.pitch, note.pitch),
@@ -164,21 +246,51 @@ impl Control {
         summary
     }
 
-    /// A turn of `clicks` on the NOTE item `kind` (S13, S14). Every edited note (`edited`) moves by
-    /// the same amount: PITCH a semitone and VELOCITY one a click, LENGTH a grid step and a
-    /// sixteenth of it, rounded half up, while SHIFT is held (S11), POSITION a grid step through
-    /// the grid positions (`moved`, S10). VELOCITY and LENGTH stop each note at its own end, 1 to
-    /// 127 and 30 ticks to a bar, or at its own length for a note longer or shorter than that
-    /// (S18); PITCH stops all of them where the first note reaches 0 or 127, and POSITION where the
-    /// first tick of an edited cell or the last a held step stands for, with notes or without,
-    /// reaches the pattern's first or last grid step, so no edited note leaves the pattern. A turn
-    /// that changes nothing does nothing, and with fewer than `RESERVE` blocks free once undo gave
-    /// way (`room`) none changes and "Not enough memory" shows in red. The edited notes leave the
-    /// track's tree and go back changed, read from the old tree, which the track holds until
-    /// `edit`. A moved note replaces a note of the sound and pitch where it lands, which goes off
-    /// its counts, and every held place moves as its notes do (`held`), so each stands for the
-    /// ticks its notes moved to. The NOTE panel's cell moves with its notes too: POSITION moves the
-    /// step cursor and, on ROLL, PITCH its row.
+    /// `note` of `grab`'s first tree as the track's tree holds it now, where POSITION and PITCH
+    /// moved it.
+    fn grabbed(&self, note: Note, grab: &Grab, store: &Store<'_>) -> Note {
+        let to = moved(
+            StepCursor {
+                bar: note.bar,
+                place: note.place,
+            },
+            grab.position,
+            self.grid(),
+            self.project.signature,
+        );
+        store
+            .reader()
+            .notes(
+                self.track_tree(),
+                Key {
+                    bar: to.bar,
+                    place: to.place,
+                    pitch: (i32::from(note.pitch) + grab.pitch) as u8,
+                    ..note.key()
+                },
+            )
+            .next()
+            .expect("a grabbed note lies where it moved")
+    }
+
+    /// A turn of `clicks` on the NOTE item `kind` (S13, S14). Every edited note, one the edit
+    /// grabbed at its first turn (`grab`, `edited`), moves by the same amount: PITCH a semitone and
+    /// VELOCITY one a click, LENGTH a grid step and a sixteenth of it, rounded half up, while SHIFT
+    /// is held (S11), POSITION a grid step through the grid positions (`moved`, S10). VELOCITY and
+    /// LENGTH stop each note at its own end, 1 to 127 and 30 ticks to a bar, or at its own length
+    /// for a note longer or shorter than that (S18); PITCH stops all of them where the first note
+    /// reaches 0 or 127, and POSITION where the first tick of an edited cell or the last a held
+    /// step stands for, with notes or without, reaches the pattern's first or last grid step, so no
+    /// edited note leaves the pattern. A turn that changes nothing does nothing, and with fewer
+    /// than `RESERVE` blocks free once undo and the edit gave way (`room`), the turn starting a new
+    /// edit, none changes and "Not enough memory" shows in red. Each turn starts again from the
+    /// track's tree before the edit's first turn: the edited notes leave it and go back changed,
+    /// POSITION and PITCH by the edit's clicks from where the notes lay then, and VELOCITY and
+    /// LENGTH from their values now. A moved note replaces a note of the sound and pitch where it
+    /// lands, which goes off its counts, only while it stays there: the next turn of the edit
+    /// brings that note back (owner's choice of 2026-12-15). Every held place moves as its notes
+    /// do (`held`), so each stands for the ticks its notes moved to. The NOTE panel's cell moves
+    /// with its notes too: POSITION moves the step cursor and, on ROLL, PITCH its row.
     pub(super) fn turn_held(
         &mut self,
         kind: ItemKind,
@@ -187,10 +299,12 @@ impl Control {
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) {
+        self.end_grab(store);
         let (Some(sound), Some(held)) = (self.track().selected_sound, self.summary(store)) else {
             return;
         };
-        let (cells, pitch) = self.edited();
+        let grab = self.grab();
+        let (cells, pitch) = self.edited(&grab);
         let (grid, signature) = (self.grid(), self.project.signature);
         let by = match kind {
             ItemKind::NotePitch => {
@@ -217,13 +331,16 @@ impl Control {
                             },
                         ]
                     })
-                    .map(|place| grid_index(place, grid, signature))
+                    .map(|place| {
+                        grid_index(place, grid, signature).saturating_add_signed(grab.position)
+                    })
                     .fold((u32::MAX, 0), spread);
                 // A held place lies inside the pattern (`held_steps`), as the cursor's does, so the
                 // last grid position is never before it; a held step's last tick may lie past the
                 // pattern's end after a shorter length or in a bar's short last cell, leaving it
                 // no room on. In that cell `moved` stops a place at the bar's last tick, so edited
-                // notes may land on one another.
+                // notes may land on one another until a turn moves them on from where they lay
+                // before the edit (`grab`).
                 clicks.clamp(
                     -(first as i32),
                     (grid_index(
@@ -259,30 +376,56 @@ impl Control {
         } {
             return;
         }
+        if store.free() < RESERVE
+            && let Some(grab) = self.grab.take()
+        {
+            // The edit's first tree is undo's, so it gives way with undo to free room.
+            store.release(grab.from, self.unreported);
+            store.release(grab.made, self.unreported);
+            return self.turn_held(kind, clicks, sample, versions, store);
+        }
         if !self.room(RESERVE, store) {
             self.say("Not enough memory", RECORD);
             return;
         }
+        let next = match kind {
+            ItemKind::NotePosition => Grab {
+                position: grab.position + by,
+                ..grab
+            },
+            ItemKind::NotePitch => Grab {
+                pitch: grab.pitch + by,
+                ..grab
+            },
+            _ => grab,
+        };
         let old = self.track_tree();
-        let mut tree = old;
+        // The grab keeps its own hold of its first tree, as `hold_over` lets go of every tree but
+        // the track's.
+        if grab.from != old {
+            store.hold(grab.from);
+        }
+        self.counted(self.project.pattern, self.project.track, sound, grab.lost);
+        let mut tree = grab.from;
+        let mut lost = 0;
         for &(place, _) in cells.iter().flatten() {
-            tree = self
-                .cleared(
-                    self.project.pattern,
-                    tree,
-                    self.edited_keys(place),
-                    sound,
-                    pitch,
-                    store,
-                )
-                .0;
+            let removed;
+            (tree, removed) = self.cleared(
+                self.project.pattern,
+                tree,
+                self.edited_keys(place),
+                sound,
+                pitch,
+                store,
+            );
+            lost += removed as i32;
         }
         // A step pressed where an earlier one's notes lie shares them, which `edited` leaves out,
         // so they go in once. A note two overlapping held steps share goes in twice, read from the
-        // old tree both times, and lands once (S10).
+        // edit's first tree both times, and lands once (S10).
         for &(place, _) in cells.iter().flatten() {
             let keys = self.edited_keys(place);
-            let mut cursor = store.reader().seek(old, keys.start);
+            let mut cursor = store.reader().seek(grab.from, keys.start);
             while let Some(note) = store
                 .reader()
                 .peek(&cursor)
@@ -292,37 +435,34 @@ impl Control {
                 if !is_of(&note, sound, pitch) {
                     continue;
                 }
+                // Notes merged in a short last cell share one velocity and length once they part.
+                let now = self.grabbed(note, &grab, store);
+                let to = moved(
+                    StepCursor {
+                        bar: note.bar,
+                        place: note.place,
+                    },
+                    next.position,
+                    grid,
+                    signature,
+                );
                 let (added, replaced) = store.insert(
                     tree,
-                    match kind {
-                        ItemKind::NotePitch => Note {
-                            pitch: (i32::from(note.pitch) + by) as u8,
-                            ..note
+                    Note {
+                        bar: to.bar,
+                        place: to.place,
+                        pitch: (i32::from(note.pitch) + next.pitch) as u8,
+                        velocity: if kind == ItemKind::NoteVelocity {
+                            velocity(now.velocity)
+                        } else {
+                            now.velocity
                         },
-                        ItemKind::NoteVelocity => Note {
-                            velocity: velocity(note.velocity),
-                            ..note
+                        length: if kind == ItemKind::NoteLength {
+                            length(now.length)
+                        } else {
+                            now.length
                         },
-                        ItemKind::NoteLength => Note {
-                            length: length(note.length),
-                            ..note
-                        },
-                        _ => {
-                            let to = moved(
-                                StepCursor {
-                                    bar: note.bar,
-                                    place: note.place,
-                                },
-                                by,
-                                grid,
-                                signature,
-                            );
-                            Note {
-                                bar: to.bar,
-                                place: to.place,
-                                ..note
-                            }
-                        }
+                        ..note
                     },
                 );
                 self.hold_over(self.project.pattern, tree, added, store);
@@ -333,23 +473,32 @@ impl Control {
                     sound,
                     1 - i32::from(replaced.is_some()),
                 );
+                lost += i32::from(replaced.is_some()) - 1;
             }
         }
         match (kind, pitch) {
             (ItemKind::NotePosition, _) if self.view.note_panel.is_some() => {
-                self.view.steps = moved(self.view.steps, by, grid, signature);
+                self.view.steps = moved(grab.cursor, next.position, grid, signature);
             }
             (ItemKind::NotePosition, _) => {
                 let mut held = self.held;
-                for (step, place) in self.held_steps() {
-                    held[usize::from(step)] = moved(place, by, grid, signature);
+                for (step, _) in self.held_steps() {
+                    held[usize::from(step)] =
+                        moved(grab.held[usize::from(step)], next.position, grid, signature);
                 }
                 self.held = held;
             }
             (ItemKind::NotePitch, Some(pitch)) => {
-                self.view.roll.pitch = (i32::from(pitch) + by) as u8;
+                self.view.roll.pitch = (i32::from(pitch) + next.pitch) as u8;
             }
             _ => {}
+        }
+        // A new grab holds the track's tree as its first, and one that goes on lets go of its
+        // latest, which the track holds until `edit`.
+        if grab.from == old {
+            store.hold(old);
+        } else {
+            store.release(old, None);
         }
         self.edit(
             self.project.pattern,
@@ -359,7 +508,12 @@ impl Control {
             versions,
             store,
         );
-        store.release(tree, None);
+        // The grab holds `tree` in place of the turn.
+        self.grab = Some(Grab {
+            made: tree,
+            lost,
+            ..next
+        });
     }
 
     /// A hit of `sound` at `pitch` under held steps (S15). On each sixteenth the held steps stand
