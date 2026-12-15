@@ -161,8 +161,14 @@ impl Control {
 
     /// Lets go of the edit's trees once it no longer goes on (`goes_on`).
     pub(super) fn end_grab(&mut self, store: &mut Store<'_>) {
-        if let Some(grab) = self.grab.filter(|grab| !self.goes_on(grab)) {
-            self.grab = None;
+        if self.grab.is_some_and(|grab| !self.goes_on(&grab)) {
+            self.drop_grab(store);
+        }
+    }
+
+    /// Ends the edit and lets go of its trees.
+    pub(super) fn drop_grab(&mut self, store: &mut Store<'_>) {
+        if let Some(grab) = self.grab.take() {
             store.release(grab.from, self.unreported);
             store.release(grab.made, self.unreported);
         }
@@ -376,17 +382,13 @@ impl Control {
         } {
             return;
         }
-        if store.free() < RESERVE
-            && let Some(grab) = self.grab.take()
-        {
-            // The edit's first tree is undo's, so it gives way with undo to free room.
-            store.release(grab.from, self.unreported);
-            store.release(grab.made, self.unreported);
-            return self.turn_held(kind, clicks, sample, versions, store);
-        }
         if !self.room(RESERVE, store) {
             self.say("Not enough memory", RECORD);
             return;
+        }
+        // Short of room, the edit gave way with undo (`room`), so the turn starts a new one.
+        if self.grab.is_none() && grab.from != self.track_tree() {
+            return self.turn_held(kind, clicks, sample, versions, store);
         }
         let next = match kind {
             ItemKind::NotePosition => Grab {

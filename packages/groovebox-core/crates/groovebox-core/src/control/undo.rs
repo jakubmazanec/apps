@@ -46,13 +46,18 @@ impl Control {
         }
     }
 
-    /// Whether at least `blocks` are free once the kept version gave way (S10). With fewer, it gives
-    /// way when some kept tree differs from the live one and is not empty, as only such a tree
-    /// frees memory when let go of: that of an ended action silently, since the change replaces it
-    /// anyway, and that of the open action with "Undo lost" in red, which then lasts without undo.
+    /// Whether at least `blocks` are free once the kept version and the NOTE edit gave way (S10).
+    /// With fewer, the edit ends (`drop_grab`), and the kept version gives way when some kept tree
+    /// differs from the live one and is not empty, as only such a tree frees memory when let go
+    /// of: that of an ended action silently, since the change replaces it anyway, and that of the
+    /// open action with "Undo lost" in red, which then lasts without undo.
     pub(super) fn room(&mut self, blocks: usize, store: &mut Store<'_>) -> bool {
         // shortcut: removals never call this; about 250 in new leaves in one pass with memory full
         // and no add between reach `Store::take`'s panic; call it for them if a pass gets that long
+        if store.free() < blocks {
+            // The NOTE edit holds its first tree, often undo's, so it gives way with undo.
+            self.drop_grab(store);
+        }
         if store.free() < blocks && self.gives_way() {
             self.forget(store);
             if self.open {

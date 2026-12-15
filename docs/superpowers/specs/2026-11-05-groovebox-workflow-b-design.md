@@ -606,7 +606,8 @@ go brings back what the strip showed before.
   turn takes the notes the held steps hold then, and every turn after that changes those notes
   wherever they move, and no others, so notes they pass or land on never join. The edit ends when no
   step is held, and the next turn grabs again once a step joins or leaves or anything else changes
-  the track's notes, GRID, the pattern or the track **(owner's choice, 2026-12-15)**.
+  the track's notes, GRID, the signature, the selected sound, the pattern or the track **(owner's
+  choice, 2026-12-15)**.
 - **PITCH** in semitones, in PADS mode too, for tuned drums. It is written as a note name, as Root
   note is ("C3"), and runs from 0 to 127 **(my call)**. It moves one per click, SHIFT too **(owner's
   choice)**, as every counted value does.

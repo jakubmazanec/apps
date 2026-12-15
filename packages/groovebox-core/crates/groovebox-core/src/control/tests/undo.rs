@@ -1116,6 +1116,64 @@ fn a_strip_turn_short_of_room_drops_the_holds_undo() {
 }
 
 #[test]
+fn a_hit_under_a_held_step_short_of_room_drops_the_edits_undo() {
+    // The NOTE edit's first tree is undo's, so it gives way with undo.
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    put(&mut rig, 0, 0, &[entered(4, syn_1, 60)]);
+    rig.press(100, Button::Step(4));
+    rig.turn(200, 1, -1);
+    rig.step(300);
+    report(&mut rig, 400);
+    fill_until(&rig, RESERVE - 1);
+
+    rig.hit(500, 1, 100);
+    rig.release(510, 1);
+    rig.step(600);
+
+    assert_eq!(
+        on(&rig, 0),
+        [
+            Note {
+                velocity: 126,
+                ..entered(4, syn_1, 60)
+            },
+            entered(4, syn_2, 60)
+        ]
+    );
+    assert_eq!(said(&rig), Some(("Undo lost", RECORD)));
+}
+
+#[test]
+fn a_take_under_the_panel_short_of_room_drops_the_edits_undo() {
+    // Under a held step a hit goes into its notes and records nothing; under the panel it records.
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = recording(&queue);
+    put(&mut rig, 0, 0, &[entered(12, syn_1, 60)]);
+    rig.control.view.steps.place = 12 * 480;
+    rig.tap(100, Button::Ok);
+    rig.turn(200, 1, -1);
+    rig.step(300);
+    report(&mut rig, 400);
+    fill_until(&rig, RESERVE - 1);
+
+    hit_and_release(&mut rig, 48_000, 49_000);
+    rig.step(50_000);
+
+    assert_eq!(
+        on(&rig, 0),
+        [
+            played(3_840, 80, syn_1),
+            Note {
+                velocity: 126,
+                ..entered(12, syn_1, 60)
+            }
+        ]
+    );
+    assert_eq!(said(&rig), Some(("Undo lost", RECORD)));
+}
+
+#[test]
 fn a_removal_short_of_room_drops_the_length_changes_undo() {
     let queue = Queue::new();
     let (mut rig, syn_1, _) = two_synths(&queue);
