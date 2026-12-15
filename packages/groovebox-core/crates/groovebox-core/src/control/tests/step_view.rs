@@ -1989,7 +1989,7 @@ fn the_strip_shows_a_length_range_whole() {
 }
 
 #[test]
-fn a_moved_note_replaces_one_it_lands_on() {
+fn a_moved_note_hops_over_one_it_would_land_on() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     let syn_1 = rig.synth_on(0);
@@ -2007,9 +2007,12 @@ fn a_moved_note_replaces_one_it_lands_on() {
     rig.turn(30, 3, 1);
     rig.step(40);
 
-    assert_eq!(notes_in(&rig, track_1(&rig)), [entered(2, syn_1, 60)]);
-    assert_eq!(count(&rig, syn_1), 1);
-    assert_eq!(on_tracks(&rig, syn_1), [1, 0, 0, 0]);
+    assert_eq!(
+        notes_in(&rig, track_1(&rig)),
+        [outside, entered(3, syn_1, 60)]
+    );
+    assert_eq!(count(&rig, syn_1), 2);
+    assert_eq!(on_tracks(&rig, syn_1), [2, 0, 0, 0]);
     // The new tree's one block takes the old one's place once the version is heard, and the trees
     // between them are free.
     assert_eq!(versions(&mut rig).len(), 2);

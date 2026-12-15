@@ -604,9 +604,9 @@ go brings back what the strip showed before.
   selected sound, the strip is empty. A turn changes them and moves no cursor, since the items are
   not on the screen; a push does nothing **(my call)**. The notes you grab stay yours: the first
   turn takes the notes the held steps hold then, and every turn after that changes those notes
-  wherever they move, and no others, so notes they pass or land on never join. The edit ends when no
-  step is held, and the next turn grabs again once a step joins or leaves or anything else changes
-  the track's notes, GRID, the signature, the selected sound, the pattern or the track **(owner's
+  wherever they move, and no others, so notes they pass never join. The edit ends when no step is
+  held, and the next turn grabs again once a step joins or leaves or anything else changes the
+  track's notes, GRID, the signature, the selected sound, the pattern or the track **(owner's
   choice, 2026-12-15)**.
 - **PITCH** in semitones, in PADS mode too, for tuned drums. It is written as a note name, as Root
   note is ("C3"), and runs from 0 to 127 **(my call)**. It moves one per click, SHIFT too **(owner's
@@ -631,10 +631,15 @@ go brings back what the strip showed before.
   notes even at a grid finer than 1/16. Each turn counts from where the notes lay before the edit's
   first turn, so notes stopped at the end of a bar's short last cell get their places back when they
   move on **(owner's choice, 2026-12-15)**. A turn stops where a held step's first or last tick,
-  notes there or not, reaches the pattern's first or last grid step. Held steps whose ticks overlap
-  edit a shared note once **(my call)**. Finer positions belong to micro-timing, which comes later,
-  so in version 1 a note's time is set by hand only on the grid. Times off the grid come only from
-  recording with quantize off.
+  notes there or not, reaches the pattern's first or last grid step. A click hops over every taken
+  spot, where a held note would land on a note of the same sound and pitch at the same start or on
+  another held note, to the next free grid position in the direction you turn: with kicks on every
+  beat at 1/16, turning step 1's kick right takes it to steps 2, 3, 4, then 6, and POSITION reads
+  "+5". The clicks left once no free position is left before the pattern's first or last grid step
+  do nothing **(owner's choice, 2026-12-15)**. Held steps whose ticks overlap edit a shared note
+  once **(my call)**. Finer positions belong to micro-timing, which comes later, so in version 1 a
+  note's time is set by hand only on the grid. Times off the grid come only from recording with
+  quantize off.
 - **Several notes,** such as a chord, several notes in one sixteenth or several held steps, change
   by the same amount. Values that differ show as a range, as on Push and Maschine: the lowest and
   the highest joined by an en dash, such as "C3–E3", "60–100", "1/16–1/8" and "−1–+2" **(my call)**.
@@ -644,12 +649,11 @@ go brings back what the strip showed before.
   a tap shorter than 30 ticks never moves against the turn: a turn further out leaves it where it
   is, and a turn the other way moves it as usual. PITCH and POSITION move the notes together and
   stop where the first of them reaches its end, so that two held notes never land on one pitch and
-  start, where one would replace the other. A moved note replaces a note of the same sound and pitch
-  where it lands, as recording does (see "Recorded notes"), but only while it stays there: moving on
-  brings that note back unchanged. Whatever is replaced when the edit ends stays replaced, and undo
-  brings it back as for any edit **(owner's choice, 2026-12-15)**. When memory is short, notes
-  passed over so far stay replaced. A turn that does not fit in memory changes nothing and shows NOT
-  ENOUGH MEMORY (Project model).
+  start, where one would replace the other. PITCH hops over a taken pitch as POSITION hops over a
+  taken spot: a click goes on to the next pitch where no held note lands on a note of the same sound
+  and pitch at the same start. Putting new notes in (recording, paste) overwrites the place you put
+  them; changing a note you hold never deletes another note **(owner's choice, 2026-12-15)**. A turn
+  that does not fit in memory changes nothing and shows NOT ENOUGH MEMORY (Project model).
 
 Rejected: holding a step and pressing a later one to set the length (OP-XY, Deluge, Hapax). It
 clashes with holding several steps, and LENGTH covers it.
@@ -702,8 +706,8 @@ clashes with holding several steps, and LENGTH covers it.
   notes moved to, as the edit follows the note: POSITION moves the cursor with them, the view
   scrolling to keep it in sight, and on ROLL PITCH moves the row with them, so every turn edits the
   same notes. As on the NOTE strip, those are the notes the cell holds at the first turn, and notes
-  they pass or land on never join, until the panel closes **(owner's choice, 2026-12-15)**. While
-  the panel is open the held steps do not count, and a pad hit does not edit the notes.
+  they pass never join, until the panel closes **(owner's choice, 2026-12-15)**. While the panel is
+  open the held steps do not count, and a pad hit does not edit the notes.
 - On ROLL a cell is one pitch, so this is how a single note of a chord is edited.
 - It is the screen route for a note's values; a held step is the fast route.
 

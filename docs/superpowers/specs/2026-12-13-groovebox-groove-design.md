@@ -299,8 +299,8 @@ the grid would change every ratchet); no SHAPE.
   The NOTE strip follows the note, as it does for POSITION (Workflow B).
 - **Sizes (approved proposal):** a click moves the notes 10 ticks, about 2.6 ms at 120 BPM, and 1
   tick with SHIFT. NUDGE reads how far the notes moved since the step went down, such as "+30".
-- My call: a nudge stops at the pattern's first and last tick and replaces a note of the same sound
-  and pitch where it lands, as POSITION does.
+- My call: a nudge stops at the pattern's first and last tick and hops over a taken tick, as
+  POSITION hops over a taken spot (Workflow B).
 
 Rejected: a note belonging to its nearest step (it would change how STEP, the step lights, taps,
 erasing and copying find notes, and draw notes left of their cell).
