@@ -296,12 +296,18 @@ impl Control {
     }
 
     /// Whether `position` grid steps and `semitones` from `grab`'s first tree would land a note it
-    /// grabbed on another of its sound and pitch: one it did not grab, or one it did, which only a
-    /// bar's last tick may meet, where `moved` stops the places of a short last cell.
-    fn taken(&self, grab: &Grab, position: i32, semitones: i32, store: &Store<'_>) -> bool {
-        let (Some(sound), (cells, pitch)) = (self.track().selected_sound, self.edited(grab)) else {
-            return false;
-        };
+    /// grabbed, of `sound` in `cells` of `pitch` (`edited`), on another of its sound and pitch: one
+    /// it did not grab, or one it did, which only a bar's last tick may meet, where `moved` stops
+    /// the places of a short last cell.
+    fn taken(
+        &self,
+        grab: &Grab,
+        sound: SoundNumber,
+        cells: &[Option<(StepCursor, StepCursor)>],
+        pitch: Option<u8>,
+        (position, semitones): (i32, i32),
+        store: &Store<'_>,
+    ) -> bool {
         let grabbed = |note: &Note| {
             is_of(note, sound, pitch)
                 && cells
@@ -318,22 +324,22 @@ impl Control {
                 .filter(|note| is_of(note, sound, pitch))
                 .any(|note| {
                     let to = self.lands(&note, position, semitones);
-                    let step = grid_keys(
-                        StepCursor {
-                            bar: note.bar,
-                            place: note.place,
-                        },
-                        self.grid(),
-                        self.project.signature,
-                    );
                     store
                         .reader()
                         .notes(grab.from, to)
                         .next()
                         .is_some_and(|there| there.key() == to && !grabbed(&there))
                         // A later note of its grid step lands on the same last tick.
-                        || u32::from(to.place) + 1 == self.project.signature.bar_ticks()
-                            && store
+                        || u32::from(to.place) + 1 == self.project.signature.bar_ticks() && {
+                            let step = grid_keys(
+                                StepCursor {
+                                    bar: note.bar,
+                                    place: note.place,
+                                },
+                                self.grid(),
+                                self.project.signature,
+                            );
+                            store
                                 .reader()
                                 .notes(grab.from, note.key())
                                 .skip(1)
@@ -342,6 +348,7 @@ impl Control {
                                     (later.sound, later.pitch) == (note.sound, note.pitch)
                                         && grabbed(&later)
                                 })
+                        }
                 })
         })
     }
@@ -379,14 +386,25 @@ impl Control {
         let grab = self.grab();
         let (cells, pitch) = self.edited(&grab);
         let (grid, signature) = (self.grid(), self.project.signature);
-        // shortcut: a turn may try every grid position to the pattern's end, a tree lookup for each
-        // grabbed note at each; bound the positions tried if long patterns at fine grids make a
-        // turn slow on the device.
+        // shortcut: each position a turn tries searches the tree once per edited cell and once per
+        // grabbed note, and in a full lane every click walks the whole pattern while moving
+        // nothing: 11 to 21 ms a click on a desktop release build for 16/4, 64 bars at 1/64T and a
+        // full lane (24,576 positions), against 0.15 ms for a VELOCITY click; bound the positions
+        // tried if long patterns at fine grids make a turn slow on the device.
         let by = match kind {
             ItemKind::NotePitch => hop(
                 clicks,
                 (-i32::from(held.pitch.0), 127 - i32::from(held.pitch.1)),
-                |by| self.taken(&grab, grab.position, grab.pitch + by, store),
+                |by| {
+                    self.taken(
+                        &grab,
+                        sound,
+                        &cells,
+                        pitch,
+                        (grab.position, grab.pitch + by),
+                        store,
+                    )
+                },
             ),
             ItemKind::NotePosition => {
                 // A held step's last tick lies 479 on, maybe in the next bar.
@@ -432,7 +450,16 @@ impl Control {
                         ) - 1)
                             .saturating_sub(last) as i32,
                     ),
-                    |by| self.taken(&grab, grab.position + by, grab.pitch, store),
+                    |by| {
+                        self.taken(
+                            &grab,
+                            sound,
+                            &cells,
+                            pitch,
+                            (grab.position + by, grab.pitch),
+                            store,
+                        )
+                    },
                 )
             }
             ItemKind::NoteLength if self.buttons.is_held(Button::Shift) => {
@@ -510,6 +537,8 @@ impl Control {
                 if !is_of(&note, sound, pitch) {
                     continue;
                 }
+                // Grabbed notes never meet, even in a short last cell, as `taken` hops over where
+                // they would, so each reads its own velocity and length.
                 let now = self.grabbed(note, &grab, store);
                 let to = self.lands(&note, next.position, next.pitch);
                 let (added, replaced) = store.insert(

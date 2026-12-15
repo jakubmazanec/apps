@@ -1106,7 +1106,7 @@ fn notes_hop_over_a_short_last_cell_they_would_meet_in() {
     // nothing is left past that cell.
     for (bars, moved) in [(2, [(1, 400), (1, 500)]), (1, [(0, 6_160), (0, 6_260)])] {
         let queue = Queue::new();
-        let (mut rig, _, at) = on_t1(&queue, 640);
+        let (mut rig, syn_1, at) = on_t1(&queue, 640);
         on_7_8(&mut rig, bars);
         let cell = [at(0, 6_160), at(0, 6_260)];
         put(&mut rig, 0, 0, &cell);
@@ -1134,6 +1134,7 @@ fn notes_hop_over_a_short_last_cell_they_would_meet_in() {
         );
         taps(&mut rig, at_minus, Button::Minus, false, 1);
         assert_eq!(notes(&rig), cell);
+        assert_eq!(count(&rig, syn_1), 2);
     }
 }
 
