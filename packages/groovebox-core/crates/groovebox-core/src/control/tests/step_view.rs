@@ -626,11 +626,12 @@ fn marks_fall_in_the_grids_cells() {
 }
 
 #[test]
-fn a_coarse_cell_marks_its_notes_once() {
-    // At 1/4 notes at 0 and 960 share the cell of columns 0 to 3, which ends with the later one.
+fn a_coarse_grid_marks_each_note_in_its_sixteenth() {
+    // At 1/4 notes at 0 and 960 share the cell of columns 0 to 3, yet each keeps its own column
+    // and length.
     assert_eq!(
         marked_at(1_920, &[(0, 480), (960, 700)]),
-        [(0, 2, 0, 960 + 700)]
+        [(0, 1, 0, 480), (2, 1, 0, 700)]
     );
 }
 

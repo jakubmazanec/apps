@@ -290,23 +290,25 @@ rest of the row empty but for the lines between lanes, which run on to the grid'
 **(owner's choice)**.
 
 **Notes.** Each note is drawn at its real start and end **(owner's choice)**, at the grid's scale, 8
-px a column. Its start and its end, counted from the line at the left of its cell, are each rounded
-to the nearest whole pixel, a half rounding up, so every edge is crisp. Its first pixel is 2 px
-right of the line at its start and its last is 2 px left of the line at its end, which leaves 1 px
-clear beside each line, so at 1/16 an on-time note whose length is a whole number of steps looks as
-before: 5 px wide for one step, 13 px for two. The first 5 px are the block, 11 px tall in the 13 px
-row, in three greys by velocity; the rest is a tail 2 px tall on the block's middle rows. A note
+px a column. Its start and its end, counted from the line at the left of its column, are each
+rounded to the nearest whole pixel, a half rounding up, so every edge is crisp. Its first pixel is 2
+px right of the line at its start and its last is 2 px left of the line at its end, which leaves 1
+px clear beside each line, so at 1/16 an on-time note whose length is a whole number of steps looks
+as before: 5 px wide for one step, 13 px for two. The first 5 px are the block, 11 px tall in the 13
+px row, in three greys by velocity; the rest is a tail 2 px tall on the block's middle rows. A note
 ends just after its last tick, at the grid's scale, as on ROLL, so a tail over a short bar's end
 runs over the dark cells to where the next bar shows that end, and a note that runs past the
 pattern's end stops at its last step **(owner's choice)**. A note is never drawn narrower than the
-block, so a short tap stays visible. A cell with several notes draws one block from the earliest
+block, so a short tap stays visible. A column with several notes draws one block from the earliest
 start to the latest end, with a chord's count from 2 to 9 as a digit on the block (5 px, no side
-padding at this scale), and none for 10 or more, since two digits do not fit. A note that starts
-before the first shown cell shows its tail alone from the grid's left line, one tail a lane to the
-latest end in the grey of the loudest note whose tail shows **(owner's choice)**. Nothing is drawn
-past the grid's end, where the pattern or the screen ends: a tail stops 2 px before the line that
-closes the grid, and a block that would cross that line moves left to end on it, still 5 px wide. A
-note belongs to the step whose sixteenth it starts in, so a slightly early loose hit belongs to and
+padding at this scale), and none for 10 or more, since two digits do not fit. Notes are grouped by
+column, not by grid step, so at a coarse grid every note keeps its own block and length and the
+cursor's outline alone shows the cell **(owner's choice, 2026-12-15)**. A note that starts before
+the first shown cell shows its tail alone from the grid's left line, one tail a lane to the latest
+end in the grey of the loudest note whose tail shows **(owner's choice)**. Nothing is drawn past the
+grid's end, where the pattern or the screen ends: a tail stops 2 px before the line that closes the
+grid, and a block that would cross that line moves left to end on it, still 5 px wide. A note
+belongs to the step whose sixteenth it starts in, so a slightly early loose hit belongs to and
 lights the step before the one aimed at, though it is drawn where it was played, and nothing is
 drawn left of centre. `step-playing.png`'s left-shifted note is older than this choice, which the
 text overrules.

@@ -1000,7 +1000,7 @@ impl Control {
             let signature = self.project.signature;
             let bars = self.project.patterns[usize::from(self.project.pattern)].bars;
             let view = self.view.step_view;
-            let (grid, column) = (self.grid(), self.column());
+            let column = self.column();
             let first_cell = view.first_tick / column;
             let columns = self.step_columns().1;
             // The sound each shown lane shows: none on a copy lane or an empty pad's.
@@ -1016,13 +1016,15 @@ impl Control {
             // shortcut: reads every note before the view to find the ones that reach into it, as
             // ROLL does; keep each track's longest note if the device's redraw time matters.
             for note in store.reader().notes(self.track_tree(), Key::at(0, 0)) {
-                // A note marks the cell of the grid step it starts in (S7).
-                let at = StepCursor {
-                    bar: note.bar,
-                    place: note.place,
-                };
-                let step = grid_step(at, grid, signature).0;
-                let cell = cell_of(StepCursor { place: step, ..at }, signature, column);
+                // A note marks the column it starts in, at every grid (S7).
+                let cell = cell_of(
+                    StepCursor {
+                        bar: note.bar,
+                        place: note.place,
+                    },
+                    signature,
+                    column,
+                );
                 if cell >= first_cell + columns {
                     break;
                 }
@@ -1034,7 +1036,11 @@ impl Control {
                 }
                 // A note from before the view counts from the view's first tick.
                 let (mark, from, start) = match cell.checked_sub(first_cell) {
-                    Some(shown) => (&mut marks[row][shown as usize], cell, note.place - step),
+                    Some(shown) => (
+                        &mut marks[row][shown as usize],
+                        cell,
+                        note.place % column as u16,
+                    ),
                     None => (&mut from_left[row], first_cell, 0),
                 };
                 let end =
