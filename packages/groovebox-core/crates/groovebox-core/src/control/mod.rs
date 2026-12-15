@@ -361,7 +361,7 @@ pub struct Control {
     /// them, none while there are none (S13, `summary`).
     held_values: Option<Held>,
     /// The edit of the NOTE strip or panel since its first turn, until a round finds that it no
-    /// longer goes on (`end_grab`).
+    /// longer goes on (`end_grab`) or memory runs short and it gives way with undo (`room`).
     grab: Option<Grab>,
     /// The current pattern and the cell the cursor showed when CANCEL last went down, on which its
     /// tap acts (S11).
