@@ -314,6 +314,10 @@ pub struct Control {
     project: Project,
     settings: DeviceSettings,
     buttons: Buttons,
+    /// The samples of the latest taps of OK on the tempo, the latest last, of which the first
+    /// `tapped` count (S11).
+    taps: [u64; 4],
+    tapped: u8,
     notes: Notes,
     /// Whether a preview was started since the last stop, which a stop fades out.
     previewing: bool,
@@ -451,6 +455,8 @@ impl Control {
             project: Project::factory(),
             settings: DeviceSettings::new(),
             buttons: Buttons::new(),
+            taps: [0; 4],
+            tapped: 0,
             notes: Notes::new(),
             previewing: false,
             rec: Rec::Off,
@@ -1671,7 +1677,8 @@ impl Control {
     /// tap of CANCEL closes the panel (`release`, S12). Opening and closing it take the held
     /// arrows, - and + (`end_held_repeats`).
     ///
-    /// Otherwise the arrows, - and + nudge (`nudge`), OK uses the item under the cursor, or acts on
+    /// Otherwise the arrows, - and + nudge (`nudge`), OK taps the tempo (`tap_tempo`, S10) while
+    /// TEMPO is held, whatever the screen, and else uses the item under the cursor, or acts on
     /// SAMPLES' row (`ok_in_samples`), POOL's (`ok_in_pool`) or the Patterns page's
     /// (`ok_in_patterns`), or on STEP and ROLL enters a note in the cursor's cell where none starts
     /// and opens the NOTE panel where some do (`ok_on_cell`, S10, S11), and an encoder push the
@@ -2173,6 +2180,9 @@ impl Control {
             | Button::Right
             | Button::Minus
             | Button::Plus => self.nudge(button, sample, messages, versions, store),
+            Button::Ok if self.buttons.first_held(&[Button::Tempo]).is_some() => {
+                self.tap_tempo(sample, messages);
+            }
             Button::Ok if self.view.screen == Screen::Samples => {
                 self.ok_in_samples(sample, messages);
             }
@@ -2424,7 +2434,7 @@ impl Control {
     /// sound's file, or as New sample does for a missing one (S13). Length and Signature open
     /// their pickers on the current value (S10, S11), and FX Chain's tiles and Type the Type picker
     /// on the slot's effect (S15). The meters only show, and the NOTE strip's items, a track's
-    /// level and Move do nothing (S12, S7, S15).
+    /// level and Move do nothing (S12, S7, S15). Tempo taps the tempo (`tap_tempo`, S10).
     fn use_item(
         &mut self,
         item: ItemDef,
@@ -2432,6 +2442,7 @@ impl Control {
         messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
     ) {
         match item.kind {
+            ItemKind::Param(id) if id == TEMPO.id => self.tap_tempo(sample, messages),
             ItemKind::Param(id) => {
                 if param::entry(id).curve == Curve::Switch {
                     self.set(id, i32::from(self.value(id) == 0), sample, messages);

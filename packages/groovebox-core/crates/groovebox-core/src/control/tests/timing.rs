@@ -732,8 +732,8 @@ fn with_a_picker_open_under_tempo_the_encoders_hold_nothing() {
     rig.tap(10, Button::Down);
     rig.tap(20, Button::Down);
 
-    rig.press(100, Button::Tempo);
-    rig.tap(110, Button::Ok);
+    rig.tap(100, Button::Ok);
+    rig.press(110, Button::Tempo);
     rig.turn(120, 0, 1);
     rig.step(130);
 
@@ -755,8 +755,8 @@ fn with_a_question_open_under_tempo_the_encoders_hold_nothing() {
     rig.menu(0, 5);
     rig.tap(10, Button::Left);
 
-    rig.press(100, Button::Tempo);
-    rig.tap(110, Button::Ok);
+    rig.tap(100, Button::Ok);
+    rig.press(110, Button::Tempo);
     rig.turn(120, 0, 1);
     rig.step(130);
 
@@ -764,6 +764,163 @@ fn with_a_question_open_under_tempo_the_encoders_hold_nothing() {
     assert!(strip_shows(&rig.control, &[None; 4]));
     assert_eq!(rig.control.project.tempo, 12_000);
     assert_eq!(rig.sent(), []);
+}
+
+#[test]
+fn tapping_ok_under_tempo_sets_the_tempo_from_the_second_tap() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.press(100, Button::Tempo);
+
+    rig.tap(1_000, Button::Ok);
+    rig.step(1_010);
+    assert_eq!(rig.control.project.tempo, 12_000);
+    assert_eq!(rig.sent(), []);
+
+    rig.tap(20_200, Button::Ok);
+    rig.step(20_300);
+    assert_eq!(rig.control.project.tempo, 15_000);
+    assert_eq!(rig.sent(), [message(0, 20_200, set_tempo(15_000))]);
+    assert!(strip_shows(&rig.control, &timing_cells("150.0", 12_000)));
+}
+
+#[test]
+fn the_tempo_follows_the_last_4_taps() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.press(100, Button::Tempo);
+
+    for sample in [1_000, 24_040, 47_080, 70_120] {
+        rig.tap(sample, Button::Ok);
+    }
+    rig.step(70_200);
+    assert_eq!(rig.control.project.tempo, 12_500);
+
+    // The first tap is dropped: 3 gaps of 28,800,000 / 66,080 tenths of a BPM, rounded up.
+    rig.tap(90_120, Button::Ok);
+    rig.step(90_200);
+    assert_eq!(rig.control.project.tempo, 13_080);
+}
+
+#[test]
+fn a_pause_over_2_seconds_starts_the_count_again() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.press(100, Button::Tempo);
+    rig.tap(1_000, Button::Ok);
+    rig.tap(20_200, Button::Ok);
+    rig.step(20_300);
+    assert_eq!(rig.control.project.tempo, 15_000);
+
+    // 96,001 samples on starts again with this tap alone, so the tempo stays.
+    rig.tap(116_201, Button::Ok);
+    rig.step(116_300);
+    assert_eq!(rig.control.project.tempo, 15_000);
+    rig.tap(140_201, Button::Ok);
+    rig.step(140_300);
+    assert_eq!(rig.control.project.tempo, 12_000);
+
+    // 96,000 samples on still counts, at 30 BPM.
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.press(100, Button::Tempo);
+    rig.tap(1_000, Button::Ok);
+    rig.tap(97_000, Button::Ok);
+    rig.step(97_100);
+    assert_eq!(rig.control.project.tempo, 3_000);
+}
+
+#[test]
+fn tapped_tempos_stay_within_30_and_300_bpm() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.press(100, Button::Tempo);
+    rig.tap(1_000, Button::Ok);
+    rig.tap(5_800, Button::Ok);
+    rig.step(5_900);
+
+    assert_eq!(rig.control.project.tempo, 30_000);
+}
+
+#[test]
+fn tapping_under_tempo_enters_no_note_and_leaves_the_metronome() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.synth_on(0);
+    rig.press(100, Button::Tempo);
+    rig.tap(1_000, Button::Ok);
+    rig.tap(13_000, Button::Ok);
+    // A short press, but OK was used meanwhile.
+    rig.let_go(14_000, Button::Tempo);
+    rig.step(14_100);
+
+    assert_eq!(rig.control.project.tempo, 24_000);
+    assert_eq!(versions(&mut rig), []);
+    assert_eq!(rig.control.view.note_panel, None);
+    assert_eq!(rig.control.settings.get(METRONOME.id), 0);
+    assert_eq!(rig.sent(), [message(0, 13_000, set_tempo(24_000))]);
+}
+
+#[test]
+fn ok_on_the_timing_pages_tempo_taps_it() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.menu(0, 8);
+    rig.tap(1_000, Button::Ok);
+    rig.tap(20_200, Button::Ok);
+    rig.step(20_300);
+
+    assert_eq!(rig.control.project.tempo, 15_000);
+}
+
+#[test]
+fn a_tap_under_tempo_puts_the_timing_pages_cursor_on_tempo() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.menu(0, 8);
+    for sample in [10, 20, 30] {
+        rig.tap(sample, Button::Down);
+    }
+    rig.step(40);
+    assert_eq!(rig.control.cursor(view::Screen::Pattern).item, 3);
+
+    rig.press(100, Button::Tempo);
+    rig.tap(110, Button::Ok);
+    rig.tap(120, Button::Ok);
+    rig.step(130);
+
+    assert_eq!(rig.control.cursor(view::Screen::Pattern).item, 0);
+}
+
+#[test]
+fn a_tapped_tempo_while_playing_goes_on_from_the_next_tick() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.tap(0, Button::Play);
+    rig.menu(10, 8);
+    rig.step(20);
+    rig.sent();
+
+    // 23,802 samples between the taps make 121 BPM.
+    rig.press(900, Button::Tempo);
+    rig.tap(1_000, Button::Ok);
+    rig.tap(24_802, Button::Ok);
+    rig.step(25_000);
+
+    // At 120 BPM tick 1,984 is at sample 24,800, so the first tick after it is 1,985, at 24,812.5
+    // rounded down.
+    assert_eq!(
+        rig.sent(),
+        [message(1, 24_802, tempo(24_812, 1_985, 12_100))]
+    );
+    assert_eq!(
+        rig.control.player.run(),
+        Some(Run {
+            anchor: 24_812,
+            tick: 1_985,
+            tempo: 12_100
+        })
+    );
 }
 
 #[test]

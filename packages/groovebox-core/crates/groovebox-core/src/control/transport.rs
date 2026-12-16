@@ -1,13 +1,16 @@
-//! PLAY, SHIFT + PLAY and STOP (Workflow B).
+//! PLAY, SHIFT + PLAY, STOP and tap tempo (Workflow B).
 
 use super::Control;
 use super::record::Rec;
 use crate::input::Button;
 use crate::message::{MESSAGE_QUEUE, Message, MessageKind, VERSION_QUEUE, Version};
-use crate::param::COUNT_IN;
+use crate::param::{COUNT_IN, TEMPO};
 use crate::queue::Producer;
 use crate::sequencer::Run;
 use crate::store::Store;
+
+/// The samples after which a tap starts the count again: 2 s.
+const TAP_PAUSE: u64 = 96_000;
 
 impl Control {
     /// PLAY at its press starts the current pattern from bar 1, with tick 0 at the press's sample
@@ -88,5 +91,34 @@ impl Control {
             self.send(sample, MessageKind::Silence, messages);
             self.previewing = false;
         }
+    }
+
+    /// A tap of OK on the tempo (S10, S11) counts its sample among the last 4, and one more than
+    /// `TAP_PAUSE` after the one before starts the count again. From the second tap the tempo is
+    /// the taps' average gap as a tempo, rounded half up to a tenth of a BPM, set as a turn of
+    /// TEMPO sets it, and the cursor goes where that turn puts it (`reach`).
+    pub(super) fn tap_tempo(
+        &mut self,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+    ) {
+        if self.tapped > 0 && sample - self.taps[usize::from(self.tapped) - 1] > TAP_PAUSE {
+            self.tapped = 0;
+        }
+        if usize::from(self.tapped) == self.taps.len() {
+            self.taps.rotate_left(1);
+            self.tapped -= 1;
+        }
+        self.taps[usize::from(self.tapped)] = sample;
+        self.tapped += 1;
+        if self.tapped > 1 {
+            let span = (sample - self.taps[0]).max(1);
+            // One tap per 28,800,000 samples (10 minutes) is a tenth of a BPM.
+            let tenths = (2 * 28_800_000 * u64::from(self.tapped - 1) + span) / (2 * span);
+            // Within the tempo's range, so it fits.
+            let tempo = (tenths * 10).clamp(TEMPO.low as u64, TEMPO.high as u64) as i32;
+            self.set(TEMPO.id, tempo, sample, messages);
+        }
+        self.reach(0);
     }
 }
