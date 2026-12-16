@@ -892,13 +892,19 @@ fn an_erase_while_a_swung_note_waits_removes_it() {
     rig.release(20_000, 1);
     rig.step(20_010);
 
-    assert_eq!(
-        on(&rig, 0),
-        beats(syn_1, syn_2)
-            .into_iter()
-            .filter(|note| note.place != 960)
-            .collect::<Vec<_>>()
-    );
+    let kept = beats(syn_1, syn_2)
+        .into_iter()
+        .filter(|note| note.place != 960)
+        .collect::<Vec<_>>();
+    assert_eq!(on(&rig, 0), kept);
+
+    // A second erase from tick 2,080 ends at tick 3,042, past 2,880's straight tick but before
+    // it is heard, so 2,880 stays.
+    rig.hit(26_000, 1, 100);
+    rig.release(37_000, 1);
+    rig.step(37_010);
+
+    assert_eq!(on(&rig, 0), kept);
 }
 
 #[test]
