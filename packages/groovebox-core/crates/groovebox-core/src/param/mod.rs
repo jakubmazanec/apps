@@ -228,6 +228,19 @@ pub const GRID: Entry = Entry {
     ..LIST_SOUND
 };
 
+/// A track's swing: the percent of a pair of its grid steps at which the second one falls, 50 being
+/// straight.
+pub const SWING: Entry = Entry {
+    id: ParamId(203),
+    name: "Swing",
+    scope: Scope::Track,
+    low: 50,
+    high: 75,
+    default: 50,
+    unit: Unit::Percent,
+    ..COUNT_SOUND
+};
+
 /// What the smooth sound entries share. An entry of the list names its ID and name, and what
 /// differs.
 const SMOOTH_SOUND: Entry = Entry {
@@ -304,6 +317,7 @@ pub const ENTRIES: &[Entry] = &[
     TRACK_LEVEL,
     MUTE,
     GRID,
+    SWING,
     MODE,
     CUTOFF,
     RESONANCE,
@@ -610,6 +624,7 @@ pub fn format<const N: usize>(entry: &Entry, value: i32, out: &mut Label<N>) {
                 octave.unsigned_abs()
             )
         }
+        Curve::Count if entry.unit == Unit::Percent => write!(out, "{value}%"),
         Curve::Count => signed(value, out),
         Curve::Frame => unreachable!("a frame is shown by `format_frame`"),
         Curve::Tempo => {
@@ -888,12 +903,12 @@ mod tests {
     };
 
     #[test]
-    fn the_list_passes_its_check_with_42_sound_5_device_3_project_and_3_track_entries() {
+    fn the_list_passes_its_check_with_42_sound_5_device_3_project_and_4_track_entries() {
         assert_eq!(check(ENTRIES), Ok(()));
         assert_eq!(count(ENTRIES, Scope::Sound), 42);
         assert_eq!(count(ENTRIES, Scope::Device), 5);
         assert_eq!(count(ENTRIES, Scope::Project), 3);
-        assert_eq!(count(ENTRIES, Scope::Track), 3);
+        assert_eq!(count(ENTRIES, Scope::Track), 4);
     }
 
     #[test]
@@ -1131,7 +1146,7 @@ mod tests {
             [MASTER_LEVEL.default, TRACK_LEVEL.default, MUTE.default],
             [65_535, 65_535, 0]
         );
-        assert_eq!(defaults::<3>(ENTRIES, Scope::Track), [65_535, 0, 480]);
+        assert_eq!(defaults::<4>(ENTRIES, Scope::Track), [65_535, 0, 480, 50]);
         assert_eq!(MUTE.curve, Curve::Switch);
         assert_eq!(
             [MASTER_LEVEL.curve, TRACK_LEVEL.curve],
@@ -1152,6 +1167,19 @@ mod tests {
         assert_eq!(text(&GRID, 320).as_str(), "1/16T");
         assert_eq!(moved(&GRID, 480, -9, false), 80);
         assert_eq!(moved(&GRID, 480, 9, false), 7_680);
+    }
+
+    #[test]
+    fn swing_is_a_track_count_from_50_to_75_shown_in_percent() {
+        assert_eq!(
+            (SWING.id, SWING.scope, SWING.default),
+            (ParamId(203), Scope::Track, 50)
+        );
+        assert_eq!(text(&SWING, 66).as_str(), "66%");
+        assert_eq!(moved(&SWING, 50, 1, false), 51);
+        assert_eq!(moved(&SWING, 50, 1, true), 51);
+        assert_eq!(moved(&SWING, 74, 3, false), 75);
+        assert_eq!(moved(&SWING, 51, -5, false), 50);
     }
 
     #[test]

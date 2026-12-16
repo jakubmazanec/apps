@@ -5,6 +5,7 @@
 use super::library::row;
 use super::pattern::{count, entered, fill_until, notes_in, put, versions};
 use super::*;
+use crate::param::SWING;
 use crate::project::{FOUR_FOUR, Signature};
 use crate::sequencer::{Meter, Run};
 use crate::store::Tree;
@@ -34,6 +35,15 @@ const GRID_1_16: ItemView = ItemView {
     alert: false,
 };
 
+/// Swing as the Timing page and the strip show it, on its default.
+const SWING_50: ItemView = ItemView {
+    encoder: Some(3),
+    name: "Swing",
+    value: "50%",
+    bar: Bar::Fill(0, 25),
+    alert: false,
+};
+
 /// Quantize as the Timing page and the strip show it, on its default.
 const QUANTIZE_ON: ItemView = ItemView {
     encoder: Some(4),
@@ -44,7 +54,7 @@ const QUANTIZE_ON: ItemView = ItemView {
 };
 
 /// The Timing page's items in the strip's cells: Tempo at `tempo`, its bar filled `filled` of
-/// 27,000, then Grid, an empty cell and Quantize.
+/// 27,000, then Grid, Swing and Quantize.
 pub(super) fn timing_cells(tempo: &str, filled: u64) -> [Option<ItemView<'_>>; 4] {
     [
         Some(ItemView {
@@ -55,7 +65,7 @@ pub(super) fn timing_cells(tempo: &str, filled: u64) -> [Option<ItemView<'_>>; 4
             alert: false,
         }),
         Some(GRID_1_16),
-        None,
+        Some(SWING_50),
         Some(QUANTIZE_ON),
     ]
 }
@@ -238,7 +248,7 @@ fn the_timing_page_holds_quantize_on_encoder_4() {
             }
         )]
     );
-    assert_eq!(rig.control.cursor(view::Screen::Pattern).item, 2);
+    assert_eq!(rig.control.cursor(view::Screen::Pattern).item, 3);
 
     rig.tap(200, Button::Ok);
     rig.step(210);
@@ -249,15 +259,67 @@ fn the_timing_page_holds_quantize_on_encoder_4() {
 fn holding_tempo_shows_quantize_in_the_fourth_cell() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
-    let [tempo, grid, ..] = timing_cells("120.0", 9_000);
+    let [tempo, grid, swing, ..] = timing_cells("120.0", 9_000);
 
     rig.press(100, Button::Tempo);
     rig.step(110);
 
     assert!(strip_shows(
         &rig.control,
-        &[tempo, grid, None, Some(QUANTIZE_ON)]
+        &[tempo, grid, swing, Some(QUANTIZE_ON)]
     ));
+}
+
+#[test]
+fn the_timing_page_holds_swing_on_encoder_3() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.menu(0, 8);
+    rig.step(10);
+    assert!(shows(&rig.control, &timing("120.0", 9_000, 0)));
+    assert!(strip_shows(&rig.control, &timing_cells("120.0", 9_000)));
+
+    rig.tap(100, Button::Down);
+    rig.tap(110, Button::Down);
+    rig.step(120);
+    assert!(shows(&rig.control, &timing("120.0", 9_000, 2)));
+}
+
+#[test]
+fn swing_belongs_to_the_current_track_and_is_sent_as_a_track_value() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.tap(0, Button::T2);
+    rig.press(100, Button::Tempo);
+    rig.turn(110, 2, 16);
+    rig.step(120);
+
+    assert_eq!(rig.control.project.tracks[1].value(SWING.id), 66);
+    assert_eq!(
+        rig.sent(),
+        [message(
+            0,
+            110,
+            MessageKind::SetParam {
+                target: Target::Track(1),
+                id: SWING.id,
+                value: 66
+            }
+        )]
+    );
+    let mut cells = timing_cells("120.0", 9_000);
+    cells[2] = Some(ItemView {
+        value: "66%",
+        bar: Bar::Fill(16, 25),
+        ..SWING_50
+    });
+    assert!(strip_shows(&rig.control, &cells));
+
+    rig.let_go(200, Button::Tempo);
+    rig.tap(300, Button::T1);
+    rig.press(400, Button::Tempo);
+    rig.step(410);
+    assert!(strip_shows(&rig.control, &timing_cells("120.0", 9_000)));
 }
 
 #[test]

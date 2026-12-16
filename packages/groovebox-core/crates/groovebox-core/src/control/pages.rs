@@ -8,7 +8,7 @@ use crate::param::{
     MODE, NOISE_LEVEL, OSCILLATOR_2_FINE_TUNE, OSCILLATOR_2_INTERVAL, OSCILLATOR_2_LEVEL, PAN,
     PITCH_AMOUNT, PITCH_DECAY, PLAY_MODE, ParamId, QUANTIZE, RELEASE, RESONANCE, REVERB_DECAY,
     REVERB_LEVEL, REVERB_PRE_DELAY, REVERB_TONE, REVERSE, ROOT_NOTE, SHAPE, SPREAD, START,
-    SUB_LEVEL, SUSTAIN, TEMPO, TRANSPOSE, TRIGGER, VELOCITY, VOLUME_VELOCITY, WAVE,
+    SUB_LEVEL, SUSTAIN, SWING, TEMPO, TRANSPOSE, TRIGGER, VELOCITY, VOLUME_VELOCITY, WAVE,
 };
 use crate::project::pool::{Engine, Sound};
 use crate::project::track::{Effect, Slot};
@@ -275,12 +275,13 @@ const PITCH: PageDef = PageDef {
     picture: None,
 };
 
-/// PATTERN's Timing page: Tempo on encoder 1, Grid on 2 and Quantize on 4, encoder 3 empty (S4).
+/// PATTERN's Timing page: Tempo on encoder 1, Grid on 2, Swing on 3 and Quantize on 4 (S4).
 pub(super) const TIMING: PageDef = PageDef {
     name: "Timing",
     items: &[
         item(TEMPO, Some(0)),
         item(GRID, Some(1)),
+        item(SWING, Some(2)),
         item(QUANTIZE, Some(3)),
     ],
     picture: None,
