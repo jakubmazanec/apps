@@ -16,14 +16,17 @@ use crate::store::{RESERVE, Store, Tree};
 
 /// A running erase (S8): the source whose release ends it, the sound and pitch it silences on the
 /// current track, the first tick due at its hit, or at the last jump it went on through, and that
-/// tick's place with the swing taken out, in the count-in the pattern's start.
+/// tick's place with the swing taken out, in the count-in the pattern's start, as a run tick and a
+/// key, and the furthest such run tick due while it is held (`reach_erases`).
 #[derive(Clone, Copy)]
 pub(super) struct Erasing {
     source: Source,
     sound: SoundNumber,
     pitch: Option<u8>,
     tick: u64,
+    straight: u64,
     from: Key,
+    reached: u64,
 }
 
 impl Control {
@@ -149,7 +152,7 @@ impl Control {
         {
             return;
         }
-        let (tick, from) = self.due(sample);
+        let (tick, straight, from) = self.due(sample);
         let Some(slot) = self.erases.iter_mut().find(|slot| slot.is_none()) else {
             return;
         };
@@ -158,7 +161,9 @@ impl Control {
             sound,
             pitch,
             tick,
+            straight,
             from,
+            reached: straight,
         });
         self.send(
             sample,
@@ -222,10 +227,12 @@ impl Control {
         self.erases = erases.map(|slot| {
             slot.map(|erasing| {
                 // Per running erase: a first PLAY's count-in must never reach `next_bar_line(0)`.
-                let (tick, from) = self.due(sample);
+                let (tick, straight, from) = self.due(sample);
                 Erasing {
                     tick,
+                    straight,
                     from,
+                    reached: straight,
                     ..erasing
                 }
             })
@@ -233,18 +240,23 @@ impl Control {
     }
 
     /// The cut of what `erasing` silenced on the current track of the playing pattern before tick
-    /// `end` (S10): its sound's notes heard from its tick, every one once that is a pass or more,
-    /// and none when `end` is not past its tick, as in the count-in.
+    /// `end` (S10): its sound's notes heard from its tick up to the furthest straight tick it
+    /// reached, `end`'s counted, every one once that is a pass or more, and none when `end` is not
+    /// past its tick, as in the count-in, or it reached no further than its start.
     fn silenced(&self, erasing: Erasing, end: u64) -> Option<Cut> {
         let pass = u64::from(self.project.patterns[usize::from(self.playing)].bars)
             * u64::from(self.project.signature.bar_ticks());
         // shortcut: a meter change during the hold is read at the end, so a note can stay
         // silent once or go after sounding; keep each erase's meter if Milestone 5's pattern
         // switches make that common
+        let reached = self
+            .player
+            .straight_tick(end, self.swing())
+            .max(erasing.reached);
         let (bar, place) = self
             .player
-            .place(self.player.straight_tick(end, self.swing()))
-            .filter(|_| end > erasing.tick)?;
+            .place(reached)
+            .filter(|_| end > erasing.tick && reached > erasing.straight)?;
         let (from, to) = if end - erasing.tick >= pass {
             (Key::at(0, 0), Key::MAX)
         } else {
@@ -278,22 +290,37 @@ impl Control {
             })
     }
 
-    /// The first tick due at `sample` and its place with the swing taken out, in the count-in the
-    /// pattern's start (S8).
-    fn due(&self, sample: u64) -> (u64, Key) {
-        let (tick, (bar, place)) = if self.player.counting_in(sample) {
+    /// The first tick due at `sample` and its place with the swing taken out, as a run tick and a
+    /// key, in the count-in the pattern's start (S8).
+    fn due(&self, sample: u64) -> (u64, u64, Key) {
+        let (tick, straight, (bar, place)) = if self.player.counting_in(sample) {
             let (start, bar) = self.player.next_bar_line(sample);
-            (start, (bar, 0))
+            (start, start, (bar, 0))
         } else {
             let tick = self.player.due_tick(sample);
+            let straight = self.player.straight_tick(tick, self.swing());
             (
                 tick,
+                straight,
                 self.player
-                    .place(self.player.straight_tick(tick, self.swing()))
+                    .place(straight)
                     .expect("a tick past the count-in is in the pattern"),
             )
         };
         // A bar has 30,720 ticks at most, which fits.
-        (tick, Key::at(bar, place as u16))
+        (tick, straight, Key::at(bar, place as u16))
+    }
+
+    /// Each running erase reaches the straight tick due at `sample` with the swing in force, so a
+    /// later turn of SWING or GRID keeps what went silent before it.
+    pub(super) fn reach_erases(&mut self, sample: u64) {
+        if self.erases.iter().any(Option::is_some) {
+            let straight = self
+                .player
+                .straight_tick(self.player.due_tick(sample), self.swing());
+            for erasing in self.erases.iter_mut().flatten() {
+                erasing.reached = erasing.reached.max(straight);
+            }
+        }
     }
 }

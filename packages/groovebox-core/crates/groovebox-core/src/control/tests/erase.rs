@@ -908,6 +908,52 @@ fn an_erase_while_a_swung_note_waits_removes_it() {
 }
 
 #[test]
+fn raising_swing_while_erasing_keeps_the_erase_within_its_pass() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    let track = &mut rig.control.project.tracks[0];
+    track.set(GRID.id, 960);
+    rig.control.player.set_swing(0, track.swing());
+    playing(&mut rig, &beats(syn_1, syn_2));
+
+    // From tick 880, past Syn 2's 960, then SWING goes to 75 as encoder 3 would turn it: the end
+    // at tick 1,066 straightens to 711, before the start.
+    rig.press(10_990, Button::Cancel);
+    rig.hit(11_000, 1, 100);
+    rig.step(12_100);
+    rig.control.project.tracks[0].set(SWING.id, 75);
+    rig.control
+        .player
+        .set_swing(0, rig.control.project.tracks[0].swing());
+    rig.release(12_300, 1);
+    rig.step(12_310);
+
+    let kept = beats(syn_1, syn_2)
+        .into_iter()
+        .filter(|note| note.place != 960)
+        .collect::<Vec<_>>();
+    assert_eq!(on(&rig, 0), kept);
+}
+
+#[test]
+fn a_swung_erase_hides_nothing_before_a_note_goes_silent() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    let track = &mut rig.control.project.tracks[0];
+    track.set(GRID.id, 960);
+    track.set(SWING.id, 75);
+    rig.control.player.set_swing(0, track.swing());
+    playing(&mut rig, &beats(syn_1, syn_2));
+    let before = shown(&mut rig, 17_960);
+
+    // Ticks 1,439 and 1,440 both straighten to Syn 2's 960, which is heard at 1,440.
+    rig.press(17_970, Button::Cancel);
+    rig.hit(17_980, 1, 100);
+
+    assert_eq!(shown(&mut rig, 17_990)[..2], before[..2]);
+}
+
+#[test]
 fn an_erase_held_a_pass_or_more_removes_every_note_of_the_sound() {
     let queue = Queue::new();
     let (mut rig, syn_1, syn_2) = two_synths(&queue);
