@@ -106,6 +106,8 @@ struct Track {
     /// pattern.
     next: Option<(u64, Note)>,
     swing: Swing,
+    /// The straight tick after that of the last note it passed in the run, 0 before any (S6).
+    after: u64,
 }
 
 /// Walks the tracks' trees in time: starts their notes, ends them after their length and loops
@@ -168,6 +170,7 @@ impl Sequencer {
                 pass: 0,
                 next: None,
                 swing: Swing::NEW,
+                after: 0,
             }; 4],
             beat: 0,
             due: 0,
@@ -193,6 +196,10 @@ impl Sequencer {
         self.waiting_run = None;
         self.switch = None;
         self.due = run.tick;
+        // The run starts every track afresh: nothing from before it bounds a seek.
+        for track in &mut self.tracks {
+            (track.after, track.next) = (0, None);
+        }
         // A let, as the call borrows the whole sequencer.
         let latest = self
             .queued_meter
@@ -540,6 +547,7 @@ impl Sequencer {
                             note,
                         });
                     }
+                    self.tracks[t].after = straight + 1;
                     notes.advance(&mut self.tracks[t].cursor);
                     self.find_next(t, notes);
                 }
@@ -732,20 +740,23 @@ impl Sequencer {
     }
 
     /// Puts track `t` at its first note heard at tick `from` or later, the meter's tick or later
-    /// (S5).
+    /// (S5), but past the notes it passed and not past the one it waits on, which a swing changed
+    /// since may hear on the other side of `from` (S6).
     fn seek(&mut self, t: usize, from: u64, notes: &NoteReader<'_>) {
-        let (pass, bar, place) = self.meter.locate(from);
+        let place = self.meter.locate(from).2;
         let track = &mut self.tracks[t];
-        track.pass = pass;
-        track.cursor = notes.seek(
-            track.tree,
-            Key::at(
-                bar,
-                track
-                    .swing
-                    .straight(place, self.meter.signature.bar_ticks()) as u16,
-            ),
+        let (pass, bar, place) = self.meter.locate(
+            (from - u64::from(place)
+                + u64::from(
+                    track
+                        .swing
+                        .straight(place, self.meter.signature.bar_ticks()),
+                ))
+            .min(track.next.map_or(u64::MAX, |(straight, _)| straight))
+            .max(track.after),
         );
+        track.pass = pass;
+        track.cursor = notes.seek(track.tree, Key::at(bar, place as u16));
         self.find_next(t, notes);
     }
 
@@ -869,6 +880,16 @@ mod tests {
         fn swung(mut self) -> Self {
             self.sequencer.set_swing(0, SWUNG);
             self
+        }
+
+        /// Track 0 seeks again from the first tick not yet due: sent `[step(0), step(1)]` again
+        /// or, with `meter`, given the meter in force again, whose tick has passed.
+        fn seek_again(&mut self, meter: bool) {
+            if meter {
+                self.sequencer.meter(self.sequencer.meter, &self.notes);
+            } else {
+                self.switch(0, [step(0), step(1)]);
+            }
         }
 
         /// Track `track` plays a held tree of `notes`.
@@ -1475,6 +1496,46 @@ mod tests {
         rig.sequencer.set_swing(0, SWUNG);
 
         assert!(!rig.heard(12_000).contains(&Heard::Start(0, 480)));
+    }
+
+    #[test]
+    fn a_swing_turned_up_then_a_tree_sent_starts_no_note_twice() {
+        // Or a meter whose tick has passed, which seeks as a tree sent does.
+        for meter in [false, true] {
+            let ram = NoteRam::boxed();
+            let mut rig = Rig::new(&ram, [step(0), step(1)]);
+            rig.heard(6_500);
+            rig.sequencer.set_swing(0, SWUNG);
+
+            // Step 2 started at tick 480 and is now heard at 720, after tick 521.
+            rig.seek_again(meter);
+
+            assert!(
+                !rig.heard(12_000).contains(&Heard::Start(0, 480)),
+                "{meter}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_swing_turned_down_then_a_tree_sent_still_starts_the_waiting_note() {
+        for meter in [false, true] {
+            let ram = NoteRam::boxed();
+            let mut rig = Rig::new(&ram, [step(0), step(1)]).swung();
+            rig.heard(7_000);
+            rig.sequencer.set_swing(
+                0,
+                Swing {
+                    percent: 50,
+                    ..SWUNG
+                },
+            );
+
+            // Step 2 waits and is now heard at tick 480, before tick 561.
+            rig.seek_again(meter);
+
+            assert!(rig.heard(7_100).contains(&Heard::Start(0, 480)), "{meter}");
+        }
     }
 
     #[test]
