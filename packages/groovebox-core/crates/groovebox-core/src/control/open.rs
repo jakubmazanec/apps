@@ -665,9 +665,10 @@ impl Control {
                     sample,
                     messages,
                 );
-                // As `set_on` does for a mute.
-                self.player
-                    .mute(track, self.project.tracks[usize::from(track)].muted());
+                // As `set_on` does for a mute, a grid and a swing.
+                let opened = &self.project.tracks[usize::from(track)];
+                self.player.mute(track, opened.muted());
+                self.player.set_swing(track, opened.swing());
                 Some(Part::Slot { track, slot: 0 })
             }
             Part::Slot { track, slot } => {

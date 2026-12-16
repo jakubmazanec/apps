@@ -4,13 +4,15 @@ use crate::message::{
     MESSAGE_QUEUE, Message, MessageKind, REPORT_QUEUE, Report, Target, VERSION_QUEUE, Version,
 };
 use crate::param::{
-    self, Entry, MASTER_LEVEL, METRONOME, METRONOME_LEVEL, MUTE, OUTPUT_VOLUME, TEMPO, TRACK_LEVEL,
+    self, Entry, GRID, MASTER_LEVEL, METRONOME, METRONOME_LEVEL, MUTE, OUTPUT_VOLUME, SWING, TEMPO,
+    TRACK_LEVEL,
 };
 use crate::project::pool::SOUND_DEFAULTS;
 use crate::queue::{Consumer, Producer};
 use crate::sample_ram::Reader;
 use crate::sequencer::{Event, Sequencer};
 use crate::store::NoteReader;
+use crate::swing::Swing;
 use click::Click;
 use preview::Preview;
 use slots::Slots;
@@ -246,6 +248,29 @@ impl Audio {
                         id,
                         value,
                     } if id == MUTE.id => self.sequencer.mute(track, value != 0),
+                    // GRID is at least 80 and SWING at most 75, so they fit.
+                    MessageKind::SetParam {
+                        target: Target::Track(track),
+                        id,
+                        value,
+                    } if id == GRID.id => self.sequencer.set_swing(
+                        track,
+                        Swing {
+                            grid: value as u32,
+                            ..self.sequencer.swing(track)
+                        },
+                    ),
+                    MessageKind::SetParam {
+                        target: Target::Track(track),
+                        id,
+                        value,
+                    } if id == SWING.id => self.sequencer.set_swing(
+                        track,
+                        Swing {
+                            percent: value as u8,
+                            ..self.sequencer.swing(track)
+                        },
+                    ),
                     MessageKind::SetParam {
                         target: Target::Track(track),
                         id,
@@ -405,9 +430,9 @@ mod tests {
     };
     use crate::param::{
         CHOKE_GROUP, CUTOFF, DECAY, DELAY_FEEDBACK, DELAY_LEVEL, DELAY_TIME, END, Entry, GATE,
-        LEGATO, LEVEL, LOOP, LOOP_END, METRONOME, METRONOME_LEVEL, MONO, MUTE, ONE_SHOT,
-        OUTPUT_VOLUME, PLAY_MODE, POLY, RESONANCE, REVERB_LEVEL, SPREAD, SUPERSAW, SUSTAIN, TEMPO,
-        TRIGGER, WAVE,
+        GRID, LEGATO, LEVEL, LOOP, LOOP_END, METRONOME, METRONOME_LEVEL, MONO, MUTE, ONE_SHOT,
+        OUTPUT_VOLUME, PLAY_MODE, POLY, RESONANCE, REVERB_LEVEL, SPREAD, SUPERSAW, SUSTAIN, SWING,
+        TEMPO, TRIGGER, WAVE,
     };
     use crate::project::pool::{SOUND_DEFAULTS, SOUND_VALUES, Sound, SoundNumber};
     use crate::project::track::Effect;
@@ -2488,6 +2513,30 @@ mod tests {
         rig.send(4, 128, note_on(0));
 
         assert!(!is_silent(&rig.render(128)));
+    }
+
+    #[test]
+    fn a_track_plays_late_by_its_swing() {
+        let played = |values: &[(&Entry, i32)], length| {
+            let (messages, reports) = (Queue::new(), Queue::new());
+            let mut rig = Rig::new(&messages, &reports);
+            rig.send(0, 0, new_sound(1));
+            for (number, &(entry, value)) in (1..).zip(values) {
+                rig.send(number, 0, set_level(Target::Track(0), entry, value));
+            }
+            rig.send(3, 0, play(0));
+            rig.version(4, 0, 0, &[step(1)], false);
+            rig.render(length)
+        };
+
+        // Step 1 is heard at tick 720, sample 9,000, which the chunk at 9,024 starts.
+        let out = played(&[(&SWING, 75)], 9_056);
+        assert!(is_silent(&out[..9_024]));
+        assert!(!is_silent(&out[9_024..]));
+        // A triplet grid plays straight.
+        let out = played(&[(&SWING, 75), (&GRID, 320)], 6_048);
+        assert!(is_silent(&out[..6_016]));
+        assert!(!is_silent(&out[6_016..]));
     }
 
     #[test]

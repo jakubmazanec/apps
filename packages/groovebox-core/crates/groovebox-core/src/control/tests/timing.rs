@@ -10,6 +10,7 @@ use crate::project::{FOUR_FOUR, Signature};
 use crate::sequencer::{Meter, Run};
 use crate::store::Tree;
 use crate::store::note::Note;
+use crate::swing::Swing;
 use crate::ui::layout::{HEADER_LINE, STRIP_LINE, rect};
 use crate::ui::list::{Row, draw_rows};
 use crate::ui::question::draw_question;
@@ -295,6 +296,13 @@ fn swing_belongs_to_the_current_track_and_is_sent_as_a_track_value() {
     rig.step(120);
 
     assert_eq!(rig.control.project.tracks[1].value(SWING.id), 66);
+    assert_eq!(
+        rig.control.player.swing(1),
+        Swing {
+            grid: 480,
+            percent: 66
+        }
+    );
     assert_eq!(
         rig.sent(),
         [message(

@@ -37,7 +37,7 @@ use crate::message::{
 use crate::palette::{BACKGROUND, RECORD, sound_color};
 use crate::param::{
     self, Curve, END, ENTRIES, GRID, LOOP_END, LOOP_START, METRONOME, MUTE, OUTPUT_VOLUME, ParamId,
-    QUANTIZE, START, Scope, TEMPO, TRACK_LEVEL, VELOCITY,
+    QUANTIZE, START, SWING, Scope, TEMPO, TRACK_LEVEL, VELOCITY,
 };
 use crate::project::pool::{Engine, PoolFull, SOUND_VALUES, Sample, Sound, SoundNumber};
 use crate::project::settings::DeviceSettings;
@@ -2765,6 +2765,9 @@ impl Control {
                 self.project.tracks[usize::from(track)].set(id, value);
                 if id == MUTE.id {
                     self.player.mute(track, value != 0);
+                } else if id == GRID.id || id == SWING.id {
+                    self.player
+                        .set_swing(track, self.project.tracks[usize::from(track)].swing());
                 }
             }
             Target::Slot { track, slot } => {

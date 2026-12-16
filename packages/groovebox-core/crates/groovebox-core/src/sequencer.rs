@@ -4,6 +4,7 @@ use crate::project::{FOUR_FOUR, Signature};
 use crate::store::note::{Key, Note};
 use crate::store::tree::Cursor;
 use crate::store::{NoteReader, Tree};
+use crate::swing::Swing;
 
 /// The most pattern notes that sound at once (S24).
 pub const SOUNDING: usize = 128;
@@ -101,8 +102,10 @@ struct Track {
     cursor: Cursor,
     /// The pass of the pattern the cursor is in, from 0: the one holding the meter's bar.
     pass: u64,
-    /// The tick and the note of the next start: none for a tree with no note inside the pattern.
+    /// The straight tick and the note of the next start: none for a tree with no note inside the
+    /// pattern.
     next: Option<(u64, Note)>,
+    swing: Swing,
 }
 
 /// Walks the tracks' trees in time: starts their notes, ends them after their length and loops
@@ -164,6 +167,7 @@ impl Sequencer {
                 cursor: Cursor::END,
                 pass: 0,
                 next: None,
+                swing: Swing::NEW,
             }; 4],
             beat: 0,
             due: 0,
@@ -242,6 +246,16 @@ impl Sequencer {
     /// end.
     pub fn mute(&mut self, track: u8, muted: bool) {
         self.muted[usize::from(track)] = muted;
+    }
+
+    pub fn swing(&self, track: u8) -> Swing {
+        self.tracks[usize::from(track)].swing
+    }
+
+    /// Track `track` swings by `swing` from now on: the note it waits on starts at its new tick,
+    /// at once if that has passed, its cursor stays and a note sounding keeps its end (S6).
+    pub fn set_swing(&mut self, track: u8, swing: Swing) {
+        self.tracks[usize::from(track)].swing = swing;
     }
 
     /// From now on the notes of `sound` on `track`, of `pitch` or of every pitch, start nothing and
@@ -420,7 +434,9 @@ impl Sequencer {
     /// tracks in order, with the beat between them (S7). A waiting meter takes over at its tick
     /// before the events there, a waiting switch before that with the queued trees, dropping the
     /// waiting meters (S4), and a waiting run maps the ticks from its own on; a note's end goes
-    /// by the run of its start, so a note sounding when a run takes over keeps its end. Then
+    /// by the run of its start, so a note sounding when a run takes over keeps its end. A note
+    /// starts at its tick as its track's swing hears it and ends at its straight end as heard, a
+    /// tick after its start at the least (S4). Then
     /// nothing at `until` or before is due again, and an `until` earlier than the one before leaves
     /// due what was. Each start takes the next number with the top bit set (S24); a full table
     /// first ends the note that ends soonest. A muted track's notes only pass (`mute`), and so do
@@ -437,14 +453,18 @@ impl Sequencer {
                 .min_by_key(|(_, sounding)| (sounding.end, sounding.track));
             let start = (0..self.tracks.len())
                 .filter_map(|t| {
-                    let (tick, note) = self.tracks[t].next?;
-                    Some((self.sample(run, tick), t, tick, note))
+                    let (straight, note) = self.tracks[t].next?;
+                    // A swing turned down can hear it before the first tick not yet due (S6).
+                    let tick = self
+                        .swung_tick(straight, self.tracks[t].swing)
+                        .max(self.due);
+                    Some((self.sample(run, tick), t, tick, straight, note))
                 })
                 .min_by_key(|&(sample, t, ..)| (sample, t));
             let due = |meter: &Meter| {
                 self.sample(run, meter.tick) <= until
                     && meter.tick <= self.beat
-                    && start.is_none_or(|(_, _, tick, _)| meter.tick <= tick)
+                    && start.is_none_or(|(_, _, tick, ..)| meter.tick <= tick)
             };
             if let Some(switch) = self.switch.filter(due) {
                 self.take_queued(switch);
@@ -480,7 +500,7 @@ impl Sequencer {
                     });
                     self.beat += self.meter.beat();
                 }
-                (end, Some((sample, t, tick, note))) if sample <= until => {
+                (end, Some((sample, t, tick, straight, note))) if sample <= until => {
                     if !self.muted[t]
                         && !self.erases.iter().flatten().any(|erase| {
                             usize::from(erase.track) == t
@@ -503,7 +523,13 @@ impl Sequencer {
                             .find(|slot| slot.is_none())
                             .expect("a full table has just ended a note") = Some(Sounding {
                             id,
-                            end: self.run_at(run, tick).sample(tick + u64::from(note.length)),
+                            end: self.run_at(run, tick).sample(
+                                self.swung_tick(
+                                    straight + u64::from(note.length),
+                                    self.tracks[t].swing,
+                                )
+                                .max(tick + 1),
+                            ),
                             track: t as u8,
                             sound: note.sound,
                             pitch: note.pitch,
@@ -583,19 +609,10 @@ impl Sequencer {
     /// bar of a tick in the count-in is counted back from the meter in force's tick. A tick
     /// whose bar would start before tick 0 stays as it is.
     pub fn snap(&self, tick: u64, grid: u32) -> u64 {
-        let meter = self.meter_at(tick);
-        let bar = u64::from(meter.signature.bar_ticks());
-        let from = match tick.checked_sub(meter.tick) {
-            Some(since) => meter.tick + since / bar * bar,
-            None => match meter
-                .tick
-                .checked_sub((meter.tick - tick).div_ceil(bar) * bar)
-            {
-                Some(from) => from,
-                None => return tick,
-            },
+        let Some((from, bar)) = self.bar_at(tick) else {
+            return tick;
         };
-        let (since, grid) = (tick - from, u64::from(grid));
+        let (since, grid, bar) = (tick - from, u64::from(grid), u64::from(bar));
         let before = since / grid * grid;
         let next = (before + grid).min(bar);
         from + if since - before < next - since {
@@ -603,6 +620,31 @@ impl Sequencer {
         } else {
             next
         }
+    }
+
+    /// `tick` as heard with `swing`: its bar's start plus `swing.swung` of its place, the bar found
+    /// as `snap` finds it. A tick whose bar would start before tick 0 stays as it is.
+    pub fn swung_tick(&self, tick: u64, swing: Swing) -> u64 {
+        self.bar_at(tick).map_or(tick, |(from, bar)| {
+            // A place is less than its bar's ticks, so it fits.
+            from + u64::from(swing.swung((tick - from) as u32, bar))
+        })
+    }
+
+    /// The start and the ticks of the bar that holds `tick`, by the meter that holds it, counted
+    /// back from the meter in force's tick for a tick before it: none for a bar that would start
+    /// before tick 0.
+    fn bar_at(&self, tick: u64) -> Option<(u64, u32)> {
+        let meter = self.meter_at(tick);
+        let bar = meter.signature.bar_ticks();
+        let ticks = u64::from(bar);
+        let from = match tick.checked_sub(meter.tick) {
+            Some(since) => meter.tick + since / ticks * ticks,
+            None => meter
+                .tick
+                .checked_sub((meter.tick - tick).div_ceil(ticks) * ticks)?,
+        };
+        Some((from, bar))
     }
 
     /// The bar and the place of `tick` in the pattern, counting the waiting switch and meters and
@@ -689,12 +731,21 @@ impl Sequencer {
         }
     }
 
-    /// Puts track `t` at its first note at tick `from` or later, the meter's tick or later.
+    /// Puts track `t` at its first note heard at tick `from` or later, the meter's tick or later
+    /// (S5).
     fn seek(&mut self, t: usize, from: u64, notes: &NoteReader<'_>) {
         let (pass, bar, place) = self.meter.locate(from);
         let track = &mut self.tracks[t];
         track.pass = pass;
-        track.cursor = notes.seek(track.tree, Key::at(bar, place as u16));
+        track.cursor = notes.seek(
+            track.tree,
+            Key::at(
+                bar,
+                track
+                    .swing
+                    .straight(place, self.meter.signature.bar_ticks()) as u16,
+            ),
+        );
         self.find_next(t, notes);
     }
 
@@ -814,6 +865,12 @@ mod tests {
             self
         }
 
+        /// The rig with track 0 swung by `SWUNG`.
+        fn swung(mut self) -> Self {
+            self.sequencer.set_swing(0, SWUNG);
+            self
+        }
+
         /// Track `track` plays a held tree of `notes`.
         fn switch(&mut self, track: u8, notes: impl IntoIterator<Item = Note>) {
             let tree = notes
@@ -855,6 +912,12 @@ mod tests {
                 .collect()
         }
     }
+
+    /// 1/16 at 75%: each second step is heard a half step late.
+    const SWUNG: Swing = Swing {
+        grid: 480,
+        percent: 75,
+    };
 
     /// A note at bar 0, place `k × 480`, length 480, of sound 1 at pitch 60.
     fn step(k: u16) -> Note {
@@ -1316,6 +1379,102 @@ mod tests {
 
         assert_eq!(rig.heard(92_986), []);
         assert_eq!(rig.heard(92_987), [Heard::Start(0, 3_840)]);
+    }
+
+    #[test]
+    fn a_swung_note_starts_late_and_ends_where_the_next_starts() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [step(0), step(1), step(2)]).swung();
+
+        assert_eq!(rig.heard(8_999), [Heard::Start(0, 0)]);
+        // Tick 720.
+        assert_eq!(rig.heard(9_000), [Heard::End(9_000), Heard::Start(0, 480)]);
+        assert_eq!(
+            rig.heard(12_000),
+            [Heard::End(12_000), Heard::Start(0, 960)]
+        );
+    }
+
+    #[test]
+    fn a_swung_note_over_the_loop_point_ends_at_its_swung_end() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(
+            &ram,
+            [Note {
+                length: 960,
+                ..step(15)
+            }],
+        )
+        .swung();
+
+        // Tick 7,440.
+        assert_eq!(rig.heard(92_999), []);
+        assert_eq!(rig.heard(93_000), [Heard::Start(0, 7_200)]);
+        // Tick 7,680 + 720.
+        assert_eq!(rig.heard(104_999), []);
+        assert_eq!(rig.heard(105_000), [Heard::End(105_000)]);
+    }
+
+    #[test]
+    fn a_swung_note_ends_at_least_a_tick_after_its_start() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(
+            &ram,
+            [Note {
+                place: 720,
+                length: 1,
+                ..step(0)
+            }],
+        )
+        .swung();
+
+        // Tick 840, where its end at place 721 is heard too.
+        assert_eq!(rig.heard(10_500), [Heard::Start(0, 720)]);
+        assert_eq!(rig.heard(10_511), []);
+        assert_eq!(rig.heard(10_512), [Heard::End(10_512)]);
+    }
+
+    #[test]
+    fn a_tree_sent_while_a_swung_note_waits_still_starts_it() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [step(0), step(1)]).swung();
+        // Past step 2's straight tick, before its swung one.
+        rig.heard(7_000);
+
+        rig.switch(0, [step(0), step(1), step(3)]);
+
+        assert_eq!(rig.heard(9_000), [Heard::End(9_000), Heard::Start(0, 480)]);
+    }
+
+    #[test]
+    fn a_swing_turned_down_starts_the_waiting_note_at_once() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [step(0), step(1)]).swung();
+        rig.heard(7_000);
+        rig.sequencer.retime(rig.sequencer.retimed(7_000, 15_000));
+
+        rig.sequencer.set_swing(
+            0,
+            Swing {
+                percent: 50,
+                ..SWUNG
+            },
+        );
+
+        assert!(rig.heard(7_100).contains(&Heard::Start(0, 480)));
+        // It started at tick 561, so its end at tick 960 goes by the new tempo.
+        assert_eq!(rig.heard(11_002), [Heard::End(9_000), Heard::End(11_002)]);
+    }
+
+    #[test]
+    fn a_swing_turned_up_starts_no_note_twice() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [step(0), step(1)]);
+        rig.heard(6_500);
+
+        rig.sequencer.set_swing(0, SWUNG);
+
+        assert!(!rig.heard(12_000).contains(&Heard::Start(0, 480)));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use super::pool::SoundNumber;
-use crate::param::{self, ENTRIES, MUTE, ParamId, Scope};
+use crate::param::{self, ENTRIES, GRID, MUTE, ParamId, SWING, Scope};
+use crate::swing::Swing;
 
 /// The values a track holds: one for each `Track` entry of the master list, in list order.
 pub const TRACK_VALUES: usize = param::count(ENTRIES, Scope::Track);
@@ -190,6 +191,15 @@ impl Track {
 
     pub fn muted(&self) -> bool {
         self.value(MUTE.id) != 0
+    }
+
+    /// GRID and SWING.
+    pub fn swing(&self) -> Swing {
+        // GRID is at least 80 and SWING at most 75, so they fit.
+        Swing {
+            grid: self.value(GRID.id) as u32,
+            percent: self.value(SWING.id) as u8,
+        }
     }
 
     /// The slot at `from` goes to `to`; the slots between move one place towards `from` (S3).

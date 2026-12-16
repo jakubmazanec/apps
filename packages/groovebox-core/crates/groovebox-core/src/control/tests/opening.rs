@@ -8,7 +8,7 @@ use super::step_view::on_tracks;
 use super::*;
 use crate::format::HEADER;
 use crate::library::wav::{self, Encoding};
-use crate::param::{DELAY_TIME, END, MASTER_LEVEL};
+use crate::param::{DELAY_TIME, END, MASTER_LEVEL, SWING};
 use crate::project::FOUR_FOUR;
 use crate::project::file::{write_project, write_settings};
 use crate::project::pool::SOUND_DEFAULTS;
@@ -18,6 +18,7 @@ use crate::store::curve::{self, Curve};
 use crate::store::file::PatternWriter;
 use crate::store::note::Note;
 use crate::store::{NOTE_BLOCKS, Tree};
+use crate::swing::Swing;
 use std::format;
 use std::string::String;
 use view::StepCursor;
@@ -1444,4 +1445,26 @@ fn the_control_parts_own_sequencer_mutes_a_track_the_opened_project_mutes() {
 
         assert_eq!(rig.control.player.sounding().count(), usize::from(!muted));
     }
+}
+
+#[test]
+fn the_control_parts_own_sequencer_swings_as_the_opened_project() {
+    let source_queue = Queue::new();
+    let mut source = Rig::new(&source_queue);
+    source.control.project.tracks[0].set(GRID.id, 960);
+    source.control.project.tracks[0].set(SWING.id, 70);
+    let mut files = saved(&source, 3);
+    files.push(settings_at("settings", 3, 4));
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+
+    assert_eq!(
+        rig.control.player.swing(0),
+        Swing {
+            grid: 960,
+            percent: 70
+        }
+    );
 }
