@@ -19,7 +19,7 @@ pub struct Take {
     pub velocity: u8,
     /// The run's tick of the hit's sample less the output delay.
     pub tick: u64,
-    /// Where it starts: snapped with QUANTIZE on, at `tick` with it off.
+    /// Where it starts: snapped with QUANTIZE on, at `tick` with it off, the swing taken out.
     pub bar: u16,
     pub place: u16,
     /// The sample of the start in its pass (S12).

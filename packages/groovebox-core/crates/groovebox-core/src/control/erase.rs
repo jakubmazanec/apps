@@ -233,15 +233,18 @@ impl Control {
     }
 
     /// The cut of what `erasing` silenced on the current track of the playing pattern before tick
-    /// `end` (S10): its sound's notes from its tick, every one once that is a pass or more, and
-    /// none when `end` is not past its tick, as in the count-in.
+    /// `end` (S10): its sound's notes heard from its tick, every one once that is a pass or more,
+    /// and none when `end` is not past its tick, as in the count-in.
     fn silenced(&self, erasing: Erasing, end: u64) -> Option<Cut> {
         let pass = u64::from(self.project.patterns[usize::from(self.playing)].bars)
             * u64::from(self.project.signature.bar_ticks());
         // shortcut: a meter change during the hold is read at the end, so a note can stay
         // silent once or go after sounding; keep each erase's meter if Milestone 5's pattern
         // switches make that common
-        let (bar, place) = self.player.place(end).filter(|_| end > erasing.tick)?;
+        let (bar, place) = self
+            .player
+            .place(self.player.straight_tick(end, self.swing()))
+            .filter(|_| end > erasing.tick)?;
         let (from, to) = if end - erasing.tick >= pass {
             (Key::at(0, 0), Key::MAX)
         } else {
@@ -275,7 +278,8 @@ impl Control {
             })
     }
 
-    /// The first tick due at `sample` and its place, in the count-in the pattern's start (S8).
+    /// The first tick due at `sample` and its place with the swing taken out, in the count-in the
+    /// pattern's start (S8).
     fn due(&self, sample: u64) -> (u64, Key) {
         let (tick, (bar, place)) = if self.player.counting_in(sample) {
             let (start, bar) = self.player.next_bar_line(sample);
@@ -285,7 +289,7 @@ impl Control {
             (
                 tick,
                 self.player
-                    .place(tick)
+                    .place(self.player.straight_tick(tick, self.swing()))
                     .expect("a tick past the count-in is in the pattern"),
             )
         };

@@ -71,8 +71,8 @@ impl Control {
 
     /// The take of a hit at `sample` that plays `sound` at `velocity`, on the current track, while
     /// REC is on or armed during the count-in (S9): its tick less the output delay, its start
-    /// snapped with QUANTIZE on (S10), the pattern that start lands in (`pattern_at`) and the
-    /// sample of the start in its pass (S12).
+    /// snapped with QUANTIZE on (S10) and stored with the track's swing taken out, the pattern that
+    /// start lands in (`pattern_at`) and the sample of the start as heard in its pass (S12).
     /// None for a start before the pattern's start, and while the pass is full, which shows "Full"
     /// again (S14).
     pub(super) fn take(&mut self, sound: SoundNumber, velocity: u8, sample: u64) -> Option<Take> {
@@ -86,12 +86,14 @@ impl Control {
             return None;
         }
         let tick = self.played_tick(sample);
+        let swing = self.swing();
         let start = if self.project.quantize {
-            self.player.snap(tick, self.grid())
+            self.player.snap(tick, swing)
         } else {
             tick
         };
-        let (bar, place) = self.player.place(start)?;
+        let stored = self.player.straight_tick(start, swing);
+        let (bar, place) = self.player.place(stored)?;
         Some(Take {
             pattern: self.pattern_at(start),
             sound,
@@ -101,7 +103,9 @@ impl Control {
             // A bar has 30,720 ticks at most, which fits.
             place: place as u16,
             // A start snapped back has passed, and may lie before the run's first tick.
-            due: self.player.sample_at(start.max(tick)),
+            due: self
+                .player
+                .sample_at(self.player.swung_tick(stored, swing).max(tick)),
             pressed: false,
             curve: None,
         })
@@ -274,7 +278,8 @@ impl Control {
     /// curve gives way first). It gives `tree` itself for a take it drops: one whose sound left the
     /// pool or whose bar or place no longer fits the pattern, and any once the pass is full or with
     /// fewer than `RESERVE` blocks free even without its curve, which make the pass full and show
-    /// "Full" (S13, S14). A dropped take gives its curve back.
+    /// "Full" (S13, S14). A dropped take gives its curve back. Its length is counted with the
+    /// swing of its note's track taken out of both ends (answer 1).
     fn recorded(&mut self, tree: Tree, note: notes::Note, end: u64, store: &mut Store<'_>) -> Tree {
         let take = note.take.expect("a recorded note has a take");
         let pattern = self.project.patterns[usize::from(take.pattern)];
@@ -301,14 +306,17 @@ impl Control {
             }
             return tree;
         }
+        let swing = self.project.tracks[usize::from(note.track)].swing();
         let (made, replaced) = store.insert(
             tree,
             Note {
                 bar: take.bar,
                 place: take.place,
                 // A pattern of 64 bars of 30,720 ticks fits.
-                length: end
-                    .saturating_sub(take.tick)
+                length: self
+                    .player
+                    .straight_tick(end, swing)
+                    .saturating_sub(self.player.straight_tick(take.tick, swing))
                     .clamp(1, u64::from(pattern.bars) * u64::from(bar_ticks))
                     as u32,
                 sound: take.sound,

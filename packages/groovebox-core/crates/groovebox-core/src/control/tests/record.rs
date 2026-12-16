@@ -624,6 +624,53 @@ fn a_note_snapped_forward_is_not_played_again_in_its_pass() {
     assert_eq!(moments(&mut rig), [(3, 6_001)]);
 }
 
+/// `recording` in one bar with T4 at SWING 75, so its second sixteenths are heard at 720 and
+/// so on.
+fn recording_swung(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber) {
+    let (mut rig, synth) = recording(queue, 1);
+    rig.control.project.tracks[3].set(SWING.id, 75);
+    (rig, synth)
+}
+
+#[test]
+fn quantize_snaps_to_the_grid_as_heard_with_swing() {
+    let queue = Queue::new();
+    let (mut rig, synth) = recording_swung(&queue);
+    // Tick 300 is nearer 0 than 720, and held to tick 308: straight ticks 200 to 206.
+    hit_and_release(&mut rig, 3_750, 3_850);
+    assert_eq!(on_t4(&rig), [played(0, 6, synth)]);
+
+    let queue = Queue::new();
+    let (mut rig, synth) = recording_swung(&queue);
+    // Tick 830 is nearer 720, heard from 480, than 960; held to tick 838: straight 700 to 716.
+    hit_and_release(&mut rig, 10_375, 10_475);
+    assert_eq!(on_t4(&rig), [played(480, 16, synth)]);
+}
+
+#[test]
+fn quantize_off_stores_a_hit_where_swing_puts_it() {
+    let queue = Queue::new();
+    let (mut rig, synth) = recording_swung(&queue);
+    rig.control.project.quantize = false;
+
+    // Ticks 720 and 960, which are straight 480 and 960.
+    hit_and_release(&mut rig, 9_000, 12_000);
+
+    assert_eq!(on_t4(&rig), [played(480, 480, synth)]);
+}
+
+#[test]
+fn a_note_snapped_forward_to_a_swung_place_is_not_played_again() {
+    let queue = Queue::new();
+    let (mut rig, synth) = recording_swung(&queue);
+
+    // Tick 600 snaps to 480, heard at 720, at sample 9,000.
+    hit_and_release(&mut rig, 7_500, 7_600);
+
+    assert_eq!(on_t4(&rig), [played(480, 6, synth)]);
+    assert_eq!(moments(&mut rig), [(3, 9_001)]);
+}
+
 #[test]
 fn a_note_held_over_the_loop_point_keeps_its_length_up_to_the_patterns() {
     let queue = Queue::new();

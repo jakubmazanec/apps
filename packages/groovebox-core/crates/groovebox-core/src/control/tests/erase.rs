@@ -876,6 +876,32 @@ fn an_erase_across_the_loop_point_removes_both_ends() {
 }
 
 #[test]
+fn an_erase_while_a_swung_note_waits_removes_it() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    let track = &mut rig.control.project.tracks[0];
+    track.set(GRID.id, 960);
+    track.set(SWING.id, 75);
+    rig.control.player.set_swing(0, track.swing());
+    playing(&mut rig, &beats(syn_1, syn_2));
+
+    // Tick 1,040 is past Syn 2's straight 960, heard at 1,440, and the erase is let go before
+    // 2,880 is heard at 3,360.
+    rig.press(12_990, Button::Cancel);
+    rig.hit(13_000, 1, 100);
+    rig.release(20_000, 1);
+    rig.step(20_010);
+
+    assert_eq!(
+        on(&rig, 0),
+        beats(syn_1, syn_2)
+            .into_iter()
+            .filter(|note| note.place != 960)
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn an_erase_held_a_pass_or_more_removes_every_note_of_the_sound() {
     let queue = Queue::new();
     let (mut rig, syn_1, syn_2) = two_synths(&queue);

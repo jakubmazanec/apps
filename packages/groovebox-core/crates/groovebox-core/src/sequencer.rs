@@ -612,22 +612,32 @@ impl Sequencer {
         self.sample(self.run.expect("only a playing sequencer has ticks"), tick)
     }
 
-    /// The nearest position of a grid of `grid` ticks to `tick`, counted from the start of the bar
-    /// that holds it: the next bar's start counts, the later position at exactly half (S10). The
-    /// bar of a tick in the count-in is counted back from the meter in force's tick. A tick
-    /// whose bar would start before tick 0 stays as it is.
-    pub fn snap(&self, tick: u64, grid: u32) -> u64 {
+    /// The nearest position of `swing`'s grid to `tick` as heard, counted from the start of the bar
+    /// that holds it and returned as heard: the next bar's start counts, the later position at
+    /// exactly half (S10, S7). The bar of a tick in the count-in is counted back from the meter in
+    /// force's tick. A tick whose bar would start before tick 0 stays as it is.
+    pub fn snap(&self, tick: u64, swing: Swing) -> u64 {
         let Some((from, bar)) = self.bar_at(tick) else {
             return tick;
         };
-        let (since, grid, bar) = (tick - from, u64::from(grid), u64::from(bar));
-        let before = since / grid * grid;
-        let next = (before + grid).min(bar);
-        from + if since - before < next - since {
+        // A place is less than its bar's ticks, so it fits.
+        let (since, grid) = ((tick - from) as u32, swing.grid);
+        let step = since / grid * grid;
+        // A swung step heard after `since` is a pair's second, so its pair's start is heard before.
+        let before = if swing.swung(step, bar) <= since {
+            step
+        } else {
+            step - grid
+        };
+        let (before, next) = (
+            swing.swung(before, bar),
+            swing.swung((before + grid).min(bar), bar),
+        );
+        from + u64::from(if since - before < next - since {
             before
         } else {
             next
-        }
+        })
     }
 
     /// `tick` as heard with `swing`: its bar's start plus `swing.swung` of its place, the bar found
@@ -636,6 +646,16 @@ impl Sequencer {
         self.bar_at(tick).map_or(tick, |(from, bar)| {
             // A place is less than its bar's ticks, so it fits.
             from + u64::from(swing.swung((tick - from) as u32, bar))
+        })
+    }
+
+    /// The first straight tick heard at `tick` or later with `swing`: its bar's start plus
+    /// `swing.straight` of its place, the bar found as `snap` finds it. A tick whose bar would
+    /// start before tick 0 stays as it is.
+    pub fn straight_tick(&self, tick: u64, swing: Swing) -> u64 {
+        self.bar_at(tick).map_or(tick, |(from, bar)| {
+            // A place is less than its bar's ticks, so it fits.
+            from + u64::from(swing.straight((tick - from) as u32, bar))
         })
     }
 
@@ -939,6 +959,11 @@ mod tests {
         grid: 480,
         percent: 75,
     };
+
+    /// A grid of `grid` ticks at 50%, which plays straight.
+    fn unswung(grid: u32) -> Swing {
+        Swing { grid, percent: 50 }
+    }
 
     /// A note at bar 0, place `k × 480`, length 480, of sound 1 at pitch 60.
     fn step(k: u16) -> Note {
@@ -2065,15 +2090,15 @@ mod tests {
         let mut rig = Rig::with(&ram, FOUR_BARS, []);
 
         assert_eq!(
-            [239, 240, 7_600].map(|tick| rig.sequencer.snap(tick, 480)),
+            [239, 240, 7_600].map(|tick| rig.sequencer.snap(tick, unswung(480))),
             [0, 480, 7_680]
         );
         assert_eq!(
-            [959, 960].map(|tick| rig.sequencer.snap(tick, 1_920)),
+            [959, 960].map(|tick| rig.sequencer.snap(tick, unswung(1_920))),
             [0, 1_920]
         );
         assert_eq!(
-            [319, 320, 7_400].map(|tick| rig.sequencer.snap(tick, 640)),
+            [319, 320, 7_400].map(|tick| rig.sequencer.snap(tick, unswung(640))),
             [0, 640, 7_680]
         );
         rig.sequencer.meter(
@@ -2084,19 +2109,40 @@ mod tests {
             &rig.notes,
         );
         rig.events(100_000);
-        assert_eq!(rig.sequencer.snap(7_680 + 250, 480), 7_680 + 480);
+        assert_eq!(rig.sequencer.snap(7_680 + 250, unswung(480)), 7_680 + 480);
         // The bar has 6,720 ticks, so 1/4 stops at its end.
         assert_eq!(
-            [6_239, 6_240].map(|tick| rig.sequencer.snap(7_680 + tick, 1_920)),
+            [6_239, 6_240].map(|tick| rig.sequencer.snap(7_680 + tick, unswung(1_920))),
             [7_680 + 5_760, 7_680 + 6_720]
         );
         // From bar 3: the start line at tick 23,040.
         let ram = NoteRam::boxed();
         let rig = Rig::with(&ram, FOUR_BARS, []).counting_in(2 * 7_680);
         assert_eq!(
-            [23_040 - 240, 23_040 - 241, 15_360].map(|tick| rig.sequencer.snap(tick, 480)),
+            [23_040 - 240, 23_040 - 241, 15_360].map(|tick| rig.sequencer.snap(tick, unswung(480))),
             [23_040, 22_560, 15_360]
         );
+    }
+
+    #[test]
+    fn snap_goes_to_the_nearest_grid_position_as_heard() {
+        let ram = NoteRam::boxed();
+        let rig = Rig::new(&ram, []);
+
+        // Step 2 is heard at 720, so 360 is half-way to it from 0; step 16 is heard at 7,440.
+        assert_eq!(
+            [300, 830, 360, 7_600].map(|tick| rig.sequencer.snap(tick, SWUNG)),
+            [0, 720, 720, 7_680]
+        );
+    }
+
+    #[test]
+    fn straight_tick_undoes_swung_tick() {
+        let ram = NoteRam::boxed();
+        let rig = Rig::with(&ram, FOUR_BARS, []);
+
+        assert_eq!(rig.sequencer.swung_tick(8_160, SWUNG), 8_400);
+        assert_eq!(rig.sequencer.straight_tick(8_401, SWUNG), 8_162);
     }
 
     #[test]
@@ -2121,7 +2167,7 @@ mod tests {
 
         assert_eq!(rig.sequencer.place(7_679), Some((0, 7_679)));
         assert_eq!(rig.sequencer.place(7_680), Some((1, 0)));
-        assert_eq!(rig.sequencer.snap(7_500, 480), 7_680);
+        assert_eq!(rig.sequencer.snap(7_500, unswung(480)), 7_680);
     }
 
     #[test]
@@ -2143,7 +2189,7 @@ mod tests {
 
         assert_eq!(rig.sequencer.place(7_679), None);
         // No whole bar of a kept meter reaches back to it.
-        assert_eq!(rig.sequencer.snap(100, 480), 100);
+        assert_eq!(rig.sequencer.snap(100, unswung(480)), 100);
         assert_eq!(rig.sequencer.place(13_439), Some((1, 5_759)));
         rig.sequencer
             .play(Run { tick: 7_680, ..RUN }, false, &rig.notes);

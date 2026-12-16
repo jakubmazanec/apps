@@ -51,6 +51,7 @@ use crate::sequencer::{ERASES, Run, Sequencer};
 use crate::storage::{Reply, Request};
 use crate::store::note::Key;
 use crate::store::{RESERVE, Store, Tree};
+use crate::swing::Swing;
 use crate::ui::layout::{LIST_VISIBLE, PICTURE};
 use crate::ui::step::{Mark, NOTE_WIDTH, NOTE_X, pixel};
 use crate::ui::text::SCROLL_PIXEL;
@@ -3404,6 +3405,11 @@ impl Control {
     fn grid(&self) -> u32 {
         // At least 80, so it fits.
         self.track().value(GRID.id) as u32
+    }
+
+    /// The current track's swing.
+    fn swing(&self) -> Swing {
+        self.track().swing()
     }
 
     /// The ticks a column of STEP and ROLL stands for at the current track's grid (S3).
