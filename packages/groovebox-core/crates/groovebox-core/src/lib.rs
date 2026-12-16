@@ -34,4 +34,5 @@ pub mod screen;
 pub mod sequencer;
 pub mod storage;
 pub mod store;
+pub mod swing;
 pub mod ui;
