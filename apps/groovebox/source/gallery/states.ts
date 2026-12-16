@@ -296,6 +296,16 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
   {title: 'STEP at 1/64T', frame: 'grid/frame-96384.png'},
   {title: 'STEP at 1/4', frame: 'grid/frame-107648.png'},
   {title: 'STEP at 1/4 following', frame: 'grid/frame-157312.png', approved: 'step-playing.png'},
+  {
+    title: 'STEP with Swing in the timing strip',
+    frame: 'swing/frame-35200.png',
+    approved: 'timing-strip.png',
+  },
+  {
+    title: 'The timing strip after tapping 150 BPM',
+    frame: 'swing/frame-296064.png',
+    approved: 'timing-strip.png',
+  },
   {title: 'Every glyph of the font', frame: 'gallery/font.png', approved: 'font.png'},
   {
     title: 'Every named colour of the palette',

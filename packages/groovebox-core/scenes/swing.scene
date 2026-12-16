@@ -1,0 +1,55 @@
+groovebox-scene 1
+# T1's swing, turned with TEMPO held and encoder 3, and the tempo tapped with OK, on the factory
+# project. A hit on pad 3 selects Hat, and taps of steps 1 to 8 enter eight notes of a sixteenth.
+input 1600 pad-hit 2 100
+input 3200 pad-release 2
+input 4800 press step-1
+input 6400 release step-1
+input 8000 press step-2
+input 9600 release step-2
+input 11200 press step-3
+input 12800 release step-3
+input 14400 press step-4
+input 16000 release step-4
+input 17600 press step-5
+input 19200 release step-5
+input 20800 press step-6
+input 22400 release step-6
+input 24000 press step-7
+input 25600 release step-7
+input 27200 press step-8
+input 28800 release step-8
+# TEMPO held with encoder 3 turned up 16 clicks moves the swing from 50% to 66%: every second
+# sixteenth plays 153 ticks late.
+# Frame: STEP with Swing 66% in the timing strip (timing-strip.png).
+input 30400 press tempo
+input 32000 turn encoder-3 16
+frame 35200
+input 36800 release tempo
+# PLAY starts bar 1 at its press, and a 4/4 bar at 120 BPM is 96,000 samples. The hats shuffle for
+# two bars, and STOP comes before the loop restarts at 230,400.
+input 38400 press play
+input 40000 release play
+input 228800 press stop
+input 230400 release stop
+# TEMPO held and OK pressed four times 19,200 samples apart, a quarter at 150 BPM, set the tempo
+# to 150.0 from the second press on.
+# Frame: the timing strip at 150.0 (timing-strip.png).
+input 232000 press tempo
+input 233600 press ok
+input 235200 release ok
+input 252800 press ok
+input 254400 release ok
+input 272000 press ok
+input 273600 release ok
+input 291200 press ok
+input 292800 release ok
+frame 296064
+input 297664 release tempo
+# PLAY starts bar 1 again, and a 4/4 bar at 150 BPM is 76,800 samples. The hats shuffle faster for
+# a bar, and STOP comes before the loop restarts at 376,064.
+input 299264 press play
+input 300864 release play
+input 374464 press stop
+input 376064 release stop
+end 379264

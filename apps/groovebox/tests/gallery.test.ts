@@ -50,6 +50,7 @@ describe('the gallery', () => {
           'roll/',
           'step-view/',
           'steps/',
+          'swing/',
           'switching/',
           'synth-pages/',
           'undo/',
