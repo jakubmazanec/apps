@@ -86,7 +86,6 @@ in it may get in their way.
 - **Per-track lengths** (polymeter), as a setting.
 - **Growing while recording,** as a setting that chooses between growing and a fixed loop. When a
   pattern grows and how growing ends is designed with it.
-- **Swing,** a must. It is applied as the pattern plays and never written into notes.
 - **Step extras:** probability or conditions, ratchets and micro-timing.
 - **When a pattern switch happens:** at once or at the end of the pattern, as a choice.
 - **Scales and chords** in KEYS mode.
@@ -174,7 +173,7 @@ Rejected:
   - where a step-entered note lands: the start of the button's sixteenth;
   - what recording with quantize on snaps to;
   - how long a step-entered note is: one grid step;
-  - later, the rate of note repeat and the arpeggiator, and what swing works on.
+  - what its track's swing works on and later the rate of note repeat and the arpeggiator.
 - Changing it never moves a stored note.
 - Grid positions are counted from the start of each bar. A bar the grid does not divide ends its
   last cell with the bar, so that cell is shorter than a grid step: 1/4 in 7/8 or 1/1 in 3/4.
@@ -267,6 +266,10 @@ stray press stop the music, and SHIFT + PLAY covers listening from a bar.
   A's "16 times finer with SHIFT", since whole and tenth BPM steps are how tempos are written.
 - **Changes take effect at once,** even while playing, as jumps (Foundation). The delay effect
   follows the new tempo at once, crossfading as Sound decided.
+- **Tap tempo (Groove):** OK, while TEMPO is held or with the cursor on the TIMING page's Tempo, is
+  a tap. The last 4 taps count, and a pause of more than 2 seconds starts the count again. From the
+  second tap the tempo is set from the time between the first and the last counted tap, within 30 to
+  300 BPM, as a turn of TEMPO sets it.
 
 ### The TEMPO button
 
@@ -275,16 +278,17 @@ stray press stop the music, and SHIFT + PLAY covers listening from a bar.
 - **Held:** the strip shows TEMPO, GRID, SWING and QUANTIZE, the PATTERN screen's TIMING page, from
   any screen, and the encoders hold those items there. Letting go brings back what was there. A turn
   moves the value; the cursor moves to the item where the screen shows the TIMING page and stays
-  everywhere else, since the item is not there to move to. GRID shows the current track's grid; in
-  version 1 SWING is empty.
+  everywhere else, since the item is not there to move to. GRID shows the current track's grid;
+  SWING shows the current track's swing (Groove).
 - **Dropped,** press and release alike, while a picker or a question is open: it neither turns the
   metronome on or off nor brings the timing strip.
 - **A tap** turns the metronome on or off. It acts when you let go, and only if the press was short
   and no encoder was turned while TEMPO was held.
+- **Held, with OK tapped in time,** sets the tempo (Groove's tap tempo); the taps leave the
+  metronome as it was.
 
 Rejected:
 
-- **Tap tempo.** The owner prefers the metronome on the tap.
 - **A tap opening the TIMING page:** Workflow A gives a screen its own button only for ROLL, and
   MENU + 9 gets there in two presses.
 - **Tempo changes waiting for the next beat or bar:** turning would feel sluggish.
@@ -1101,9 +1105,9 @@ MENU + 9. Its pages, picked with PAGE + step as on every screen:
     that one's number wait instead; an undo that brings the deleted pattern back drops that switch
     and the deleted pattern plays on **(my call)**. The number shown is a pattern's position; each
     pattern also carries an internal number that never changes and is never reused (Project model).
-- **LENGTH** belongs to the current pattern and GRID to the current track (Groove); TEMPO,
-  SIGNATURE, SWING and QUANTIZE to the project **(my call for SWING and QUANTIZE)**. Screens are
-  grouped by use, not by where a value is saved, as on MIX.
+- **LENGTH** belongs to the current pattern, GRID and SWING to the current track (Groove); TEMPO,
+  SIGNATURE and QUANTIZE to the project **(my call for QUANTIZE)**. Screens are grouped by use, not
+  by where a value is saved, as on MIX.
 
 ## Controls and bindings
 
@@ -1174,7 +1178,7 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | Arrows                    | Move the cursor; on STEP and ROLL one grid step left or right, one lane or semitone up or down, and the view scrolls                                                                                                         |
 | SHIFT + left, right       | Jump the cursor a page; into another bar, that stops following                                                                                                                                                               |
 | SHIFT + up, down          | Jump the cursor 12 rows                                                                                                                                                                                                      |
-| OK                        | Use the item under the cursor; on STEP and ROLL, add a note on an empty cell or open the NOTE panel on a cell with notes                                                                                                     |
+| OK                        | Use the item under the cursor; on the Timing page's Tempo, tap the tempo; on STEP and ROLL, add a note on an empty cell or open the NOTE panel on a cell with notes                                                          |
 | CANCEL                    | Back out; on STEP and ROLL, remove the cell's notes; a tap acts when you let go                                                                                                                                              |
 | CANCEL held + pad, key    | While playing, silence that sound's or pitch's notes and remove them when the erase ends; while stopped, clear them, after a question; the pad or key only points, in KEYS mode at the selected sound at the key's pitch     |
 | SHIFT + CANCEL            | Undo; again to redo; on every screen, but nothing with the NOTE panel open or a step held                                                                                                                                    |
@@ -1187,7 +1191,7 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | PLAY                      | Start from the first bar; while playing, follow again                                                                                                                                                                        |
 | SHIFT + PLAY              | Start from the cursor's bar, or jump there while playing                                                                                                                                                                     |
 | STOP                      | Stop playing and recording; while stopped, silence everything                                                                                                                                                                |
-| TEMPO                     | A tap turns the metronome on or off; held, the strip shows TEMPO, GRID, SWING and QUANTIZE                                                                                                                                   |
+| TEMPO                     | A tap turns the metronome on or off; held, the strip shows TEMPO, GRID, SWING and QUANTIZE; held, OK taps the tempo                                                                                                          |
 | COPY                      | A tap copies the selected sound's notes in the cursor's bar, when you let go                                                                                                                                                 |
 | COPY held + arrows        | On STEP and ROLL, grow the region to copy by a beat left or right and by a lane or a pitch up or down; letting go of COPY copies it                                                                                          |
 | COPY held + pads          | Copy those sounds' notes across the pattern when COPY is let go; the pads only point, in KEYS mode at the selected sound                                                                                                     |
@@ -1317,7 +1321,7 @@ from a bullet below, the target spec's current text holds.
 - **Foundation:**
   - a note's values are plain note data, not parameters;
   - quantizing while recording is permanent; no played offset is kept;
-  - swing, later, is applied at playback;
+  - swing is applied at playback, each track's on its grid;
   - grids are whole numbers of ticks, counted from the start of each bar;
   - tempo changes stay jumps; no ramps are needed;
   - the abstract controls gain the COPY button;
@@ -1339,7 +1343,7 @@ from a bullet below, the target spec's current text holds.
 - **Project model:**
   - stores up to 999 patterns, with 1 to 16 always present and cheap while empty, each with its
     notes, its length and whether it has ever been changed;
-  - stores the tempo, the time signature, SWING and QUANTIZE with the project and GRID with each
+  - stores the tempo, the time signature and QUANTIZE with the project and GRID and SWING with each
     track, and reads the signature as "this pattern's signature";
   - stores notes as plain data (time and length in ticks, pitch, velocity, pressure curve and
     sound), and adds, replaces and removes notes while the pattern loops;

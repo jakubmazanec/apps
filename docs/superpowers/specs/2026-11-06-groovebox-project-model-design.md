@@ -80,12 +80,13 @@ are instant and cannot fail for room **(owner's choice)**.
 ## The project and its parts
 
 **The project** holds, as the earlier specs decided: the pool of sounds; four tracks; the patterns;
-the tempo, time signature, SWING and QUANTIZE; the master level; and where you were (see "What a
-project remembers"). A device holds at most `projects` (999) of them, a budget-profile number
-**(owner's choice, 2026-12-05)**.
+the tempo, time signature and QUANTIZE; the master level; and where you were (see "What a project
+remembers"). A device holds at most `projects` (999) of them, a budget-profile number **(owner's
+choice, 2026-12-05)**.
 
 **A track** holds its 12 pads, its selected sound, pad mode and octave, its six effect slots (each a
-type and its parameters), its level, its mute and its GRID (Groove), saved in the track's pairs.
+type and its parameters), its level, its mute and its GRID and SWING (Groove), saved in the track's
+pairs.
 
 **A sound** has a number that is unique within the project and never reused while the project lives,
 even after a delete **(my call)**, so a number in any file or on any screen only ever meant one
@@ -555,10 +556,10 @@ next number and the highest folder plus 1 (Workflow A's "next number"), and the 
 at once with the number after it. The number is written inside the project file too, and a copy
 writes its own number there, not the one it was copied from. The project file holds the pool, the
 pads, each track's effects, mix and GRID, tempo, signature, QUANTIZE, the master level and each
-pattern's record: internal number, position, length, "changed" and note count. SWING joins the list
-with its feature. It is a few kilobytes; a pattern file is 16 bytes per note plus its curves. The
-PROJECT screen is drawn from the folder names and the start of each project file; a name chunk is
-reserved for typed names later.
+pattern's record: internal number, position, length, "changed" and note count. Each track's SWING is
+saved beside its GRID (Groove). It is a few kilobytes; a pattern file is 16 bytes per note plus its
+curves. The PROJECT screen is drawn from the folder names and the start of each project file; a name
+chunk is reserved for typed names later.
 
 ### Saving
 

@@ -101,9 +101,18 @@ sixteenth holds no grid position going dark (Workflow B's first rule).
 - **Notes off the grid (approved proposal)** move in proportion: in each pair of grid steps, a note
   at the pair's start stays, one at the middle moves to the swing's place, and one between moves by
   the same share of the way.
+- **A note's end follows the swing too (owner's choice, 2026-12-16):** notes that touched still
+  touch, so a mono sound gets no legato or glide that was not entered. A late note plays a little
+  shorter and the one before it a little longer.
+- **A pair the bar's end cuts short still swings (owner's choice, 2026-12-16):** its second step
+  moves the same share of its shorter room, so at 75% beat 3 of 1/2 in 3/4 moves half of the way to
+  the bar's end. A step the bar holds without its pair stays. No note leaves its bar.
 - **Recording with swing on (approved proposal):** a hit plays back where it was played, so it is
   stored where it lands once swing is taken back out. With quantize on it snaps to the nearest swung
-  grid position you heard, and that grid position is stored.
+  grid position you heard, and that grid position is stored. A note's length is measured with swing
+  taken out.
+- **Turning SWING or GRID while playing** takes hold at once: a note not yet started plays at its
+  new time, or at once if that has passed.
 - Note repeat and the arpeggiator take the track's swing. A note with several hits is swung by its
   first hit, and the others keep even spacing after it (see "Step extras").
 

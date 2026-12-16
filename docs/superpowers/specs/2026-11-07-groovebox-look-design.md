@@ -249,12 +249,11 @@ its encoder holds, when it holds one: name at the left, value at the right, 3 px
 bar under them; 19 px in all, at the bottom of every screen. An empty cell draws nothing, and where
 the encoders hold nothing (a list screen, a picker, a question) all four are empty; the line and the
 19 px stay, so the main area never changes height **(owner's choice)**. The NOTE strip (Pitch,
-Velocity, Length, Position) and the timing strip (Tempo, Grid, an empty cell for Swing, Quantize)
-are the same cells with other items. Where the held notes differ, a NOTE strip value is a range: the
-lowest and the highest joined by an en dash, such as "C3–E3", "60–100", "1/16–1/8" and "−1–+2", the
-minus being the signed values' minus sign. The bar under a single Pitch or Velocity fills by its
-value out of 127; under a range, under Length and under Position it is the bare track
-(`note-strip.png`).
+Velocity, Length, Position) and the timing strip (Tempo, Grid, Swing, Quantize) are the same cells
+with other items. Where the held notes differ, a NOTE strip value is a range: the lowest and the
+highest joined by an en dash, such as "C3–E3", "60–100", "1/16–1/8" and "−1–+2", the minus being the
+signed values' minus sign. The bar under a single Pitch or Velocity fills by its value out of 127;
+under a range, under Length and under Position it is the bare track (`note-strip.png`).
 
 ![STEP while a step is held](./2026-11-07-groovebox-look/note-strip.png)
 ![STEP while TEMPO is held](./2026-11-07-groovebox-look/timing-strip.png)
@@ -475,11 +474,10 @@ shows the filter's curve with a faint line at the cutoff. Richer graphics come l
   action does nothing while a switch, a copy or a delete runs, or after storage failed while
   opening, when nothing is saved until the next start.
 - **PATTERN**: three pages, Timing, Bars and Patterns (headers "Pattern Timing", "Pattern Bars" and
-  "Pattern Patterns"); Timing, PAGE + 1, holds Tempo on encoder 1, Grid on 2 and Quantize on 4, a
-  switch that OK flips, with encoder 3 holding nothing until Swing is built, so the timing strip's
-  third cell stays empty; Bars, PAGE + 2, holds Length on 1 and Signature on 2; the Patterns page,
-  PAGE + 3, has no items and an empty strip. It lists New, then "Pattern 1" and so on, each with a
-  dim label at the right, its parts two spaces apart (`4 bars  120 notes  playing`,
+  "Pattern Patterns"); Timing, PAGE + 1, holds Tempo on encoder 1, Grid on 2, Swing on 3 and
+  Quantize on 4, a switch that OK flips; Bars, PAGE + 2, holds Length on 1 and Signature on 2; the
+  Patterns page, PAGE + 3, has no items and an empty strip. It lists New, then "Pattern 1" and so
+  on, each with a dim label at the right, its parts two spaces apart (`4 bars  120 notes  playing`,
   `1 bar  1 note  queued`, `empty`): the bars and note count, or "empty" for a pattern with no
   notes, whose whole row is dim; then "playing" for the playing pattern while playing, "queued" for
   the waiting one or "current" for the current one while stopped **(owner's choice)**. It shows 16
