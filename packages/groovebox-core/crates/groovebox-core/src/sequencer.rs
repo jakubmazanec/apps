@@ -443,12 +443,12 @@ impl Sequencer {
     /// waiting meters (S4), and a waiting run maps the ticks from its own on; a note's end goes
     /// by the run of its start, so a note sounding when a run takes over keeps its end. A note
     /// starts at its tick as its track's swing hears it and ends at its straight end as heard, a
-    /// tick after its start at the least (S4). Then
-    /// nothing at `until` or before is due again, and an `until` earlier than the one before leaves
-    /// due what was. Each start takes the next number with the top bit set (S24); a full table
-    /// first ends the note that ends soonest. A muted track's notes only pass (`mute`), and so do
-    /// those of a running erase and those of an ended one due before its `until`, which goes once
-    /// its `until` is at or before the sample advanced to (S12).
+    /// tick after its start at the least (S4). Then nothing at `until` or before is due again, and
+    /// an `until` earlier than the one before leaves due what was. Each start takes the next number
+    /// with the top bit set (S24); a full table first ends the note that ends soonest. A muted
+    /// track's notes only pass (`mute`), and so do those of a running erase and those of an ended
+    /// one due before its `until`, which goes once its `until` is at or before the sample advanced
+    /// to (S12).
     pub fn advance(&mut self, until: u64, notes: &NoteReader<'_>, mut out: impl FnMut(Event)) {
         let Some(run) = self.run else { return };
         loop {

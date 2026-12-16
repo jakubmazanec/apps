@@ -113,11 +113,15 @@ impl Control {
         self.tapped += 1;
         if self.tapped > 1 {
             let span = (sample - self.taps[0]).max(1);
-            // One tap per 28,800,000 samples (10 minutes) is a tenth of a BPM.
-            let tenths = (2 * 28_800_000 * u64::from(self.tapped - 1) + span) / (2 * span);
-            // Within the tempo's range, so it fits.
-            let tempo = (tenths * 10).clamp(TEMPO.low as u64, TEMPO.high as u64) as i32;
-            self.set(TEMPO.id, tempo, sample, messages);
+            self.set(
+                TEMPO.id,
+                // One tap per 28,800,000 samples (10 minutes) is a tenth of a BPM.
+                ((2 * 28_800_000 * u64::from(self.tapped - 1) + span) / (2 * span) * 10)
+                    // Within the tempo's range, so it fits.
+                    .clamp(TEMPO.low as u64, TEMPO.high as u64) as i32,
+                sample,
+                messages,
+            );
         }
         self.reach(0);
     }

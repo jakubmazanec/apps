@@ -16,7 +16,7 @@ use crate::store::{RESERVE, Store, Tree};
 
 /// A running erase (S8): the source whose release ends it, the sound and pitch it silences on the
 /// current track, the first tick due at its hit, or at the last jump it went on through, and that
-/// tick's place, in the count-in the pattern's start.
+/// tick's place with the swing taken out, in the count-in the pattern's start.
 #[derive(Clone, Copy)]
 pub(super) struct Erasing {
     source: Source,

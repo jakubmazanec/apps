@@ -306,6 +306,8 @@ impl Control {
             }
             return tree;
         }
+        // shortcut: SWING or GRID turned while held sets both ends by the new swing but `due` by
+        // the old, so a raise can play the note twice; keep the swing in `Take` if it shows
         let swing = self.project.tracks[usize::from(note.track)].swing();
         let (made, replaced) = store.insert(
             tree,

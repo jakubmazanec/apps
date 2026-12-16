@@ -796,7 +796,7 @@ fn the_tempo_follows_the_last_4_taps() {
     rig.step(70_200);
     assert_eq!(rig.control.project.tempo, 12_500);
 
-    // The first tap is dropped: 3 gaps of 28,800,000 / 66,080 tenths of a BPM, rounded up.
+    // The first tap is dropped: 3 × 28,800,000 / 66,080 = 1,307.5 tenths of a BPM, rounded up.
     rig.tap(90_120, Button::Ok);
     rig.step(90_200);
     assert_eq!(rig.control.project.tempo, 13_080);

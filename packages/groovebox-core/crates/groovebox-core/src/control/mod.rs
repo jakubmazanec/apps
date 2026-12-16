@@ -2712,12 +2712,12 @@ impl Control {
     }
 
     /// Stores `value` for the entry `id` of `target` and tells the audio part, unless the entry
-    /// holds it already. MUTE also mutes the control part's own sequencer. The tempo sends a
-    /// `SetParam` only while stopped, for the delays, and the next PLAY carries it; while playing
-    /// the music goes on at it from the first tick after `sample`, in both parts (S2, S14), or
-    /// from a waiting switch's tick when the switch is set or going on at once would bring it so
-    /// near that it is set (`switch_set`). While stopped an armed REC's blink goes on at it from the first tick
-    /// after `sample` too (S7).
+    /// holds it already. MUTE also mutes the control part's own sequencer, and GRID and SWING set
+    /// its track's swing there. The tempo sends a `SetParam` only while stopped, for the delays,
+    /// and the next PLAY carries it; while playing the music goes on at it from the first tick
+    /// after `sample`, in both parts (S2, S14), or from a waiting switch's tick when the switch is
+    /// set or going on at once would bring it so near that it is set (`switch_set`). While stopped
+    /// an armed REC's blink goes on at it from the first tick after `sample` too (S7).
     fn set_on(
         &mut self,
         target: Target,
