@@ -617,7 +617,7 @@ impl Sequencer {
     /// exactly half (S10, S7). The bar of a tick in the count-in is counted back from the meter in
     /// force's tick. A tick whose bar would start before tick 0 stays as it is.
     pub fn snap(&self, tick: u64, swing: Swing) -> u64 {
-        let Some((from, bar)) = self.bar_at(tick) else {
+        let Some((from, bar, swing)) = self.bar_at(tick, swing) else {
             return tick;
         };
         // A place is less than its bar's ticks, so it fits.
@@ -643,7 +643,7 @@ impl Sequencer {
     /// `tick` as heard with `swing`: its bar's start plus `swing.swung` of its place, the bar found
     /// as `snap` finds it. A tick whose bar would start before tick 0 stays as it is.
     pub fn swung_tick(&self, tick: u64, swing: Swing) -> u64 {
-        self.bar_at(tick).map_or(tick, |(from, bar)| {
+        self.bar_at(tick, swing).map_or(tick, |(from, bar, swing)| {
             // A place is less than its bar's ticks, so it fits.
             from + u64::from(swing.swung((tick - from) as u32, bar))
         })
@@ -653,26 +653,32 @@ impl Sequencer {
     /// `swing.straight` of its place, the bar found as `snap` finds it. A tick whose bar would
     /// start before tick 0 stays as it is.
     pub fn straight_tick(&self, tick: u64, swing: Swing) -> u64 {
-        self.bar_at(tick).map_or(tick, |(from, bar)| {
+        self.bar_at(tick, swing).map_or(tick, |(from, bar, swing)| {
             // A place is less than its bar's ticks, so it fits.
             from + u64::from(swing.straight((tick - from) as u32, bar))
         })
     }
 
-    /// The start and the ticks of the bar that holds `tick`, by the meter that holds it, counted
-    /// back from the meter in force's tick for a tick before it: none for a bar that would start
-    /// before tick 0.
-    fn bar_at(&self, tick: u64) -> Option<(u64, u32)> {
+    /// The start and the ticks of the bar that holds `tick`, by the meter that holds it, and
+    /// `swing` there, counted back from the meter in force's tick for a tick before it, which is in
+    /// the count-in and so straight (S9): none for a bar that would start before tick 0.
+    fn bar_at(&self, tick: u64, swing: Swing) -> Option<(u64, u32, Swing)> {
         let meter = self.meter_at(tick);
         let bar = meter.signature.bar_ticks();
         let ticks = u64::from(bar);
-        let from = match tick.checked_sub(meter.tick) {
-            Some(since) => meter.tick + since / ticks * ticks,
-            None => meter
-                .tick
-                .checked_sub((meter.tick - tick).div_ceil(ticks) * ticks)?,
-        };
-        Some((from, bar))
+        Some(match tick.checked_sub(meter.tick) {
+            Some(since) => (meter.tick + since / ticks * ticks, bar, swing),
+            None => (
+                meter
+                    .tick
+                    .checked_sub((meter.tick - tick).div_ceil(ticks) * ticks)?,
+                bar,
+                Swing {
+                    percent: 50,
+                    ..swing
+                },
+            ),
+        })
     }
 
     /// The bar and the place of `tick` in the pattern, counting the waiting switch and meters and

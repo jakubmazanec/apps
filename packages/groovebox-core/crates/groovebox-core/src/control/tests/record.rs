@@ -845,6 +845,17 @@ fn hits_during_the_count_in_are_not_recorded_but_an_early_first_hit_is() {
 }
 
 #[test]
+fn a_hit_just_early_for_the_first_beat_lands_on_it_with_swing() {
+    let queue = Queue::new();
+    let (mut rig, synth) = counting_in_on_t4(&queue);
+    rig.control.project.tracks[3].set(SWING.id, 75);
+    // Tick 7,500 snaps onto the first beat, as the count-in's last sixteenth stays at 7,200, and is
+    // held to tick 7,760: straight 7,500 to 7,734.
+    hit_and_release(&mut rig, 93_750, 97_000);
+    assert_eq!(on_t4(&rig), [played(0, 234, synth)]);
+}
+
+#[test]
 fn stop_or_rec_during_the_count_in_drops_the_held_takes() {
     for button in [Button::Stop, Button::Rec] {
         let queue = Queue::new();

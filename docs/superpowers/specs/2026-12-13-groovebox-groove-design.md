@@ -110,7 +110,8 @@ sixteenth holds no grid position going dark (Workflow B's first rule).
 - **Recording with swing on (approved proposal):** a hit plays back where it was played, so it is
   stored where it lands once swing is taken back out. With quantize on it snaps to the nearest swung
   grid position you heard, and that grid position is stored. A note's length is measured with swing
-  taken out.
+  taken out. The count-in does not swing, so a hit in it snaps as with swing off and one just early
+  for the first beat lands on it (owner's choice, 2026-12-18).
 - **Turning SWING or GRID while playing** takes hold at once: a note not yet started plays at its
   new time, or at once if that has passed.
 - Note repeat and the arpeggiator take the track's swing. A note with several hits is swung by its
