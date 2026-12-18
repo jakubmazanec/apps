@@ -172,18 +172,14 @@ function arrange(
   };
 
   // Rows of cells like `first`, `GAP` apart
-  let rows = (names: ReadonlyArray<ReadonlyArray<string | undefined>>, first: Rectangle) =>
+  let rows = (names: ReadonlyArray<readonly string[]>, first: Rectangle) =>
     names.flatMap((line, row) =>
-      line.flatMap((name, index) =>
-        name === undefined ?
-          []
-        : [
-            cell(name, {
-              ...first,
-              x: first.x + index * (first.width + GAP),
-              y: first.y + row * (first.height + GAP),
-            }),
-          ],
+      line.map((name, index) =>
+        cell(name, {
+          ...first,
+          x: first.x + index * (first.width + GAP),
+          y: first.y + row * (first.height + GAP),
+        }),
       ),
     );
 
