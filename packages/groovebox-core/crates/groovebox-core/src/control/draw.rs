@@ -7,7 +7,7 @@ use super::record::Rec;
 use super::samples::{self, rows};
 use super::step_view::{self, LANES_SHOWN, PAGE_TICKS};
 use super::view::{PatternAction, Picker, Question, Screen};
-use super::{Control, Entry, HeaderMessage, ShownNotes, Switch, To};
+use super::{Control, Entry, HeaderMessage, Shaping, ShownNotes, Switch, To};
 use crate::audio::delay::ticks_in_use;
 use crate::budget;
 use crate::font::ADVANCE;
@@ -1264,16 +1264,25 @@ impl Control {
                     Bar::Fill(u64::from(octave), u64::from(MAX_OCTAVE)),
                 )
             }
+            // While OK on it waits it names the keys joined so far from the lowest (S15).
             ItemKind::Shape => {
-                let chord = Chord {
-                    pitch: 0,
-                    shape: self.keyboard().shape,
+                let shown = match self.shaping {
+                    Some(Shaping::Asked(joined)) => joined,
+                    _ => Some(Chord {
+                        pitch: 0,
+                        shape: self.keyboard().shape,
+                    }),
                 };
-                for (index, semitone) in chord.pitches().enumerate() {
-                    if index > 0 {
-                        value.push_str(" ");
+                match shown {
+                    None => value.push_str("Play a chord"),
+                    Some(chord) => {
+                        for (index, semitone) in chord.pitches().enumerate() {
+                            if index > 0 {
+                                value.push_str(" ");
+                            }
+                            value.push_str(NOTE_NAMES[usize::from(semitone % 12)]);
+                        }
                     }
-                    value.push_str(NOTE_NAMES[usize::from(semitone % 12)]);
                 }
                 ("Shape", value.as_str(), Bar::Track)
             }

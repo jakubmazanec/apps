@@ -37,8 +37,9 @@ use crate::message::{
 };
 use crate::palette::{BACKGROUND, RECORD, sound_color};
 use crate::param::{
-    self, Curve, END, ENTRIES, GRID, KEY, LOOP_END, LOOP_START, METRONOME, MUTE, OUTPUT_VOLUME,
-    ParamId, QUANTIZE, SCALE, START, SWING, Scope, TEMPO, TRACK_LEVEL, VELOCITY,
+    self, CHORD, Curve, END, ENTRIES, GRID, KEY, LOOP_END, LOOP_START, METRONOME, MUTE,
+    OUTPUT_VOLUME, OWN_SHAPE, ParamId, QUANTIZE, SCALE, START, SWING, Scope, TEMPO, TRACK_LEVEL,
+    VELOCITY,
 };
 use crate::project::pool::{Engine, PoolFull, SOUND_VALUES, Sample, Sound, SoundNumber};
 use crate::project::settings::DeviceSettings;
@@ -222,6 +223,14 @@ enum ShownNotes {
     Roll([[Color; ROLL_PIXELS]; LANES_SHOWN]),
 }
 
+/// A shape being stored from the keys, with the keys joined so far (S14, S15).
+enum Shaping {
+    /// While PADS/KEYS is held in KEYS mode: each key joined stores the shape at once.
+    Held(Option<Chord>),
+    /// While OK on the Keys page's Shape waits: the shape is stored once no pad is held.
+    Asked(Option<Chord>),
+}
+
 /// The control part: it turns stamped inputs into numbered messages for the audio part. It keeps
 /// the project, the device settings, the library, the held buttons, the notes that are on, whether
 /// a preview plays, where the pattern plays, what the screen shows and the header's message, works
@@ -388,6 +397,7 @@ pub struct Control {
     /// track, as the latest step left them while CANCEL decides what a pad does in KEYS mode (S4,
     /// S9); none otherwise.
     key_notes: u16,
+    shaping: Option<Shaping>,
     /// The bytes that the blocks of the note memory in use cost (`Store::used`), as the latest step
     /// left them: the Dev page shows them.
     note_memory: u64,
@@ -484,6 +494,7 @@ impl Control {
             clip: None,
             paste: None,
             key_notes: 0,
+            shaping: None,
             note_memory: 0,
             waveform: None,
             view: View::new(),
@@ -1451,7 +1462,10 @@ impl Control {
     /// sound's `note_engine`. With a step held and no picker, question or NOTE panel open, what
     /// sounds also goes in or out of each held step's notes (`toggle_held`, S15), and that uses the
     /// held buttons, a MIDI note too; otherwise its note records what it plays while REC is on
-    /// (`take`, S9).
+    /// (`take`, S9). In KEYS mode with no picker, question or NOTE panel open and no step held,
+    /// while a shape is being stored (`shaping`) a pad plays its key's note alone, which joins the
+    /// keys unless the shape would grow too wide or too full (`Chord::with`); under PADS/KEYS that
+    /// stores the shape at once (`store_shape`, S14, S15). A MIDI note never joins (S10).
     #[expect(
         clippy::too_many_arguments,
         reason = "a hit writes the message queue, the version queue and the note memory"
@@ -1460,7 +1474,7 @@ impl Control {
         &mut self,
         source: Source,
         pad: u8,
-        key: Option<Chord>,
+        mut key: Option<Chord>,
         velocity: u8,
         sample: u64,
         messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
@@ -1504,6 +1518,20 @@ impl Control {
             || self.view.note_panel.is_some();
         let held = holder == Some(Holder::Steps);
         let selecting = !open && !held;
+        if selecting
+            && matches!(source, Source::Pad(_))
+            && self.track().mode == PadMode::Keys
+            && let Some(Shaping::Held(joined) | Shaping::Asked(joined)) = &mut self.shaping
+            && let Some(Chord { pitch, .. }) = key
+        {
+            *joined = Some(joined.map_or(Chord::note(pitch), |chord| {
+                chord.with(pitch).unwrap_or(chord)
+            }));
+            if let Some(Shaping::Held(Some(chord))) = self.shaping {
+                self.store_shape(chord, sample, messages);
+            }
+            key = Some(Chord::note(pitch));
+        }
         let track = self.track_mut();
         let (pad, key, sound) = match track.mode {
             PadMode::Pads => {
@@ -1592,7 +1620,8 @@ impl Control {
 
     /// A pad release or a MIDI note-off: it ends the note that the hit from `source` started, a
     /// `NoteOff` for each of its pitches' IDs whatever changed since, and puts in what it recorded
-    /// (`keep`), or ends its erase (`end_erases`, S9).
+    /// (`keep`), or ends its erase (`end_erases`, S9). Once no pad is held, the shape OK on Shape
+    /// waited for is stored (`store_shape`, S15).
     fn end(
         &mut self,
         source: Source,
@@ -1607,7 +1636,35 @@ impl Control {
             }
             self.keep(source, note, sample, versions, store);
         }
+        // shortcut: with no sound the first release stores, no note being on; track pads if needed.
+        if let Some(Shaping::Asked(Some(chord))) = self.shaping
+            && self.notes.held_pads().next().is_none()
+        {
+            self.store_shape(chord, sample, messages);
+            self.shaping = None;
+        }
         self.end_erases(Some(source), sample, false, messages);
+    }
+
+    /// Sets the current track's own shape to `chord`'s and CHORD to Own shape, each as a value
+    /// (S14, S15).
+    fn store_shape(
+        &mut self,
+        chord: Chord,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+    ) {
+        // A shape spans at most 30 semitones (`Chord::with`), so it fits.
+        self.set(OWN_SHAPE.id, chord.shape as i32, sample, messages);
+        // Own shape.
+        self.set(CHORD.id, 3, sample, messages);
+    }
+
+    /// Ends the wait of OK on Shape without storing (S15).
+    fn end_wait(&mut self) {
+        if matches!(self.shaping, Some(Shaping::Asked(_))) {
+            self.shaping = None;
+        }
     }
 
     /// A button goes down. A button that is held already does nothing, as one physical control
@@ -1650,6 +1707,9 @@ impl Control {
     ///   PADS mode does nothing. PADS/KEYS held + left or right does nothing. Each arrow under
     ///   PADS/KEYS is taken, so it does not repeat, and like any press it still counts as another
     ///   control used.
+    /// - A press of PADS/KEYS that is not taken ends the wait of OK on Shape and in KEYS mode
+    ///   starts storing a shape from the keys played until its release (`shaping`, S14). A press
+    ///   of T1 to T4 or CANCEL and a screen or page shown end that wait too (`end_wait`, S15).
     ///
     /// While a picker is open the controls act on it. The arrows, - and + move its highlight
     /// (`nudge`), OK chooses the highlighted row and closes it, Delete opening its question and New
@@ -1721,6 +1781,12 @@ impl Control {
         self.buttons.press(button, sample);
         if decided && matches!(button, Button::Cancel | Button::Copy) {
             self.buttons.mark_under_hold(button);
+        }
+        if matches!(
+            button,
+            Button::T1 | Button::T2 | Button::T3 | Button::T4 | Button::Cancel
+        ) {
+            self.end_wait();
         }
         let overlay = self.overlay();
         let picker = self.view.picker.is_some();
@@ -2123,6 +2189,7 @@ impl Control {
                 let screen = self.view.screen.paged();
                 if usize::from(step) < self.pages(screen).len() {
                     self.view.show_page(screen, usize::from(step));
+                    self.end_wait();
                 }
             }
             Button::Step(step) if self.buttons.is_held(Button::Shift) => {
@@ -2233,13 +2300,16 @@ impl Control {
             }
             Button::Cancel => self.cancel_at = (self.project.pattern, self.cursor_at(sample)),
             Button::Copy => self.copy_at = (self.project.pattern, self.cursor_at(sample)),
+            Button::PadsKeys => {
+                self.shaping = (self.track().mode == PadMode::Keys).then_some(Shaping::Held(None));
+            }
             _ => {}
         }
     }
 
     /// Shows `screen`: leaving SAMPLES stops its preview, opening POOL lands its cursor on the
     /// selection (`land_on_selection`) and opening PROJECT lands its cursor on the open project's
-    /// row, or on New while it is not listed (S4).
+    /// row, or on New while it is not listed (S4). It ends the wait of OK on Shape (`end_wait`).
     fn show(
         &mut self,
         screen: Screen,
@@ -2250,6 +2320,7 @@ impl Control {
             self.stop_preview(sample, messages);
         }
         self.view.screen = screen;
+        self.end_wait();
         if screen == Screen::Pool {
             self.land_on_selection();
         }
@@ -2450,8 +2521,8 @@ impl Control {
     /// sound's file, or as New sample does for a missing one (S13). Length and Signature open
     /// their pickers on the current value (S10, S11), and FX Chain's tiles and Type the Type picker
     /// on the slot's effect (S15). The meters only show, and the NOTE strip's items, a track's
-    /// level, Move, Octave and Shape do nothing (S12, S7, S15). Tempo taps the tempo (`tap_tempo`,
-    /// S10).
+    /// level, Move and Octave do nothing (S12, S7, S15). Tempo taps the tempo (`tap_tempo`, S10).
+    /// Shape starts the wait for a chord to store as the shape, or ends it (`shaping`, S15).
     fn use_item(
         &mut self,
         item: ItemDef,
@@ -2567,8 +2638,11 @@ impl Control {
             | ItemKind::NotePosition
             | ItemKind::TrackLevel(_)
             | ItemKind::SlotMove
-            | ItemKind::Octave
-            | ItemKind::Shape => {}
+            | ItemKind::Octave => {}
+            ItemKind::Shape => {
+                self.shaping = (!matches!(self.shaping, Some(Shaping::Asked(_))))
+                    .then_some(Shaping::Asked(None));
+            }
         }
     }
 
@@ -3023,8 +3097,9 @@ impl Control {
     /// Lets go of the project left (S8): the audio part hears an empty version for each track of
     /// the playing pattern with notes, every tree is let go of once that is reported
     /// (`unreported`), and so are the undo and the redo (`forget`) and the clipboard, which hold
-    /// its notes and name its sounds; COPY's region goes too. Storage holds no file of the next
-    /// project yet (`written`, `files`), and what the opening finds wrong and the view start anew.
+    /// its notes and name its sounds; COPY's region and a shape being stored go too, as a release
+    /// during the switch acts on nothing. Storage holds no file of the next project yet
+    /// (`written`, `files`), and what the opening finds wrong and the view start anew.
     /// The settings keep their fingerprint, as they are the device's.
     pub(super) fn close(
         &mut self,
@@ -3047,6 +3122,7 @@ impl Control {
             store.release(tree, self.unreported);
         }
         self.copying = None;
+        self.shaping = None;
         // The action ends, so the next project's first change keeps its undo.
         self.open = false;
         self.playing = 0;
@@ -3299,7 +3375,8 @@ impl Control {
     /// erase (`end_erases`, S9). COPY going up copies the pads' sounds collected under it across
     /// the pattern, one sound as one sound's notes (`copying`, S3), and the region the arrows grew
     /// (`copy_region`, S11); after a T it does nothing more, and a tap copies the selected sound's
-    /// notes in that bar of the current track (`copy`, S1).
+    /// notes in that bar of the current track (`copy`, S1). PADS/KEYS going up ends storing a shape
+    /// from the keys played under it (S14).
     fn release(
         &mut self,
         button: Button,
@@ -3310,6 +3387,9 @@ impl Control {
     ) {
         if button == Button::Cancel {
             self.end_erases(None, sample, false, messages);
+        }
+        if button == Button::PadsKeys && matches!(self.shaping, Some(Shaping::Held(_))) {
+            self.shaping = None;
         }
         match (button, self.buttons.release(button, sample)) {
             (Button::PadsKeys, Release::Tap) => {

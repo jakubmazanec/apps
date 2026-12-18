@@ -399,10 +399,10 @@ pub(super) fn keys_cells(values: [(&'static str, Bar); 4]) -> [Option<ItemView<'
     })
 }
 
-/// PATTERN's Keys page of a new project, its cursor on the first item, with Shape showing
-/// `shape`.
-fn keys_page(shape: &str) -> Screen {
-    let cells = keys_cells(NEW_KEYS);
+/// PATTERN's Keys page of a new project, the header ending in the selection and the mode `tail`,
+/// Chord showing `chord`, its cursor on item `item` and Shape showing `shape`.
+fn keys_page(tail: [(&str, Color); 2], chord: &'static str, item: i32, shape: &str) -> Screen {
+    let cells = keys_cells([NEW_KEYS[0], NEW_KEYS[1], (chord, Bar::Track), NEW_KEYS[3]]);
     let shape = ItemView {
         encoder: None,
         name: "Shape",
@@ -415,8 +415,8 @@ fn keys_page(shape: &str) -> Screen {
             ("Pattern", ACCENT),
             ("Keys", TEXT),
             ("T1", TEXT),
-            ("1", DIM),
-            ("Pads", DIM),
+            tail[0],
+            tail[1],
         ],
         None,
         |screen| {
@@ -426,11 +426,14 @@ fn keys_page(shape: &str) -> Screen {
             {
                 draw_item(screen, 2, y, 160, item, true, None);
             }
-            draw_cursor(screen, 2, 17, 160, 17);
+            draw_cursor(screen, 2, 17 + 18 * item, 160, 17);
         },
         &cells,
     )
 }
+
+/// The end of the header of a new project.
+const NEW_TAIL: [(&str, Color); 2] = [("1", DIM), ("Pads", DIM)];
 
 /// STEP's frame of a new project in KEYS mode with pad 1 playing `root`, under this strip.
 fn keys_step(root: &str, strip: &[Option<ItemView>; 4]) -> Screen {
@@ -455,7 +458,7 @@ fn the_keys_page_holds_key_scale_chord_and_octave_then_the_shape() {
     rig.page(10, 3);
     rig.step(20);
 
-    assert!(shows(&rig.control, &keys_page("C E G")));
+    assert!(shows(&rig.control, &keys_page(NEW_TAIL, "Off", 0, "C E G")));
 }
 
 #[test]
@@ -625,6 +628,288 @@ fn the_shape_reads_as_its_notes_from_c() {
     ] {
         rig.control.project.tracks[0].set(OWN_SHAPE.id, shape);
 
-        assert!(shows(&rig.control, &keys_page(notes)), "{shape}");
+        assert!(
+            shows(&rig.control, &keys_page(NEW_TAIL, "Off", 0, notes)),
+            "{shape}"
+        );
     }
+}
+
+/// Puts a synth on pad 1 and switches to KEYS mode, where pad 1 plays C4.
+fn c_keys(rig: &mut Rig<'_>) -> SoundNumber {
+    let sound = rig.synth_on(0);
+    rig.tap(0, Button::PadsKeys);
+    sound
+}
+
+/// The end of the header after `c_keys`.
+const KEYS_TAIL: [(&str, Color); 2] = [("Syn 1", TEXT), ("Keys C4", DIM)];
+
+/// `c_keys`, then OK on the Shape of PATTERN's Keys page, by sample 100.
+fn ask_for_a_shape(rig: &mut Rig<'_>) -> SoundNumber {
+    let sound = c_keys(rig);
+    rig.menu(10, 8);
+    rig.page(20, 3);
+    for at in [30, 40, 50, 60] {
+        rig.tap(at, Button::Down);
+    }
+    rig.tap(70, Button::Ok);
+    sound
+}
+
+/// A `SetParam` of the entry `id` of T1 at `at`.
+fn set_on_t1(number: u32, at: u64, id: ParamId, value: i32) -> Message {
+    message(
+        number,
+        at,
+        MessageKind::SetParam {
+            target: Target::Track(0),
+            id,
+            value,
+        },
+    )
+}
+
+#[test]
+fn keys_played_under_pads_keys_become_the_shape() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = c_keys(&mut rig);
+    rig.press(100, Button::PadsKeys);
+    for (at, pad) in [(110, 7), (120, 0), (130, 3)] {
+        rig.hit(at, pad, 100);
+    }
+    for pad in [7, 0, 3] {
+        rig.release(140, pad);
+    }
+    rig.step(150);
+
+    assert_eq!(
+        rig.sent(),
+        [
+            set_on_t1(0, 110, OWN_SHAPE.id, 1),
+            set_on_t1(1, 110, CHORD.id, 3),
+            message(2, 110, note_on(0, 0, sound, 67, 100)),
+            set_on_t1(3, 120, OWN_SHAPE.id, 129),
+            message(4, 120, note_on(1, 0, sound, 60, 100)),
+            set_on_t1(5, 130, OWN_SHAPE.id, 137),
+            message(6, 130, note_on(2, 0, sound, 63, 100)),
+            message(7, 140, note_off(0)),
+            message(8, 140, note_off(1)),
+            message(9, 140, note_off(2)),
+        ]
+    );
+    assert_eq!(rig.track().value(OWN_SHAPE.id), 137);
+    assert_eq!(rig.track().value(CHORD.id), 3);
+
+    rig.let_go(200, Button::PadsKeys);
+    rig.hit(210, 0, 100);
+    rig.step(220);
+
+    assert_eq!(rig.track().mode, PadMode::Keys);
+    assert_eq!(
+        rig.sent(),
+        [
+            message(10, 210, note_on(3, 0, sound, 60, 100)),
+            message(11, 210, note_on(4, 0, sound, 63, 100)),
+            message(12, 210, note_on(5, 0, sound, 67, 100)),
+        ]
+    );
+}
+
+#[test]
+fn pads_under_pads_keys_store_nothing_in_pads_mode() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.synth_on(0);
+    rig.press(100, Button::PadsKeys);
+    for (at, pad) in [(110, 7), (120, 0), (130, 3)] {
+        rig.hit(at, pad, 100);
+    }
+    for pad in [7, 0, 3] {
+        rig.release(140, pad);
+    }
+    rig.let_go(150, Button::PadsKeys);
+    rig.step(160);
+
+    assert_eq!(rig.track().value(OWN_SHAPE.id), 145);
+    assert_eq!(rig.track().value(CHORD.id), 0);
+}
+
+#[test]
+fn a_key_past_30_semitones_or_12_notes_sounds_but_does_not_join() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = c_keys(&mut rig);
+    rig.control.project.tracks[0].octave = 0;
+    rig.press(100, Button::PadsKeys);
+    rig.hit(110, 0, 100);
+    rig.release(120, 0);
+    for at in [130, 140, 150] {
+        rig.tap(at, Button::Up);
+    }
+    rig.hit(200, 0, 100);
+    rig.step(210);
+
+    assert_eq!(
+        rig.sent(),
+        [
+            set_on_t1(0, 110, OWN_SHAPE.id, 1),
+            set_on_t1(1, 110, CHORD.id, 3),
+            message(2, 110, note_on(0, 0, sound, 12, 100)),
+            message(3, 120, note_off(0)),
+            message(4, 200, note_on(1, 0, sound, 48, 100)),
+        ]
+    );
+    assert_eq!(rig.track().value(OWN_SHAPE.id), 1);
+}
+
+#[test]
+fn midi_notes_never_join_a_shape() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    c_keys(&mut rig);
+    rig.press(100, Button::PadsKeys);
+    rig.note_on(110, 64, 100);
+    rig.note_off(120, 64);
+    rig.let_go(130, Button::PadsKeys);
+    rig.step(140);
+
+    assert_eq!(rig.track().value(OWN_SHAPE.id), 145);
+    assert_eq!(rig.track().value(CHORD.id), 0);
+    assert_eq!(rig.track().mode, PadMode::Pads);
+}
+
+#[test]
+fn ok_on_the_shape_stores_the_next_chord_played() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = ask_for_a_shape(&mut rig);
+    rig.step(100);
+
+    assert!(shows(
+        &rig.control,
+        &keys_page(KEYS_TAIL, "Off", 4, "Play a chord")
+    ));
+
+    rig.hit(110, 0, 100);
+    rig.hit(120, 3, 100);
+    rig.release(130, 0);
+    rig.step(140);
+
+    assert!(shows(&rig.control, &keys_page(KEYS_TAIL, "Off", 4, "C D#")));
+    assert_eq!(rig.track().value(OWN_SHAPE.id), 145);
+    assert_eq!(rig.track().value(CHORD.id), 0);
+
+    rig.hit(150, 7, 100);
+    rig.release(160, 3);
+    rig.release(170, 7);
+    rig.step(180);
+
+    assert_eq!(rig.track().value(OWN_SHAPE.id), 137);
+    assert_eq!(rig.track().value(CHORD.id), 3);
+    assert!(shows(
+        &rig.control,
+        &keys_page(KEYS_TAIL, "Own shape", 4, "C D# G")
+    ));
+
+    rig.sent();
+    rig.hit(200, 2, 100);
+    rig.step(210);
+
+    assert_eq!(
+        rig.sent(),
+        [
+            message(8, 200, note_on(3, 0, sound, 62, 100)),
+            message(9, 200, note_on(4, 0, sound, 65, 100)),
+            message(10, 200, note_on(5, 0, sound, 69, 100)),
+        ]
+    );
+}
+
+#[test]
+fn the_wait_ends_without_storing() {
+    let ends: [fn(&mut Rig<'_>); 5] = [
+        |rig| rig.tap(100, Button::Ok),
+        |rig| rig.tap(100, Button::Cancel),
+        |rig| rig.tap(100, Button::T2),
+        |rig| {
+            rig.press(100, Button::PadsKeys);
+            rig.let_go(100 + HOLD, Button::PadsKeys);
+        },
+        |rig| rig.page(100, 1),
+    ];
+    for (name, end) in ["OK", "CANCEL", "T2", "PADS/KEYS", "PAGE + 1"]
+        .into_iter()
+        .zip(ends)
+    {
+        let queue = Queue::new();
+        let mut rig = Rig::new(&queue);
+        ask_for_a_shape(&mut rig);
+        rig.control.project.tracks[1].mode = PadMode::Keys;
+        end(&mut rig);
+        // The keys come before T1 and PAGE + 4, which would end a wait too.
+        let at = 100 + HOLD + 10;
+        rig.hit(at, 0, 100);
+        rig.hit(at + 10, 4, 100);
+        rig.release(at + 20, 0);
+        rig.release(at + 30, 4);
+        rig.tap(at + 40, Button::T1);
+        rig.page(at + 50, 3);
+        rig.step(at + 60);
+
+        assert!(
+            shows(&rig.control, &keys_page(KEYS_TAIL, "Off", 4, "C E G")),
+            "{name}"
+        );
+        for track in &rig.control.project.tracks {
+            assert_eq!(track.value(OWN_SHAPE.id), 145, "{name}");
+            assert_eq!(track.value(CHORD.id), 0, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_release_that_stores_an_asked_shape_fits_the_room_for_one_event() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    c_keys(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 3);
+    rig.control.project.tracks[0].set(OWN_SHAPE.id, 4_095);
+    rig.hit(10, 0, 100);
+    rig.step(20);
+    // As a turn of CHORD while the 12-note chord is held would.
+    rig.control.project.tracks[0].set(CHORD.id, 0);
+    rig.menu(30, 8);
+    rig.page(40, 3);
+    for at in [50, 60, 70, 80] {
+        rig.tap(at, Button::Down);
+    }
+    rig.tap(90, Button::Ok);
+    rig.hit(100, 4, 100);
+    rig.release(110, 4);
+    rig.step(128);
+    rig.sent();
+    rig.fill_the_message_queue();
+    // Room for exactly one event.
+    rig.consumer.pop();
+    rig.release(200, 0);
+
+    rig.step(256);
+
+    let kinds: Vec<_> = rig
+        .sent()
+        .into_iter()
+        .filter(|message| message.number != u32::MAX)
+        .map(|message| message.kind)
+        .collect();
+    assert_eq!(kinds[..12], (0..12).map(note_off).collect::<Vec<_>>());
+    assert_eq!(
+        kinds[12..],
+        [(OWN_SHAPE.id, 1), (CHORD.id, 3)].map(|(id, value)| MessageKind::SetParam {
+            target: Target::Track(0),
+            id,
+            value
+        })
+    );
 }

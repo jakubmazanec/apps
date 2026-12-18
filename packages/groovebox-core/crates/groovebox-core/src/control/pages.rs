@@ -60,7 +60,7 @@ pub enum ItemKind {
     /// The Keys page's "Octave": the current track's octave, 0 to 8, shown as its number (S3).
     Octave,
     /// The Keys page's "Shape": the current track's own chord shape as the names of its notes
-    /// counted from C, which no encoder holds (S13).
+    /// counted from C, which no encoder holds (S13). OK on it waits for a chord to store (S15).
     Shape,
 }
 
