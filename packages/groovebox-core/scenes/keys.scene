@@ -38,19 +38,28 @@ input 108800 press step-4
 input 110400 release step-4
 input 112000 release page
 frame 115200
-# PADS/KEYS held, pads 1, 5 and 8 play A3, E4 and A4 alone, and the shape becomes those keys
-# counted from the lowest, with Chord Own shape. Letting go ends the storing.
-input 116800 press pads-keys
-input 118400 pad-hit 0 100
-input 120000 pad-release 0
-input 121600 pad-hit 4 100
-input 123200 pad-release 4
-input 124800 pad-hit 7 100
-input 126400 pad-release 7
-input 128000 release pads-keys
+# Down four times to Shape and OK, which waits for a chord. Pads 1, 5 and 8 hit one after another
+# and held play A3, E4 and A4 alone, and once the last is up the shape becomes those keys counted
+# from the lowest, with Chord Own shape.
+input 116800 press down
+input 118400 release down
+input 120000 press down
+input 121600 release down
+input 123200 press down
+input 124800 release down
+input 126400 press down
+input 128000 release down
+input 129600 press ok
+input 131200 release ok
+input 132800 pad-hit 0 100
+input 134400 pad-hit 4 100
+input 136000 pad-hit 7 100
+input 137600 pad-release 0
+input 139200 pad-release 4
+input 140800 pad-release 7
 # Pad 2 a beat plays its own shape on B3: B3, F#4 and B4.
-# Frame: the Keys page at Own shape, Shape "C G C".
-input 129600 pad-hit 1 100
-input 153600 pad-release 1
-frame 155264
-end 168000
+# Frame: the Keys page at Own shape, the cursor on Shape "C G C".
+input 142400 pad-hit 1 100
+input 166400 pad-release 1
+frame 168064
+end 180800
