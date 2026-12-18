@@ -1007,18 +1007,20 @@ impl Control {
         // per-pitch count if a long pattern makes it slow on the device.
         let (track, keyboard) = (self.track(), self.keyboard());
         self.key_notes = match (self.holder(), track.mode, track.selected_sound) {
-            (Some(Holder::Cancel), PadMode::Keys, Some(sound)) => store
-                .reader()
-                .notes(self.track_tree(), Key::at(0, 0))
-                .filter(|note| note.sound == sound)
-                .flat_map(|note| {
-                    (0..12).filter(move |&pad| {
-                        keyboard
-                            .chord(pad)
-                            .is_some_and(|chord| chord.contains(note.pitch))
+            (Some(Holder::Cancel), PadMode::Keys, Some(sound)) => {
+                let pitches = store
+                    .reader()
+                    .notes(self.track_tree(), Key::at(0, 0))
+                    .filter(|note| note.sound == sound)
+                    .fold(0u128, |pitches, note| pitches | 1 << note.pitch);
+                (0..12)
+                    .filter(|&pad| {
+                        keyboard.chord(pad).is_some_and(|chord| {
+                            chord.pitches().any(|pitch| pitches >> pitch & 1 == 1)
+                        })
                     })
-                })
-                .fold(0, |keys, pad| keys | 1 << pad),
+                    .fold(0, |keys, pad| keys | 1 << pad)
+            }
             _ => 0,
         };
         self.note_memory = store.used();

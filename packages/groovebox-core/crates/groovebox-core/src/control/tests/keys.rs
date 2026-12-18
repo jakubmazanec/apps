@@ -402,7 +402,21 @@ pub(super) fn keys_cells(values: [(&'static str, Bar); 4]) -> [Option<ItemView<'
 /// PATTERN's Keys page of a new project, the header ending in the selection and the mode `tail`,
 /// Chord showing `chord`, its cursor on item `item` and Shape showing `shape`.
 fn keys_page(tail: [(&str, Color); 2], chord: &'static str, item: i32, shape: &str) -> Screen {
-    let cells = keys_cells([NEW_KEYS[0], NEW_KEYS[1], (chord, Bar::Track), NEW_KEYS[3]]);
+    keys_page_of(
+        tail,
+        keys_cells([NEW_KEYS[0], NEW_KEYS[1], (chord, Bar::Track), NEW_KEYS[3]]),
+        item,
+        shape,
+    )
+}
+
+/// `keys_page` with the strip's four items `cells`.
+fn keys_page_of(
+    tail: [(&str, Color); 2],
+    cells: [Option<ItemView<'static>>; 4],
+    item: i32,
+    shape: &str,
+) -> Screen {
     let shape = ItemView {
         encoder: None,
         name: "Shape",
@@ -825,6 +839,46 @@ fn ok_on_the_shape_stores_the_next_chord_played() {
             message(10, 200, note_on(5, 0, sound, 69, 100)),
         ]
     );
+}
+
+#[test]
+fn while_asked_the_shape_names_the_keys_joined_and_afterwards_reads_from_c() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.control.project.key = 9;
+    rig.control.project.scale = 2;
+    rig.control.project.tracks[0].octave = 3;
+    rig.synth_on(0);
+    ask_for_a_shape(&mut rig);
+    for (at, pad) in [(110, 0), (120, 2), (130, 4)] {
+        rig.hit(at, pad, 100);
+    }
+    rig.step(140);
+
+    let tail = [("Syn 1", TEXT), ("Keys A3", DIM)];
+    let cells = |chord| {
+        keys_cells([
+            ("A", Bar::Track),
+            ("Minor", Bar::Track),
+            (chord, Bar::Track),
+            ("3", Bar::Fill(3, 8)),
+        ])
+    };
+    assert!(shows(
+        &rig.control,
+        &keys_page_of(tail, cells("Off"), 4, "A C E")
+    ));
+
+    for (at, pad) in [(150, 0), (160, 2), (170, 4)] {
+        rig.release(at, pad);
+    }
+    rig.step(180);
+
+    assert_eq!(rig.track().value(OWN_SHAPE.id), 137);
+    assert!(shows(
+        &rig.control,
+        &keys_page_of(tail, cells("Own shape"), 4, "C D# G")
+    ));
 }
 
 #[test]

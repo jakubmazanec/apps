@@ -42,7 +42,9 @@ impl Chord {
     }
 
     pub fn contains(self, pitch: u8) -> bool {
-        self.pitches().any(|held| held == pitch)
+        pitch
+            .checked_sub(self.pitch)
+            .is_some_and(|bit| bit < 32 && self.shape >> bit & 1 == 1)
     }
 
     /// `self` with `pitch` added, or none when it would span more than 30 semitones or hold more
@@ -199,6 +201,7 @@ mod tests {
     fn chord_notes_above_g9_are_left_out() {
         assert_eq!(at(108, 0, 2, 145).chord(11), Some(chord(119, 145)));
         assert_eq!(at(108, 0, 3, 513).chord(11), Some(chord(119, 1)));
+        assert_eq!(at(119, 0, 3, 0x1FF).chord(0), Some(chord(119, 0x1FF)));
     }
 
     #[test]
