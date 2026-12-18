@@ -351,27 +351,28 @@ A dropped note gives back the curve block it holds.
 ### Erasing while playing
 
 From the hit of CANCEL + pad both sequencers, the sound side's and the screen side's own, start no
-note of that sound on that track (of that pitch in KEYS mode), and notes already sounding keep
-ringing. Up to 16 erases run at once, and the sound stays silent while any erase of it runs. An
-erase ends at the release of its pad or key, or of CANCEL, which ends every erase. Its removal is
-then one edit with a moment of its own, the release plus the edit lead and never earlier than the
-moment before it, and both sequencers go on skipping the sound's notes until that moment. STOP ends
-every erase at its press instead, and both sequencers drop every erase when they stop, so no message
-is needed and a pad still held after it erases nothing more. A jump carries a held erase on: what
-was erased so far goes at the jump, as a removal of what went silent up to its press, and erasing
-goes on from the bar it lands on until let go, as one action. Both sequencers keep the erase running
-through the jump, as it matches notes and not ticks, so no message is needed there either.
+note of that sound on that track (of the pitches of the key's chord in KEYS mode), and notes already
+sounding keep ringing. Up to 16 erases run at once, and the sound stays silent while any erase of it
+runs. An erase ends at the release of its pad or key, or of CANCEL, which ends every erase. Its
+removal is then one edit with a moment of its own, the release plus the edit lead and never earlier
+than the moment before it, and both sequencers go on skipping the sound's notes until that moment.
+STOP ends every erase at its press instead, and both sequencers drop every erase when they stop, so
+no message is needed and a pad still held after it erases nothing more. A jump carries a held erase
+on: what was erased so far goes at the jump, as a removal of what went silent up to its press, and
+erasing goes on from the bar it lands on until let go, as one action. Both sequencers keep the erase
+running through the jump, as it matches notes and not ticks, so no message is needed there either.
 
-The removal takes exactly the notes that went silent: those of that sound (that pitch) on the track
-that the sequencer would have started from the hit to the end of the erase, taken as places in the
-pattern, split at the loop point if the end lies before the start. A hold of a pass or more removes
-them all, and a hold in the count-in none. It runs as a length cut's does, in rounds, one after
-another before any later event (see "Big edits"). Until it runs the trees are unchanged, but STEP,
-ROLL and the step lights leave out each note from the moment the music's line reaches it **(owner's
-choice)**: they skip what a running erase silenced so far and what a removal that waits or runs will
-take, so no note comes back before its removal lands. A sound's clear leaves the screen at once in
-the same way. Each removal takes only the notes of its own stretch, and a sound stays silent until
-the last erase of it ends. An action lasts while an erase runs or a removal waits.
+The removal takes exactly the notes that went silent: those of that sound (the pitches of the key's
+chord) on the track that the sequencer would have started from the hit to the end of the erase,
+taken as places in the pattern, split at the loop point if the end lies before the start. A hold of
+a pass or more removes them all, and a hold in the count-in none. It runs as a length cut's does, in
+rounds, one after another before any later event (see "Big edits"). Until it runs the trees are
+unchanged, but STEP, ROLL and the step lights leave out each note from the moment the music's line
+reaches it **(owner's choice)**: they skip what a running erase silenced so far and what a removal
+that waits or runs will take, so no note comes back before its removal lands. A sound's clear leaves
+the screen at once in the same way. Each removal takes only the notes of its own stretch, and a
+sound stays silent until the last erase of it ends. An action lasts while an erase runs or a removal
+waits.
 
 ### Big edits
 

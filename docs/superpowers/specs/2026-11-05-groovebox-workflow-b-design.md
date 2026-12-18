@@ -585,8 +585,8 @@ there. A step is lit when the selected sound has a note starting in its sixteent
 - its pitch:
   - in PADS mode, the pitch where the sound plays unchanged: the root note of a sample and C4 for a
     synth, the same pitch a pad hit records;
-  - in KEYS mode on a plain tap, the last chord played (a key hit under a held step counts), a
-    single note with CHORD Off, or before any key the chord pad 1 plays (Groove);
+  - in KEYS mode on a plain tap, the last chord played (a key hit under a held step counts; a single
+    note with CHORD Off), or before any key the chord pad 1 plays (Groove);
   - when the step is held, the keys hit.
 
 A short tap on a lit step removes every note of the selected sound that starts in that sixteenth,
@@ -766,7 +766,7 @@ no way to arm and then start at a moment you choose, for example from the cursor
   counting in and let go before the first beat goes into the track at the first beat (see
   "Count-in").
 - **Sound and pitch:** in PADS mode the pad's sound at its unchanged pitch; in KEYS mode the
-  selected sound at the key's pitch.
+  selected sound at each pitch of the key's chord (the key's pitch with CHORD Off).
 - **Velocity** from the hit when VELOCITY is on, full when it is off.
 - **Pressure** as played, and **length** as held: the note's end less its hit, both corrected for
   the output delay (Foundation), so the delay does not change it. A note is at least 1 tick long.
@@ -1179,13 +1179,13 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | MENU held + step n        | Show screen n; 9 is PATTERN                                                                                                                                                                                                  |
 | PAGE held + step n        | Show page n of the current screen                                                                                                                                                                                            |
 | SHIFT + step n            | Switch to pattern n, 1 to 16                                                                                                                                                                                                 |
-| Step buttons              | The selected sound's sixteenths in the cursor's bar: a tap on an unlit step adds a note, a short tap on a lit step removes its notes, a hold shows the NOTE strip, a hold + pads or keys adds or removes that sound or pitch |
+| Step buttons              | The selected sound's sixteenths in the cursor's bar: a tap on an unlit step adds a note, a short tap on a lit step removes its notes, a hold shows the NOTE strip, a hold + pads or keys adds or removes that sound or chord |
 | Arrows                    | Move the cursor; on STEP and ROLL one grid step left or right, one lane or semitone up or down, and the view scrolls                                                                                                         |
 | SHIFT + left, right       | Jump the cursor a page; into another bar, that stops following                                                                                                                                                               |
 | SHIFT + up, down          | Jump the cursor 12 rows                                                                                                                                                                                                      |
 | OK                        | Use the item under the cursor; on the Timing page's Tempo, tap the tempo; on STEP and ROLL, add a note on an empty cell or open the NOTE panel on a cell with notes                                                          |
 | CANCEL                    | Back out; on STEP and ROLL, remove the cell's notes; a tap acts when you let go                                                                                                                                              |
-| CANCEL held + pad, key    | While playing, silence that sound's or pitch's notes and remove them when the erase ends; while stopped, clear them, after a question; the pad or key only points, in KEYS mode at the selected sound at the key's pitch     |
+| CANCEL held + pad, key    | While playing, silence that sound's or pitch's notes and remove them when the erase ends; while stopped, clear them, after a question; the pad or key only points, in KEYS mode at the selected sound at the chord's pitches |
 | SHIFT + CANCEL            | Undo; again to redo; on every screen, but nothing with the NOTE panel open or a step held                                                                                                                                    |
 | − and +                   | Change the value under the cursor; nothing on STEP and ROLL cells                                                                                                                                                            |
 | Encoders 1–4              | The items they hold on the page, shown in the strip; while a step is held, the note's values; while TEMPO is held, TEMPO, GRID, SWING and QUANTIZE; nothing in a picker or a question                                        |

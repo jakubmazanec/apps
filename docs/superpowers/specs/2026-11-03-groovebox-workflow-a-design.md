@@ -542,9 +542,9 @@ brings each project's own loudness back on load.
 - **PADS/KEYS held with up or down (owner's choice)** moves the pads one octave in KEYS mode
   (Workflow B). Pad 1 is the key's root (Groove).
 - The header shows pad 1's note (Keys C4, Keys A3). Each track remembers its own.
-- It starts at C4, the default root note of samples, so pad 1 plays a sample unchanged. The range is
-  C0 to C8, so with pad 1 on C8 the pads reach B8, the highest note. C4 is MIDI note 60, middle C,
-  so KEYS C4 in the header means pad 1 plays note 60.
+- A new project starts at C4, the default root note of samples, so pad 1 plays a sample unchanged.
+  The range is C0 to C8, and pads past B8, the highest note, play nothing. C4 is MIDI note 60,
+  middle C, so Keys C4 in the header means pad 1 plays note 60, and Keys A3 means note 57.
 - In PADS mode it does nothing. SHIFT + up or down is Workflow B's: it jumps the cursor 12 rows on
   STEP and ROLL.
 
