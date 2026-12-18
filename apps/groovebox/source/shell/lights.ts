@@ -17,7 +17,7 @@ export function loadLights(words: Uint32Array) {
 }
 
 // The lights as one number, one bit per light in the "Lights" table of the plan: pads 1–12, steps
-// 1–16, T1–T4, then PADS/KEYS, ROLL, REC, PLAY and TEMPO
+// 1–16, T1–T4, then PADS/KEYS, ROLL, REC, PLAY, TEMPO and REPEAT
 export function decodeLights(word: bigint) {
   let lit = (bit: number) => ((word >> BigInt(bit)) & 1n) === 1n;
 
@@ -30,5 +30,6 @@ export function decodeLights(word: bigint) {
     rec: lit(PADS_KEYS_BIT + 2),
     play: lit(PADS_KEYS_BIT + 3),
     tempo: lit(PADS_KEYS_BIT + 4),
+    repeat: lit(PADS_KEYS_BIT + 5),
   };
 }

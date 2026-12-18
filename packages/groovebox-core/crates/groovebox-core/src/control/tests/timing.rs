@@ -125,7 +125,7 @@ fn with_the_metronome(mut screen: Screen, header: &[(&str, Color)]) -> Screen {
 }
 
 /// Whether the control part draws the strip with these cells.
-fn strip_shows(control: &Control, cells: &[Option<ItemView>; 4]) -> bool {
+pub(super) fn strip_shows(control: &Control, cells: &[Option<ItemView>; 4]) -> bool {
     let mut expected = Screen::new();
     draw_strip(&mut expected, cells);
     let strip = WIDTH * STRIP_LINE as usize;

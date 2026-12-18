@@ -38,8 +38,8 @@ use crate::message::{
 use crate::palette::{BACKGROUND, RECORD, sound_color};
 use crate::param::{
     self, CHORD, Curve, END, ENTRIES, GRID, KEY, LOOP_END, LOOP_START, METRONOME, MUTE,
-    OUTPUT_VOLUME, OWN_SHAPE, ParamId, QUANTIZE, SCALE, START, SWING, Scope, TEMPO, TRACK_LEVEL,
-    VELOCITY,
+    OUTPUT_VOLUME, OWN_SHAPE, ParamId, QUANTIZE, REPEAT, SCALE, START, SWING, Scope, TEMPO,
+    TRACK_LEVEL, VELOCITY,
 };
 use crate::project::pool::{Engine, PoolFull, SOUND_VALUES, Sample, Sound, SoundNumber};
 use crate::project::settings::DeviceSettings;
@@ -68,7 +68,9 @@ use held::{Grab, Held, Holder};
 use lanes::Lane;
 use notes::{Notes, Source};
 use open::{Opening, ROOM, SavedFiles};
-use pages::{ItemDef, ItemKind, KEYS, MENU, NOTE, PageDef, Pages, Picture, TIMING, pages};
+use pages::{
+    ItemDef, ItemKind, KEYS, MENU, NOTE, PageDef, Pages, Picture, REPEAT_PAGE, TIMING, pages,
+};
 use problems::Problems;
 use projects::{ProjectCopy, ProjectList};
 use record::Rec;
@@ -1189,7 +1191,8 @@ impl Control {
     /// flipped (S6).
     /// REC lights while on and, while armed, for the first half of each beat: during the count-in
     /// the clicks' beats and while stopped those of the run from the press that armed it (S7).
-    /// PLAY lights while playing (S10), and TEMPO while the metronome is on (S9).
+    /// PLAY lights while playing (S10), TEMPO while the metronome is on (S9) and REPEAT while the
+    /// current track's REPEAT is on.
     pub fn lights(&self) -> Lights {
         let track = self.track();
         let midi = self
@@ -1338,6 +1341,9 @@ impl Control {
         }
         if self.settings.get(METRONOME.id) == 1 {
             lights.light(Lights::TEMPO);
+        }
+        if track.value(REPEAT.id) == 1 {
+            lights.light(Lights::REPEAT);
         }
         lights
     }
@@ -1691,12 +1697,12 @@ impl Control {
     ///   not, and the current track stays (`ask_clear`, S6). While COPY decides they copy that
     ///   track, unless a pad or an arrow decided first, and the current track stays (`copy`,
     ///   `copying`, S4).
-    /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC and SHIFT + an encoder push do nothing. SHIFT + a
-    ///   step switches to its pattern at the step's press, at once while stopped and at the end
-    ///   of the playing pattern while playing (`switch_pattern`, S1, S2), and does nothing with a
-    ///   step held, while CANCEL or COPY decides what a pad does (`holder`), once the waiting
-    ///   switch is set (`switch_set`) or past the list's end, though a step under MENU or PAGE
-    ///   still shows its screen or page.
+    /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC, SHIFT + REPEAT and SHIFT + an encoder push do
+    ///   nothing. SHIFT + a step switches to its pattern at the step's press, at once while
+    ///   stopped and at the end of the playing pattern while playing (`switch_pattern`, S1, S2),
+    ///   and does nothing with a step held, while CANCEL or COPY decides what a pad does
+    ///   (`holder`), once the waiting switch is set (`switch_set`) or past the list's end, though a
+    ///   step under MENU or PAGE still shows its screen or page.
     /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
     ///   press or its release either, though under MENU or PAGE it still shows its screen or page.
     ///   CANCEL or COPY pressed while another of them or a held step decides what a pad does never
@@ -1721,9 +1727,9 @@ impl Control {
     /// keeps its chain, and Sample opens the sample picker, so the sound switches only once a file
     /// is chosen there. In the sample picker OK and CANCEL act as on SAMPLES (`ok_in_samples`,
     /// `cancel_in_samples`). PLAY, STOP, REC and SHIFT + T1 to T4 act as usual. T1 to T4, MENU,
-    /// PAGE, ROLL, PADS/KEYS, TEMPO, COPY, the steps and the encoder pushes are dropped: they are
-    /// taken, so they act neither now nor when they are let go, and the picker stays open. Every
-    /// other combination does nothing there either: an arrow, - or + pressed while SHIFT or
+    /// PAGE, ROLL, PADS/KEYS, TEMPO, REPEAT, COPY, the steps and the encoder pushes are dropped:
+    /// they are taken, so they act neither now nor when they are let go, and the picker stays open.
+    /// Every other combination does nothing there either: an arrow, - or + pressed while SHIFT or
     /// PADS/KEYS is held, even a PADS/KEYS dropped by the picker, is taken at its press, so it
     /// neither moves the highlight nor repeats, also once SHIFT or PADS/KEYS is let go. Opening and
     /// closing the picker take the arrows, - and + that are held, as a counted MENU or PAGE does
@@ -1833,7 +1839,7 @@ impl Control {
                     );
                 }
             }
-            Button::Ok | Button::Stop | Button::Rec | Button::Push(_)
+            Button::Ok | Button::Stop | Button::Rec | Button::Repeat | Button::Push(_)
                 if self.buttons.is_held(Button::Shift) =>
             {
                 self.buttons.take(button);
@@ -2167,6 +2173,7 @@ impl Control {
             | Button::Page
             | Button::Copy
             | Button::Tempo
+            | Button::Repeat
             | Button::Step(_)
             | Button::Push(_)
                 if picker || question || panel =>
@@ -2902,9 +2909,9 @@ impl Control {
 
     /// The item that encoder `encoder` holds on the page the encoders use, with the NOTE panel's
     /// cursor put on it while the panel is open (S12), and otherwise that page's cursor where the
-    /// screen shows that page: under TEMPO only on the Timing page and under PADS/KEYS only on the
-    /// Keys page, as elsewhere the item is not there to move to (S5, S12). None when the encoder
-    /// holds nothing there.
+    /// screen shows that page: under TEMPO only on the Timing page, under PADS/KEYS only on the
+    /// Keys page and under REPEAT only on the Repeat page, as elsewhere the item is not there to
+    /// move to (S5, S12, S18). None when the encoder holds nothing there.
     fn reach(&mut self, encoder: u8) -> Option<ItemDef> {
         let items = self.encoder_items();
         let item = items
@@ -2921,16 +2928,17 @@ impl Control {
 
     /// The items of the page the encoders use, of which each encoder holds the one that names it:
     /// the NOTE panel's while it is open, and otherwise on every screen Timing's while TEMPO is
-    /// held, the Keys page's while PADS/KEYS is held and the NOTE strip's while steps are held
-    /// (`held_steps`), the first of them pressed counting, unless a picker or a question is open
-    /// (S5, S12). A screen that uses SOUND's page, as STEP does, has none while the selected pad
-    /// is empty.
+    /// held, the Keys page's while PADS/KEYS is held, the Repeat page's while REPEAT is held and
+    /// the NOTE strip's while steps are held (`held_steps`), the first of them pressed counting,
+    /// unless a picker or a question is open (S5, S12, S18). A screen that uses SOUND's page, as
+    /// STEP does, has none while the selected pad is empty.
     fn encoder_items(&self) -> &'static [ItemDef] {
         let screen = self.view.screen;
         // The slots past the held steps repeat TEMPO.
-        let mut counted = [Button::Tempo; 2 + STEPS as usize];
+        let mut counted = [Button::Tempo; 3 + STEPS as usize];
         counted[1] = Button::PadsKeys;
-        for (slot, (step, _)) in counted[2..].iter_mut().zip(self.held_steps()) {
+        counted[2] = Button::Repeat;
+        for (slot, (step, _)) in counted[3..].iter_mut().zip(self.held_steps()) {
             *slot = Button::Step(step);
         }
         let open = self.view.picker.is_some() || self.view.question.is_some();
@@ -2938,6 +2946,7 @@ impl Control {
             _ if self.view.note_panel.is_some() => &NOTE,
             Some(Button::Tempo) if !open => TIMING.items,
             Some(Button::PadsKeys) if !open => KEYS.items,
+            Some(Button::Repeat) if !open => REPEAT_PAGE.items,
             Some(Button::Step(_)) if !open => &NOTE,
             _ if screen.paged() != screen && self.track().selected_sound.is_none() => &[],
             _ => self.items(screen.paged()),
@@ -3367,15 +3376,16 @@ impl Control {
     }
 
     /// A button goes up. A tap of PADS/KEYS switches the current track's pad mode, a tap of a step
-    /// enters or removes notes (`tap_step`) and a tap of TEMPO turns the metronome on or off, also
-    /// while MENU or PAGE is held. A tap of CANCEL closes the NOTE panel, the cursor staying on
-    /// its cell (S12), closes the picker without choosing, answers the question no or, on SAMPLES
-    /// and in the sample picker, goes up (`cancel_in_samples`) and on STEP and ROLL removes the
-    /// notes of the cell the cursor showed at its press (`remove_notes`). CANCEL going up ends every
-    /// erase (`end_erases`, S9). COPY going up copies the pads' sounds collected under it across
-    /// the pattern, one sound as one sound's notes (`copying`, S3), and the region the arrows grew
-    /// (`copy_region`, S11); after a T it does nothing more, and a tap copies the selected sound's
-    /// notes in that bar of the current track (`copy`, S1).
+    /// enters or removes notes (`tap_step`), a tap of TEMPO turns the metronome on or off and a tap
+    /// of REPEAT switches the current track's REPEAT, also while MENU or PAGE is held. A tap of
+    /// CANCEL closes the NOTE panel, the cursor staying on its cell (S12), closes the picker
+    /// without choosing, answers the question no or, on SAMPLES and in the sample picker, goes up
+    /// (`cancel_in_samples`) and on STEP and ROLL removes the notes of the cell the cursor showed
+    /// at its press (`remove_notes`). CANCEL going up ends every erase (`end_erases`, S9). COPY
+    /// going up copies the pads' sounds collected under it across the pattern, one sound as one
+    /// sound's notes (`copying`, S3), and the region the arrows grew (`copy_region`, S11); after a
+    /// T it does nothing more, and a tap copies the selected sound's notes in that bar of the
+    /// current track (`copy`, S1).
     fn release(
         &mut self,
         button: Button,
@@ -3399,6 +3409,12 @@ impl Control {
             (Button::Tempo, Release::Tap) => self.set(
                 METRONOME.id,
                 i32::from(self.value(METRONOME.id) == 0),
+                sample,
+                messages,
+            ),
+            (Button::Repeat, Release::Tap) => self.set(
+                REPEAT.id,
+                i32::from(self.value(REPEAT.id) == 0),
                 sample,
                 messages,
             ),

@@ -895,7 +895,7 @@ describe(runShell, () => {
 
     expect(keyDefaultPrevented({code: 'Space'})).toBe(true);
     expect(keyDefaultPrevented({code: 'ArrowDown', repeat: true})).toBe(true);
-    expect(keyDefaultPrevented({code: 'KeyA'})).toBe(false);
+    expect(keyDefaultPrevented({code: 'KeyF'})).toBe(false);
     expect(keyDefaultPrevented({code: 'KeyL', ctrlKey: true})).toBe(false);
   });
 

@@ -28,9 +28,9 @@ const ROW = 40;
 const TALL_ROW = 58;
 
 // The rows of the browser view from top to bottom, each from left to right: three rows of keys with
-// a free cell before VOL, two rows of steps and two rows of pads
+// REPEAT before VOL, two rows of steps and two rows of pads
 const ROWS = [
-  ['t1', 't2', 't3', 't4', 'pads-keys', 'roll', 'volume'],
+  ['t1', 't2', 't3', 't4', 'pads-keys', 'roll', 'repeat', 'volume'],
   ['rec', 'play', 'stop', 'tempo', 'minus', 'up', 'plus', 'ok'],
   ['menu', 'page', 'copy', 'shift', 'left', 'down', 'right', 'cancel'],
   STEP_BUTTONS.slice(0, 8),
@@ -166,7 +166,7 @@ describe(fitPanel, () => {
         }
       }
 
-      // The free cell between ROLL and VOL
+      // REPEAT's cell between ROLL and VOL
       expect(centre(at(layout, 'volume')).x - centre(at(layout, 'roll')).x).toBeCloseTo(
         2 * (centre(at(layout, 't2')).x - centre(at(layout, 't1')).x),
       );

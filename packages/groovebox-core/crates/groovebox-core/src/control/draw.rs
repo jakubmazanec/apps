@@ -99,9 +99,9 @@ impl Control {
     /// 24 notes?", with no count line (S12). The NOTE panel shows over STEP or ROLL in a box placed
     /// as a question's, its four items unnumbered under each other with the cursor around one
     /// (S14). The strip shows the items that the encoders hold
-    /// (`encoder_items`), also on SAMPLES and POOL while TEMPO, PADS/KEYS or a step is held, and
-    /// nothing while MENU or PAGE is held, a picker or a question is open or the held steps have no
-    /// notes of the selected sound (`held_values`, S12).
+    /// (`encoder_items`), also on SAMPLES and POOL while TEMPO, PADS/KEYS, REPEAT or a step is
+    /// held, and nothing while MENU or PAGE is held, a picker or a question is open or the held
+    /// steps have no notes of the selected sound (`held_values`, S12).
     ///
     /// PATTERN's Patterns page shows New, then a row of each listed pattern (`pattern_row`), with
     /// the cursor, and no meter, so 16 rows fit. PROJECT shows New, then a row of each listed

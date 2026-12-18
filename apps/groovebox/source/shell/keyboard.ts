@@ -36,6 +36,7 @@ const BUTTON_KEYS: ReadonlyMap<string, ButtonName> = new Map([
   ['Enter', 'ok'],
   ['Equal', 'plus'],
   ['Escape', 'cancel'],
+  ['KeyA', 'repeat'],
   ['KeyE', 'step-11'],
   ['KeyI', 'step-16'],
   ['KeyK', 'roll'],

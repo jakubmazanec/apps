@@ -469,7 +469,7 @@ fn the_keys_page_holds_key_scale_chord_and_octave_then_the_shape() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     rig.menu(0, 8);
-    rig.page(10, 3);
+    rig.page(10, 4);
     rig.step(20);
 
     assert!(shows(&rig.control, &keys_page(NEW_TAIL, "Off", 0, "C E G")));
@@ -609,7 +609,7 @@ fn a_turn_under_pads_keys_moves_the_cursor_on_the_keys_page_only() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     rig.menu(0, 8);
-    rig.page(10, 3);
+    rig.page(10, 4);
     rig.press(100, Button::PadsKeys);
     rig.turn(110, 2, 1);
     rig.step(120);
@@ -632,7 +632,7 @@ fn the_shape_reads_as_its_notes_from_c() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     rig.menu(0, 8);
-    rig.page(10, 3);
+    rig.page(10, 4);
     rig.step(20);
 
     for (shape, notes) in [
@@ -663,7 +663,7 @@ const KEYS_TAIL: [(&str, Color); 2] = [("Syn 1", TEXT), ("Keys C4", DIM)];
 fn ask_for_a_shape(rig: &mut Rig<'_>) {
     rig.tap(0, Button::PadsKeys);
     rig.menu(10, 8);
-    rig.page(20, 3);
+    rig.page(20, 4);
     for at in [30, 40, 50, 60] {
         rig.tap(at, Button::Down);
     }
@@ -924,14 +924,14 @@ fn the_wait_ends_without_storing() {
         ask_for_a_shape(&mut rig);
         rig.control.project.tracks[1].mode = PadMode::Keys;
         end(&mut rig);
-        // The keys come before T1 and PAGE + 4, which would end a wait too.
+        // The keys come before T1 and PAGE + 5, which would end a wait too.
         let at = 100 + HOLD + 10;
         rig.hit(at, 0, 100);
         rig.hit(at + 10, 4, 100);
         rig.release(at + 20, 0);
         rig.release(at + 30, 4);
         rig.tap(at + 40, Button::T1);
-        rig.page(at + 50, 3);
+        rig.page(at + 50, 4);
         rig.step(at + 60);
 
         assert!(
@@ -957,7 +957,7 @@ fn a_release_that_stores_an_asked_shape_fits_the_room_for_one_event() {
     // As a turn of CHORD while the 12-note chord is held would.
     rig.control.project.tracks[0].set(CHORD.id, 0);
     rig.menu(30, 8);
-    rig.page(40, 3);
+    rig.page(40, 4);
     for at in [50, 60, 70, 80] {
         rig.tap(at, Button::Down);
     }

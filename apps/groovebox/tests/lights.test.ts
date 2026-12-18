@@ -19,13 +19,14 @@ describe(decodeLights, () => {
     expect(lights.steps).toHaveLength(16);
     expect(lights.tracks).toHaveLength(4);
     expect(litIndexes([...lights.pads, ...lights.steps, ...lights.tracks])).toStrictEqual([]);
-    expect([lights.padsKeys, lights.roll, lights.rec, lights.play, lights.tempo]).toStrictEqual([
-      false,
-      false,
-      false,
-      false,
-      false,
-    ]);
+    expect([
+      lights.padsKeys,
+      lights.roll,
+      lights.rec,
+      lights.play,
+      lights.tempo,
+      lights.repeat,
+    ]).toStrictEqual([false, false, false, false, false, false]);
   });
 
   test('bits map to the lights table', () => {
@@ -35,7 +36,8 @@ describe(decodeLights, () => {
     expect(litIndexes(lights.steps)).toStrictEqual([0, 15]);
     expect(litIndexes(lights.tracks)).toStrictEqual([0, 3]);
     expect(lights.padsKeys).toBe(true);
-    expect([lights.roll, lights.rec, lights.play, lights.tempo]).toStrictEqual([
+    expect([lights.roll, lights.rec, lights.play, lights.tempo, lights.repeat]).toStrictEqual([
+      false,
       false,
       false,
       false,
@@ -50,8 +52,12 @@ describe(decodeLights, () => {
     expect(decodeLights(bits(36))).toMatchObject({play: false, tempo: true, padsKeys: false});
   });
 
-  test('every one of the 37 bits lights exactly its own light', () => {
-    for (let bit = 0; bit < 37; bit++) {
+  test('REPEAT has bit 37', () => {
+    expect(decodeLights(bits(37))).toMatchObject({tempo: false, repeat: true, padsKeys: false});
+  });
+
+  test('every one of the 38 bits lights exactly its own light', () => {
+    for (let bit = 0; bit < 38; bit++) {
       let lights = decodeLights(bits(bit));
       let flags = [
         ...lights.pads,
@@ -62,14 +68,15 @@ describe(decodeLights, () => {
         lights.rec,
         lights.play,
         lights.tempo,
+        lights.repeat,
       ];
 
       expect(litIndexes(flags)).toStrictEqual([bit]);
     }
   });
 
-  test('bits above 36 light nothing', () => {
-    let lights = decodeLights(bits(37, 50, 63));
+  test('bits above 37 light nothing', () => {
+    let lights = decodeLights(bits(38, 50, 63));
 
     expect(
       litIndexes([
@@ -81,6 +88,7 @@ describe(decodeLights, () => {
         lights.rec,
         lights.play,
         lights.tempo,
+        lights.repeat,
       ]),
     ).toStrictEqual([]);
   });

@@ -33,6 +33,7 @@ pub enum Button {
     Cancel,
     Minus,
     Plus,
+    Repeat,
     Step(u8),
     Push(u8),
 }
@@ -69,6 +70,7 @@ impl Button {
             Self::Cancel => 19,
             Self::Minus => 20,
             Self::Plus => 21,
+            Self::Repeat => 22,
             Self::Step(step) => Self::FIRST_STEP + step,
             Self::Push(push) => Self::FIRST_PUSH + push,
         }
@@ -99,6 +101,7 @@ impl Button {
             19 => Self::Cancel,
             20 => Self::Minus,
             21 => Self::Plus,
+            22 => Self::Repeat,
             Self::FIRST_STEP..=Self::LAST_STEP => Self::Step(code - Self::FIRST_STEP),
             Self::FIRST_PUSH..=Self::LAST_PUSH => Self::Push(code - Self::FIRST_PUSH),
             _ => return None,
@@ -231,8 +234,8 @@ mod tests {
             }
         }
 
-        // 22 function buttons, 16 steps and 4 pushes.
-        assert_eq!(known, 22 + 16 + 4);
+        // 23 function buttons, 16 steps and 4 pushes.
+        assert_eq!(known, 23 + 16 + 4);
     }
 
     #[test]
@@ -240,7 +243,7 @@ mod tests {
         use Button::*;
         let functions = [
             T1, T2, T3, T4, PadsKeys, Roll, Menu, Page, Copy, Shift, Rec, Play, Stop, Tempo, Up,
-            Down, Left, Right, Ok, Cancel, Minus, Plus,
+            Down, Left, Right, Ok, Cancel, Minus, Plus, Repeat,
         ];
         for (code, button) in (0..).zip(functions) {
             assert_eq!(button.code(), code);
@@ -249,7 +252,7 @@ mod tests {
         assert_eq!(Step(15).code(), 47);
         assert_eq!(Push(0).code(), 48);
         assert_eq!(Push(3).code(), 51);
-        for code in [22, 31, 52, 255] {
+        for code in [23, 31, 52, 255] {
             assert_eq!(Button::from_code(code), None);
         }
     }
@@ -413,11 +416,11 @@ mod tests {
             (2, 12, 0),
             (2, 256, 0),
             (2, 0, 128),
-            (3, 22, 0),
+            (3, 23, 0),
             (3, 31, 0),
             (3, 52, 0),
             (3, 256, 0),
-            (4, 22, 0),
+            (4, 23, 0),
             (4, 31, 0),
             (4, 52, 0),
             (4, 256, 0),

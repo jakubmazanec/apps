@@ -27,11 +27,12 @@ describe('BUTTONS', () => {
       ['cancel', 19],
       ['minus', 20],
       ['plus', 21],
+      ['repeat', 22],
     ]);
     expect([BUTTONS['step-1'], BUTTONS['step-9'], BUTTONS['step-16']]).toStrictEqual([32, 40, 47]);
     expect([BUTTONS['push-1'], BUTTONS['push-4']]).toStrictEqual([48, 51]);
-    expect(Object.keys(BUTTONS)).toHaveLength(42);
-    expect(new Set(Object.values(BUTTONS)).size).toBe(42);
+    expect(Object.keys(BUTTONS)).toHaveLength(43);
+    expect(new Set(Object.values(BUTTONS)).size).toBe(43);
   });
 });
 

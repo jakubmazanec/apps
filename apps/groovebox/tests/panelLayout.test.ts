@@ -57,15 +57,15 @@ describe('the display', () => {
 });
 
 describe('the controls', () => {
-  test('are the 22 function buttons, 16 steps, the 4 encoders, the volume and 12 pads', () => {
-    expect(CONTROLS).toHaveLength(22 + 16 + 4 + 1 + 12);
+  test('are the 23 function buttons, 16 steps, the 4 encoders, the volume and 12 pads', () => {
+    expect(CONTROLS).toHaveLength(23 + 16 + 4 + 1 + 12);
     expect(new Set(CONTROLS.map(({control}) => control)).size).toBe(CONTROLS.length);
     expect(
       CONTROLS.filter(({control}) => control in BUTTONS)
         .map(({control}) => BUTTONS[control as keyof typeof BUTTONS])
         .toSorted((a, b) => a - b),
     ).toStrictEqual([
-      ...Array.from({length: 22}, (_, code) => code),
+      ...Array.from({length: 23}, (_, code) => code),
       ...Array.from({length: 16}, (_, step) => 32 + step),
     ]);
     expect(
@@ -87,6 +87,7 @@ describe('the controls', () => {
     ['shift', [301, 63, 12, 12]],
     ['rec', [8, 63, 12, 12]],
     ['tempo', [53, 63, 12, 12]],
+    ['repeat', [68, 63, 12, 12]],
     ['step-1', [8, 80, 12, 10]],
     ['step-16', [233, 80, 12, 10]],
     ['minus', [253, 80, 12, 18]],

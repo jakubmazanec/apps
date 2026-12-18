@@ -53,7 +53,7 @@ struct Press {
     repeat: Option<u64>,
 }
 
-/// The timing of the 42 buttons: taps against holds, what a combination uses up and takes, and the
+/// The timing of the 43 buttons: taps against holds, what a combination uses up and takes, and the
 /// repeats of held arrows, - and +.
 ///
 /// The presses and releases come in sample order. This part knows no time but the samples it is
@@ -366,14 +366,14 @@ mod tests {
     fn every_button_is_held_on_its_own() {
         let all = || (0..=u8::MAX).filter_map(Button::from_code);
         let mut buttons = Buttons::new();
-        assert_eq!(all().count(), 42);
+        assert_eq!(all().count(), 43);
 
         for (sample, button) in (0..).zip(all()) {
             buttons.press(button, sample);
         }
         for (released, button) in (0..).zip(all()) {
             let held = all().filter(|&other| buttons.is_held(other)).count();
-            assert_eq!(held, 42 - released);
+            assert_eq!(held, 43 - released);
 
             assert_ne!(buttons.release(button, 100), NotHeld, "{button:?}");
             assert!(!buttons.is_held(button), "{button:?}");

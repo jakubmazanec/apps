@@ -16,6 +16,7 @@ impl Lights {
     pub const REC: u32 = 34;
     pub const PLAY: u32 = 35;
     pub const TEMPO: u32 = 36;
+    pub const REPEAT: u32 = 37;
 
     /// Turns the light at `bit` on.
     pub fn light(&mut self, bit: u32) {
@@ -40,9 +41,10 @@ mod tests {
             Lights::REC,
             Lights::PLAY,
             Lights::TEMPO,
+            Lights::REPEAT,
         ]);
 
-        assert_eq!(bits, (0..37).collect::<std::vec::Vec<_>>());
+        assert_eq!(bits, (0..38).collect::<std::vec::Vec<_>>());
     }
 
     #[test]

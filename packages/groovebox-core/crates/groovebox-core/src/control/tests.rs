@@ -35,6 +35,7 @@ mod pool;
 mod projects;
 mod record;
 mod region;
+mod repeat;
 mod roll;
 mod sample_sounds;
 mod saving;

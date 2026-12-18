@@ -21,6 +21,7 @@ const FUNCTION_BUTTONS = [
   'cancel',
   'minus',
   'plus',
+  'repeat',
 ] as const;
 
 export const STEP_BUTTONS = [
@@ -44,7 +45,7 @@ export const STEP_BUTTONS = [
 
 const PUSH_BUTTONS = ['push-1', 'push-2', 'push-3', 'push-4'] as const;
 
-// The scene names of the buttons. The function buttons have the codes 0 to 21 in this order
+// The scene names of the buttons. The function buttons have the codes 0 to 22 in this order
 export type ButtonName =
   (typeof FUNCTION_BUTTONS)[number] | (typeof PUSH_BUTTONS)[number] | (typeof STEP_BUTTONS)[number];
 

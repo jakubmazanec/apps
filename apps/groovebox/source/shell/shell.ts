@@ -519,7 +519,7 @@ export async function runShell({
     expandFrame(pixels, palette, image.data);
     (panel.canvas.getContext('2d') as CanvasRenderingContext2D).putImageData(image, 0, 0);
 
-    let {pads, steps, tracks, padsKeys, roll, rec, play, tempo} = decodeLights(
+    let {pads, steps, tracks, padsKeys, roll, rec, play, tempo, repeat} = decodeLights(
       loadLights(lightsWords),
     );
 
@@ -532,6 +532,7 @@ export async function runShell({
       ['rec', rec],
       ['play', play],
       ['tempo', tempo],
+      ['repeat', repeat],
     ] as const) {
       panel.lights.get(control)?.toggleAttribute('data-lit', lit);
     }

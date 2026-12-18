@@ -87,6 +87,7 @@ export const CONTROLS: readonly PanelControl[] = [
     ['play', 'PLAY'],
     ['stop', 'STOP'],
     ['tempo', 'TEMPO'],
+    ['repeat', 'REPEAT'],
   ]),
   ...keys(
     {x: 8, y: 80},

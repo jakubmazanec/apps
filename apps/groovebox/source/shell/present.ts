@@ -49,9 +49,9 @@ const KEY_GOAL = 44;
 const KEY_FLOOR = 40;
 
 // The browser view's rows of keys, steps and pads, each from left to right. A row of keys has eight
-// cells: the first a free one before VOL, and OK sits above CANCEL
+// cells: REPEAT before VOL, and OK sits above CANCEL
 const KEY_ROWS = [
-  ['t1', 't2', 't3', 't4', 'pads-keys', 'roll', undefined, 'volume'],
+  ['t1', 't2', 't3', 't4', 'pads-keys', 'roll', 'repeat', 'volume'],
   ['rec', 'play', 'stop', 'tempo', 'minus', 'up', 'plus', 'ok'],
   ['menu', 'page', 'copy', 'shift', 'left', 'down', 'right', 'cancel'],
 ];

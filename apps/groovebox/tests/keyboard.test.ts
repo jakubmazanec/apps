@@ -74,6 +74,7 @@ describe(keyToInput, () => {
     ['NumpadSubtract', 'minus'],
     ['Equal', 'plus'],
     ['NumpadAdd', 'plus'],
+    ['KeyA', 'repeat'],
     ['ArrowUp', 'up'],
     ['ArrowDown', 'down'],
     ['ArrowLeft', 'left'],
@@ -84,16 +85,7 @@ describe(keyToInput, () => {
   });
 
   test('a free key, an unknown key or another event gives null', () => {
-    for (let code of [
-      'KeyA',
-      'KeyF',
-      'Digit9',
-      'Digit0',
-      'Backquote',
-      'Tab',
-      'F5',
-      'Unidentified',
-    ]) {
+    for (let code of ['KeyF', 'Digit9', 'Digit0', 'Backquote', 'Tab', 'F5', 'Unidentified']) {
       expect(keyToInput(key(code))).toBeNull();
       expect(keyToInput(key(code, 'keyup'))).toBeNull();
     }

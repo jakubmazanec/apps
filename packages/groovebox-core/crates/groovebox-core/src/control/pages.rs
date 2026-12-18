@@ -1,15 +1,15 @@
 use super::view::Screen;
 use crate::input::STEPS;
 use crate::param::{
-    ATTACK, CHOKE_GROUP, CHORD, COUNT_IN, CUTOFF, DECAY, DELAY_FEEDBACK, DELAY_LEVEL,
+    ARP_MODE, ATTACK, CHOKE_GROUP, CHORD, COUNT_IN, CUTOFF, DECAY, DELAY_FEEDBACK, DELAY_LEVEL,
     DELAY_PING_PONG, DELAY_TIME, DELAY_TONE, END, ENVELOPE_AMOUNT, Entry, FILTER_ATTACK,
     FILTER_DECAY, FILTER_RELEASE, FILTER_SUSTAIN, FILTER_TYPE, FILTER_VELOCITY, FINE_TUNE, GLIDE,
     GLIDE_TIME, GRID, KEY, KEY_FOLLOW, LEVEL, LOOP, LOOP_END, LOOP_START, MASTER_LEVEL, METRONOME,
     METRONOME_LEVEL, MODE, NOISE_LEVEL, OSCILLATOR_2_FINE_TUNE, OSCILLATOR_2_INTERVAL,
-    OSCILLATOR_2_LEVEL, PAN, PITCH_AMOUNT, PITCH_DECAY, PLAY_MODE, ParamId, QUANTIZE, RELEASE,
-    RESONANCE, REVERB_DECAY, REVERB_LEVEL, REVERB_PRE_DELAY, REVERB_TONE, REVERSE, ROOT_NOTE,
-    SCALE, SHAPE, SPREAD, START, SUB_LEVEL, SUSTAIN, SWING, TEMPO, TRANSPOSE, TRIGGER, VELOCITY,
-    VOLUME_VELOCITY, WAVE,
+    OSCILLATOR_2_LEVEL, PAN, PITCH_AMOUNT, PITCH_DECAY, PLAY_MODE, ParamId, QUANTIZE, RANGE,
+    RELEASE, REPEAT, REPEAT_LENGTH, RESONANCE, REVERB_DECAY, REVERB_LEVEL, REVERB_PRE_DELAY,
+    REVERB_TONE, REVERSE, ROOT_NOTE, SCALE, SHAPE, SPREAD, START, SUB_LEVEL, SUSTAIN, SWING, TEMPO,
+    TRANSPOSE, TRIGGER, VELOCITY, VOLUME_VELOCITY, WAVE,
 };
 use crate::project::pool::{Engine, Sound};
 use crate::project::track::{Effect, Slot};
@@ -316,6 +316,20 @@ pub(super) const PATTERNS: PageDef = PageDef {
     picture: None,
 };
 
+/// PATTERN's Repeat page: Repeat, which no encoder holds, then Grid on encoder 1, Mode on 2, Range
+/// on 3 and Length on 4 (S17). REPEAT held holds its last four items as a strip (S18).
+pub(super) const REPEAT_PAGE: PageDef = PageDef {
+    name: "Repeat",
+    items: &[
+        item(REPEAT, None),
+        item(GRID, Some(0)),
+        item(ARP_MODE, Some(1)),
+        item(RANGE, Some(2)),
+        item(REPEAT_LENGTH, Some(3)),
+    ],
+    picture: None,
+};
+
 /// PATTERN's Keys page: Key on encoder 1, Scale on 2, Chord on 3 and Octave on 4, then the own
 /// shape, which no encoder holds (S13). PADS/KEYS holds its first four items as a strip (S12).
 pub(super) const KEYS: PageDef = PageDef {
@@ -453,8 +467,8 @@ const fn sound_pages(pad: PageDef, engine: PageDef) -> [PageDef; 7] {
 /// there is no sound to copy or to shape, and SOUND has only the Pad page with its Sound item. A
 /// sound selected on no pad has no pad to put a sound on or to copy to, so its Pad page holds
 /// Engine alone, on encoder 3. FX has its Chain page, then a page for each slot in chain order, its
-/// effect's or an empty slot's (S16). PATTERN has its Timing, Bars, Patterns and Keys pages and MIX
-/// its one page.
+/// effect's or an empty slot's (S16). PATTERN has its Timing, Bars, Patterns, Repeat and Keys pages
+/// and MIX its one page.
 pub fn pages(screen: Screen, sound: Option<&Sound>, pad: bool, slots: &[Slot; 6]) -> Pages {
     let pages: &[PageDef] = match screen {
         Screen::Step | Screen::Roll | Screen::Pool | Screen::Project | Screen::Samples => &[],
@@ -511,7 +525,7 @@ pub fn pages(screen: Screen, sound: Option<&Sound>, pad: bool, slots: &[Slot; 6]
                 picture: None,
             },
         ],
-        Screen::Pattern => &[TIMING, BARS, PATTERNS, KEYS],
+        Screen::Pattern => &[TIMING, BARS, PATTERNS, REPEAT_PAGE, KEYS],
     };
     let mut all = [EMPTY_SLOT; MOST_PAGES];
     all[..pages.len()].copy_from_slice(pages);
@@ -586,6 +600,16 @@ mod tests {
                 item(COUNT_IN, Some(3)),
             ]
         );
+    }
+
+    #[test]
+    fn pattern_has_its_repeat_page_before_keys() {
+        let names = pages(Screen::Pattern, None, true, &SLOTS)
+            .iter()
+            .map(|page| page.name)
+            .collect::<std::vec::Vec<_>>();
+
+        assert_eq!(names, ["Timing", "Bars", "Patterns", "Repeat", "Keys"]);
     }
 
     #[test]

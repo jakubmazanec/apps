@@ -88,7 +88,7 @@ fn note(number: usize, word: &str) -> Result<u8, String> {
 }
 
 /// The scene names of the function buttons, at the index of their code.
-const FUNCTION_NAMES: [&str; 22] = [
+const FUNCTION_NAMES: [&str; 23] = [
     "t1",
     "t2",
     "t3",
@@ -111,6 +111,7 @@ const FUNCTION_NAMES: [&str; 22] = [
     "cancel",
     "minus",
     "plus",
+    "repeat",
 ];
 
 const STEP_NAMES: [&str; 16] = [
@@ -742,6 +743,7 @@ mod tests {
             }
         }
         assert_eq!(button_name(Button::PadsKeys), "pads-keys");
+        assert_eq!(button_name(Button::Repeat), "repeat");
         assert_eq!(button_name(Button::Step(0)), "step-1");
         assert_eq!(button_name(Button::Push(3)), "push-4");
         assert_eq!(button_from_name("step-17"), None);
