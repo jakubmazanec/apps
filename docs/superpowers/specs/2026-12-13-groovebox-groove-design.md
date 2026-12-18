@@ -149,6 +149,19 @@ My proposals, approved:
   velocity its repeats had when you let go. STOP ends everything kept running.
 - **With a picker or a question open** REPEAT does nothing, as TEMPO does.
 
+**A kept arpeggio (owner's choice, 2026-12-18):** while a track's arpeggio is kept running, SHIFT +
+REPEAT + any key stops it and starts nothing; the next SHIFT + REPEAT + keys starts a new one.
+
+**The menu way (owner's choice, 2026-12-18):** a Keep line on the REPEAT page. OK on it waits,
+showing "Play to keep", and each pad or key played meanwhile acts as with SHIFT + REPEAT; OK again,
+CANCEL, T1 to T4, PADS/KEYS or another page or screen end the wait.
+
+My calls: a hit repeats while REPEAT is held or its track's REPEAT is on, unless it points under
+CANCEL or COPY, edits a held step or joins a chord shape; a pad held before repeat came on keeps its
+plain note. When repeat goes off, the held pads stop repeating and sound nothing more until let go.
+A hit on a pad already repeating holds that repeat. A kept pad pressed under SHIFT + REPEAT stops
+and sounds nothing. Deleting a sound or opening a project ends its repeats.
+
 ### When repeats fall and how loud they are
 
 - **Timing (owner's choice):** the first hit sounds the moment you press, like any hit. It counts
@@ -160,6 +173,12 @@ My proposals, approved:
   computer keys, every repeat plays at full velocity, as every hit does.
 - **Recording (approved proposal):** each repeat is recorded as an ordinary note at its grid
   position, LENGTH long.
+
+My calls: while stopped, each repeat falls a grid step after the one before at the tempo, every
+second one late by the swing; STOP counts on from the last. Let go of, the repeat sounding plays to
+its LENGTH. A repeat takes the latest pressure, at least 1, and before any the hit's velocity; a
+kept one keeps the velocity it had at its release. Repeats sound on a muted track as live hits do. A
+recorded repeat has no pressure curve.
 
 Rejected: holding TEMPO instead of a new button (TEMPO would get a fourth job, and you could not
 leave repeat on); a Repeat switch only (a single roll in a fill would need switching on and off);
@@ -176,6 +195,8 @@ whole roll late, and quantize then records something else); waiting for the next
   note repeat.
 - **In KEYS mode, SHIFT + REPEAT + keys** keeps that arpeggio running on its own, as a pad keeps
   repeating (approved proposal).
+- **A MIDI keyboard (owner's choice, 2026-12-18)** repeats and arpeggiates as the pads do: in PADS
+  mode a key repeats the pad it plays, in KEYS mode its note joins the arpeggio.
 
 Its settings belong to the track (owner's choice), with these values (approved proposal):
 
@@ -187,7 +208,11 @@ Its settings belong to the track (owner's choice), with these values (approved p
   50%. It applies to note repeat on pads too.
 
 My calls: Up and down plays its top and bottom notes once each turn. A key held alone repeats, with
-its octaves when RANGE is more than 1.
+its octaves when RANGE is more than 1. Each key's chord counts from its lowest note, keys in the
+order pressed, a note two keys share once; RANGE adds the same an octave up for each octave. Chord
+with RANGE plays the held keys, then the same an octave up, a step each. A key pressed or let go
+changes what plays from the next step on, counted from the arpeggio's first step. Keys played with
+REPEAT beside a kept arpeggio run their own.
 
 Rejected: an arpeggiator that breaks up the chords in the pattern as it plays (OP-Z, OP-XY), since
 STEP and ROLL would show the chord instead of what you hear; its own ARP switch per track.

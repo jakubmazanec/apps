@@ -768,6 +768,8 @@ no way to arm and then start at a moment you choose, for example from the cursor
   "Count-in").
 - **Sound and pitch:** in PADS mode the pad's sound at its unchanged pitch; in KEYS mode the
   selected sound at each pitch of the key's chord (the key's pitch with CHORD Off).
+- **Note repeat and the arpeggiator** record each repeat as an ordinary note at its grid position,
+  LENGTH long (Groove).
 - **Velocity** from the hit when VELOCITY is on, full when it is off.
 - **Pressure** as played, and **length** as held: the note's end less its hit, both corrected for
   the output delay (Foundation), so the delay does not change it. A note is at least 1 tick long.
@@ -1071,12 +1073,13 @@ Rejected:
 
 MENU + 9. Its pages, picked with PAGE + step as on every screen:
 
-| PAGE + step | Page     | Main area and strip                                                                                                                                                                   |
-| ----------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1           | TIMING   | TEMPO, GRID, SWING and QUANTIZE, all four on the encoders; holding TEMPO shows this strip from any screen                                                                             |
-| 2           | BARS     | LENGTH and SIGNATURE, both pickers, on encoders 1 and 2; encoders 3 and 4 hold nothing                                                                                                |
-| 3           | PATTERNS | The pattern list; the encoders hold nothing and the strip is empty; SWITCH, COPY, PASTE, CLEAR and DELETE are in a pattern's picker                                                   |
-| 4           | KEYS     | KEY, SCALE, CHORD and OCTAVE on encoders 1 to 4, then the shape, which no encoder holds (Groove's "Where key, scale and chord are set"); PAGE + 4 until REPEAT's page comes before it |
+| PAGE + step | Page     | Main area and strip                                                                                                                          |
+| ----------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1           | TIMING   | TEMPO, GRID, SWING and QUANTIZE, all four on the encoders; holding TEMPO shows this strip from any screen                                    |
+| 2           | BARS     | LENGTH and SIGNATURE, both pickers, on encoders 1 and 2; encoders 3 and 4 hold nothing                                                       |
+| 3           | PATTERNS | The pattern list; the encoders hold nothing and the strip is empty; SWITCH, COPY, PASTE, CLEAR and DELETE are in a pattern's picker          |
+| 4           | REPEAT   | REPEAT, a switch OK flips; GRID, MODE, RANGE and LENGTH on encoders 1 to 4; then Keep, which no encoder holds (Groove's "The REPEAT button") |
+| 5           | KEYS     | KEY, SCALE, CHORD and OCTAVE on encoders 1 to 4, then the shape, which no encoder holds (Groove's "Where key, scale and chord are set")      |
 
 - **The list** starts with NEW, as PROJECT's does, then every pattern. Empty patterns are marked,
   and so are the one playing, the one waiting and, while stopped, the current one (Look).

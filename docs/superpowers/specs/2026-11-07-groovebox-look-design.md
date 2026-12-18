@@ -251,12 +251,13 @@ its encoder holds, when it holds one: name at the left, value at the right, 3 px
 bar under them; 19 px in all, at the bottom of every screen. An empty cell draws nothing, and where
 the encoders hold nothing (a list screen, a picker, a question) all four are empty; the line and the
 19 px stay, so the main area never changes height **(owner's choice)**. The NOTE strip (Pitch,
-Velocity, Length, Position), the timing strip (Tempo, Grid, Swing, Quantize) and the keys strip
-(Key, Scale, Chord, Octave) while PADS/KEYS is held are the same cells with other items. Where the
-held notes differ, a NOTE strip value is a range: the lowest and the highest joined by an en dash,
-such as "C3–E3", "60–100", "1/16–1/8" and "−1–+2", the minus being the signed values' minus sign.
-The bar under a single Pitch or Velocity fills by its value out of 127; under a range, under Length
-and under Position it is the bare track (`note-strip.png`).
+Velocity, Length, Position), the timing strip (Tempo, Grid, Swing, Quantize), the keys strip (Key,
+Scale, Chord, Octave) while PADS/KEYS is held and the repeat strip (Grid, Mode, Range, Length) while
+REPEAT is held are the same cells with other items. Where the held notes differ, a NOTE strip value
+is a range: the lowest and the highest joined by an en dash, such as "C3–E3", "60–100", "1/16–1/8"
+and "−1–+2", the minus being the signed values' minus sign. The bar under a single Pitch or Velocity
+fills by its value out of 127; under a range, under Length and under Position it is the bare track
+(`note-strip.png`).
 
 ![STEP while a step is held](./2026-11-07-groovebox-look/note-strip.png)
 ![STEP while TEMPO is held](./2026-11-07-groovebox-look/timing-strip.png)
@@ -476,17 +477,19 @@ shows the filter's curve with a faint line at the cutoff. Richer graphics come l
   and on an old-format one, Copy on an old-format one and Delete on the open project, and every
   action does nothing while a switch, a copy or a delete runs, or after storage failed while
   opening, when nothing is saved until the next start.
-- **PATTERN**: four pages, Timing, Bars, Patterns and Keys (headers "Pattern Timing", "Pattern
-  Bars", "Pattern Patterns" and "Pattern Keys"); Timing, PAGE + 1, holds Tempo on encoder 1, Grid on
-  2, Swing on 3 and Quantize on 4, a switch that OK flips; Bars, PAGE + 2, holds Length on 1 and
-  Signature on 2; the Patterns page, PAGE + 3, has no items and an empty strip. It lists New, then
-  "Pattern 1" and so on, each with a dim label at the right, its parts two spaces apart
-  (`4 bars  120 notes  playing`, `1 bar  1 note  queued`, `empty`): the bars and note count, or
-  "empty" for a pattern with no notes, whose whole row is dim; then "playing" for the playing
-  pattern while playing, "queued" for the waiting one or "current" for the current one while stopped
-  **(owner's choice)**. It shows 16 rows at a time, New and 15 patterns at the top, and scrolls as
-  POOL does (`pattern-patterns.png`). Keys, PAGE + 4 until REPEAT's page comes before it, holds Key
-  on encoder 1, Scale on 2, Chord on 3 and Octave on 4, then Shape, which no encoder holds.
+- **PATTERN**: five pages, Timing, Bars, Patterns, Repeat and Keys (headers "Pattern Timing",
+  "Pattern Bars", "Pattern Patterns", "Pattern Repeat" and "Pattern Keys"); Timing, PAGE + 1, holds
+  Tempo on encoder 1, Grid on 2, Swing on 3 and Quantize on 4, a switch that OK flips; Bars, PAGE +
+  2, holds Length on 1 and Signature on 2; the Patterns page, PAGE + 3, has no items and an empty
+  strip. It lists New, then "Pattern 1" and so on, each with a dim label at the right, its parts two
+  spaces apart (`4 bars  120 notes  playing`, `1 bar  1 note  queued`, `empty`): the bars and note
+  count, or "empty" for a pattern with no notes, whose whole row is dim; then "playing" for the
+  playing pattern while playing, "queued" for the waiting one or "current" for the current one while
+  stopped **(owner's choice)**. It shows 16 rows at a time, New and 15 patterns at the top, and
+  scrolls as POOL does (`pattern-patterns.png`). Repeat, PAGE + 4, holds Repeat, a switch that OK
+  flips, Grid on encoder 1, Mode on 2, Range on 3 and Length on 4, then Keep, which no encoder
+  holds: "None", "3 running" or "Play to keep". Keys, PAGE + 5, holds Key on encoder 1, Scale on 2,
+  Chord on 3 and Octave on 4, then Shape, which no encoder holds.
 - **SAMPLES**: the library by folder, in the sample picker's order, with a folder as its name and
   "/" and a file as its stored name with ".wav", its length and size dim at the right; a file
   start-up could not load in red with "not loaded". Inside a folder a dim line names the folder and
@@ -516,8 +519,8 @@ identical. CPU cost is tracked by instruction counts in fixed scenes in the test
 **(owner's choice)** The owner composed the layout from a survey of 33 devices; layout D was only
 the starting arrangement. 321 × 128 mm:
 
-- **Top left**: the volume encoder; under it one row REC, PLAY, STOP, TEMPO, level with the right
-  section's lower key row.
+- **Top left**: the volume encoder; under it one row REC, PLAY, STOP, TEMPO, REPEAT, level with the
+  right section's lower key row.
 - **Top middle**: the display, centred between the two sections.
 - **Top right**: the four encoders in a row (25 mm pitch), which mirrors the strip's four cells;
   under them two rows of keys: T1, T2, T3, T4, PADS/KEYS; ROLL, MENU, PAGE, COPY, SHIFT.
@@ -526,7 +529,7 @@ the starting arrangement. 321 × 128 mm:
   above CANCEL so that CANCEL + pad is a one-hand gesture for the right-hand pads. The keys of the
   browser's panel label the arrows ▲ ▼ ◄ ►, the four triangles text fonts carry together, since ◀
   and ▶ come from the emoji block and fall back to another font **(owner's choice)**.
-- **No STEP button**: STEP is MENU + 1 only. ROLL keeps its button. 22 function buttons, the four
+- **No STEP button**: STEP is MENU + 1 only. ROLL keeps its button. 23 function buttons, the four
   encoders with push switches, the volume encoder, 16 steps and 12 pads.
 
 ![The panel](./2026-11-07-groovebox-look/panel.png)
@@ -545,17 +548,18 @@ free, so nothing may depend on it. The EP-133 lights only its pads and group key
 everything else on its display; this device does the same, lighting only what the screen cannot show
 while the eyes are on the hands.
 
-| Light           | On                                                                                                                                                                                                                                                                                       |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| T1–T4           | the selected track; a muted track blinks slowly, selected or not                                                                                                                                                                                                                         |
-| REC             | blinking with the beat while armed, lit while recording                                                                                                                                                                                                                                  |
-| PLAY            | while playing                                                                                                                                                                                                                                                                            |
-| TEMPO           | while the metronome is on                                                                                                                                                                                                                                                                |
-| ROLL            | while ROLL is the screen                                                                                                                                                                                                                                                                 |
-| PADS/KEYS       | in Keys mode                                                                                                                                                                                                                                                                             |
-| Step buttons    | where the selected sound has a note in the shown page; the step under the music flipped for its sixteenth; steps past a short bar's end off. SHIFT held: patterns 1–16, lit with notes, the playing one lit, the queued one blinking. MENU or PAGE held: the screens or pages that exist |
-| Pads            | the selected pad (pad 1, the key's root, in Keys mode); a pad is also lit while one of its notes is on: from a hit to its release and from a sequencer note's start to its end. CANCEL or COPY deciding what a pad does: the pads that would be erased or copied blink, with the beat    |
-| Everything else | no light: STOP, SHIFT, MENU, PAGE, COPY, the arrows, OK, CANCEL, − and +                                                                                                                                                                                                                 |
+| Light           | On                                                                                                                                                                                                                                                                                                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1–T4           | the selected track; a muted track blinks slowly, selected or not                                                                                                                                                                                                                                                                                     |
+| REC             | blinking with the beat while armed, lit while recording                                                                                                                                                                                                                                                                                              |
+| PLAY            | while playing                                                                                                                                                                                                                                                                                                                                        |
+| TEMPO           | while the metronome is on                                                                                                                                                                                                                                                                                                                            |
+| REPEAT          | while the current track's REPEAT is on                                                                                                                                                                                                                                                                                                               |
+| ROLL            | while ROLL is the screen                                                                                                                                                                                                                                                                                                                             |
+| PADS/KEYS       | in Keys mode                                                                                                                                                                                                                                                                                                                                         |
+| Step buttons    | where the selected sound has a note in the shown page; the step under the music flipped for its sixteenth; steps past a short bar's end off. SHIFT held: patterns 1–16, lit with notes, the playing one lit, the queued one blinking. MENU or PAGE held: the screens or pages that exist                                                             |
+| Pads            | the selected pad (pad 1, the key's root, in Keys mode); a pad is also lit while one of its notes is on: from a hit to its release and from a sequencer note's start to its end. CANCEL or COPY deciding what a pad does: the pads that would be erased or copied blink, with the beat. A kept pad, or a key of a kept arpeggio, blinks with the beat |
+| Everything else | no light: STOP, SHIFT, MENU, PAGE, COPY, the arrows, OK, CANCEL, − and +                                                                                                                                                                                                                                                                             |
 
 The slow blink is once a second: half a second on, half a second off, at any tempo and while stopped
 **(owner's choice)**. It counts from sample 0 of the audio clock and is on for the first half of
@@ -598,8 +602,8 @@ stamp. The core decides taps and holds; the shell never does.
   - **The browser view**, the default, is made for playing in the browser. It is not the device's
     arrangement: the same controls with the same labels, behaviour and computer keys, arranged to
     fit the window. Its blocks are the screen; the four encoders, one under each of the screen's
-    four strip cells; three rows of eight keys (T1, T2, T3, T4, PADS/KEYS, ROLL, a free cell and VOL
-    as a smaller knob; REC, PLAY, STOP, TEMPO, −, ▲, + and OK; MENU, PAGE, COPY, SHIFT, ◄, ▼, ► and
+    four strip cells; three rows of eight keys (T1, T2, T3, T4, PADS/KEYS, ROLL, REPEAT and VOL as a
+    smaller knob; REC, PLAY, STOP, TEMPO, −, ▲, + and OK; MENU, PAGE, COPY, SHIFT, ◄, ▼, ► and
     CANCEL), so OK stays above CANCEL; the 16 steps in two rows of eight; the 12 pads in two rows of
     six; then the row with the status line and the buttons. The rows of keys, steps and pads go
     under the screen and its encoders (a phone held upright) or in a column beside them (a phone
@@ -655,10 +659,10 @@ stamp. The core decides taps and holds; the shell never does.
   - steps on 1–8 and Q–I;
   - T1–T4 on O, P, `[` and `]`, and PADS/KEYS on `\`;
   - ROLL on K, MENU on L, PAGE on `;`, COPY on `'` and SHIFT on either Shift key;
-  - PLAY on Space, REC on `,`, STOP on `.` and TEMPO on `/`;
+  - PLAY on Space, REC on `,`, STOP on `.`, TEMPO on `/` and REPEAT on A;
   - OK on Enter; CANCEL on Escape; − and + on the − and = keys and on the numpad's − and +; the
     arrows on the arrow keys;
-  - no encoder keys. Free: A, F, 9, 0, the backtick and Tab.
+  - no encoder keys. Free: F, 9, 0, the backtick and Tab.
 
   A key with Ctrl, Alt or Meta held is ignored, and only mapped keys lose their browser default. Key
   repeat is ignored, so a held key is one press. Every combination works, since keys can be held

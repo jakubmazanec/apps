@@ -85,8 +85,8 @@ the tempo, KEY and SCALE (Groove), time signature and QUANTIZE; the master level
 number **(owner's choice, 2026-12-05)**.
 
 **A track** holds its 12 pads, its selected sound, pad mode and octave, its six effect slots (each a
-type and its parameters), its level, its mute and its GRID, SWING, CHORD and own chord shape
-(Groove), saved in the track's pairs.
+type and its parameters), its level, its mute and its GRID, SWING, REPEAT, MODE, RANGE, LENGTH,
+CHORD and own chord shape (Groove), saved in the track's pairs.
 
 **A sound** has a number that is unique within the project and never reused while the project lives,
 even after a delete **(my call)**, so a number in any file or on any screen only ever meant one
@@ -558,9 +558,10 @@ at once with the number after it. The number is written inside the project file 
 writes its own number there, not the one it was copied from. The project file holds the pool, the
 pads, each track's effects, mix and GRID, tempo, KEY and SCALE, signature, QUANTIZE, the master
 level and each pattern's record: internal number, position, length, "changed" and note count. Each
-track's SWING, CHORD and own chord shape are saved beside its GRID (Groove). It is a few kilobytes;
-a pattern file is 16 bytes per note plus its curves. The PROJECT screen is drawn from the folder
-names and the start of each project file; a name chunk is reserved for typed names later.
+track's SWING, REPEAT, MODE, RANGE, LENGTH, CHORD and own chord shape are saved beside its GRID
+(Groove). It is a few kilobytes; a pattern file is 16 bytes per note plus its curves. The PROJECT
+screen is drawn from the folder names and the start of each project file; a name chunk is reserved
+for typed names later.
 
 ### Saving
 

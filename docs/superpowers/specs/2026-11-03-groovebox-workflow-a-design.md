@@ -75,7 +75,7 @@ The panel has these controls:
   arrows. There is no STEP button: STEP is MENU + 1 (Look).
 - **MENU, PAGE and COPY,** three more. COPY is Workflow B's.
 - **OK, CANCEL, − and + (owner's choice),** four buttons next to the arrows. That makes 22 function
-  buttons.
+  buttons, and Groove's REPEAT a 23rd.
 - **Four encoders with push switches (owner's choice).** The core sees each push switch as a button.
 - **A fifth encoder for the volume (owner's choice),** without a push switch.
 - **16 step buttons and 12 pads.**
@@ -210,8 +210,8 @@ Where the controls sit on the panel is the Look spec's job.
   are recorded when recording, but do not select: a new selection would change what the picker is
   for. PLAY, STOP and REC work, SHIFT + T1–T4 mutes and unmutes, and the volume encoder sets the
   output volume. Every other control does nothing until the picker or question is closed: T1–T4 on
-  their own, MENU, PAGE, ROLL, PADS/KEYS, TEMPO, COPY, the step buttons and every other combination.
-  They do not close the picker and do not answer the question.
+  their own, MENU, PAGE, ROLL, PADS/KEYS, TEMPO, REPEAT, COPY, the step buttons and every other
+  combination. They do not close the picker and do not answer the question.
 
 Rejected: buttons that lead elsewhere closing the picker the way CANCEL does (a stray press would
 throw the choice away, and would answer a question "no" without saying so) and pads and keys going
@@ -600,34 +600,37 @@ one level of undo and redo, SHIFT + CANCEL.
 - **Pressure (owner's choice).** Pads and MIDI deliver each pad's pressure as it changes, and a note
   keeps its pressure curve, recorded with the note. Nothing in part 1 plays it yet; it waits for
   modulation. MIDI channel aftertouch, one value for the whole keyboard, applies to every held pad.
-  Pressure is recorded whatever the VELOCITY switch says.
+  Pressure is recorded whatever the VELOCITY switch says. With REPEAT, pressure sets each repeat's
+  velocity (Groove).
 
 ## Actions and bindings
 
 The starting bindings, written in code (Foundation) and expected to change:
 
-| Control                     | Action                                                                                                                          |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| T1–T4                       | Select the track                                                                                                                |
-| SHIFT + T1–T4               | Mute or unmute the track                                                                                                        |
-| PADS/KEYS                   | Switch the current track's pad mode, when you let go; held, shows KEY, SCALE, CHORD and OCTAVE on encoders 1 to 4               |
-| ROLL                        | Show that screen                                                                                                                |
-| MENU held + step _n_        | Show screen _n_                                                                                                                 |
-| PAGE held + step _n_        | Show page _n_ of the current screen                                                                                             |
-| Arrows                      | Move the cursor; in pickers, up and down a row, left and right a page; on STEP and ROLL, Workflow B's                           |
-| OK                          | Use the item under the cursor; in a picker, choose; in a question, yes                                                          |
-| CANCEL                      | Back out: close a picker, go up a folder; in a question, no; on STEP and ROLL, Workflow B's                                     |
-| − and +                     | Change the value under the cursor by one click; in a picker, move one row                                                       |
-| SHIFT + − or +              | The same, 16 times finer for smooth values                                                                                      |
-| PADS/KEYS held + up or down | Octave up or down, in KEYS mode                                                                                                 |
-| SHIFT + up or down          | On STEP and ROLL, Workflow B's                                                                                                  |
-| Encoders 1–4, turn          | Change the items they hold on the page, shown in the strip; nothing in a picker or a question                                   |
-| SHIFT + encoder turn        | The same, 16 times finer for smooth values                                                                                      |
-| Encoder press               | OK on the item it holds; nothing in a picker or a question                                                                      |
-| Volume encoder              | Output volume                                                                                                                   |
-| Pads                        | PADS mode: play and select; KEYS mode: play the selected sound's note or chord; under a held step, CANCEL or COPY, Workflow B's |
-| Step buttons                | Workflow B's, unless MENU or PAGE is held                                                                                       |
-| REC, PLAY, STOP, TEMPO      | Workflow B's                                                                                                                    |
+| Control                     | Action                                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1–T4                       | Select the track                                                                                                                            |
+| SHIFT + T1–T4               | Mute or unmute the track                                                                                                                    |
+| PADS/KEYS                   | Switch the current track's pad mode, when you let go; held, shows KEY, SCALE, CHORD and OCTAVE on encoders 1 to 4                           |
+| ROLL                        | Show that screen                                                                                                                            |
+| MENU held + step _n_        | Show screen _n_                                                                                                                             |
+| PAGE held + step _n_        | Show page _n_ of the current screen                                                                                                         |
+| Arrows                      | Move the cursor; in pickers, up and down a row, left and right a page; on STEP and ROLL, Workflow B's                                       |
+| OK                          | Use the item under the cursor; in a picker, choose; in a question, yes                                                                      |
+| CANCEL                      | Back out: close a picker, go up a folder; in a question, no; on STEP and ROLL, Workflow B's                                                 |
+| − and +                     | Change the value under the cursor by one click; in a picker, move one row                                                                   |
+| SHIFT + − or +              | The same, 16 times finer for smooth values                                                                                                  |
+| PADS/KEYS held + up or down | Octave up or down, in KEYS mode                                                                                                             |
+| SHIFT + up or down          | On STEP and ROLL, Workflow B's                                                                                                              |
+| Encoders 1–4, turn          | Change the items they hold on the page, shown in the strip; nothing in a picker or a question                                               |
+| SHIFT + encoder turn        | The same, 16 times finer for smooth values                                                                                                  |
+| Encoder press               | OK on the item it holds; nothing in a picker or a question                                                                                  |
+| Volume encoder              | Output volume                                                                                                                               |
+| Pads                        | PADS mode: play and select; KEYS mode: play the selected sound's note or chord; under a held step, CANCEL or COPY, Workflow B's             |
+| Step buttons                | Workflow B's, unless MENU or PAGE is held                                                                                                   |
+| REC, PLAY, STOP, TEMPO      | Workflow B's                                                                                                                                |
+| REPEAT                      | Repeat the pads while held; a tap switches the current track's REPEAT; held, shows GRID, MODE, RANGE and LENGTH on encoders 1 to 4 (Groove) |
+| SHIFT + REPEAT + pads       | Keep them repeating, or stop them (Groove)                                                                                                  |
 
 Workflow B uses SHIFT + left or right to jump a page, SHIFT + CANCEL to undo, SHIFT + step to switch
 patterns and SHIFT + COPY to paste. SHIFT + OK, SHIFT + pad and SHIFT + encoder press stay free:
@@ -635,8 +638,8 @@ SHIFT + OK and SHIFT + an encoder press do nothing, and a pad hit with SHIFT hel
 other, since pads always play (Workflow B).
 
 A button that also does something while held acts as a tap only when you let go, and only if the
-press was short and no other control was used meanwhile: CANCEL, COPY, TEMPO, PADS/KEYS and the step
-buttons (Workflow B).
+press was short and no other control was used meanwhile: CANCEL, COPY, TEMPO, REPEAT, PADS/KEYS and
+the step buttons (Workflow B).
 
 **When a combination acts (owner's choice).**
 
@@ -649,7 +652,8 @@ buttons (Workflow B).
 **Other controls under MENU or PAGE (owner's choice).**
 
 - Steps switch to their screen or page. A dark step does nothing, and neither does its release.
-- Pads play and select. T1–T4, SHIFT + T1–T4, PLAY, STOP, REC, TEMPO and the volume act as usual.
+- Pads play and select. T1–T4, SHIFT + T1–T4, PLAY, STOP, REC, TEMPO, REPEAT and the volume act as
+  usual.
 - The arrows, OK, CANCEL, − and +, encoders 1–4 (turn and push), ROLL, PADS/KEYS and COPY are
   dropped, press and release alike.
 - Of MENU and PAGE the first one pressed counts; the other works only after its own release and a
