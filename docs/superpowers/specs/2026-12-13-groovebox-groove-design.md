@@ -236,8 +236,8 @@ its notes and its length).
   exactly the note pressed, as on the EP-133, whatever the key, scale and CHORD. They change only
   the pads, and a shape is stored from the pads only.
 - **A chord key acts as its whole chord (owner's choice, 2026-12-18):** a step tap enters the last
-  chord played, a held step + chord key adds the chord or takes its notes off if any of them is
-  there, and CANCEL + chord key clears or erases the chord's notes.
+  chord played; a held step + chord key adds the chord or takes its notes off if any of them is
+  there; CANCEL + chord key clears or erases the chord's notes.
 - My calls: the keys pressed while a shape is stored sound alone and record as any hit; a key that
   would make the shape span more than 30 semitones or hold more than 12 notes sounds but does not
   join.

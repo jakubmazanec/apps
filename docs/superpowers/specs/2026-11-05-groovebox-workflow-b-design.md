@@ -868,8 +868,8 @@ memory and work.
   fixed without stopping. A pad whose sound has no notes on the track starts no erase; in KEYS mode
   a key starts one whenever the selected sound has notes on the track, and it erases only the
   pitches of that key's chord.
-  - **The sound goes silent at the hit:** the track starts none of that sound's notes, or of that
-    pitch in KEYS mode, from then on. Notes already sounding ring out.
+  - **The sound goes silent at the hit:** the track starts none of that sound's notes, or of the
+    pitches of that key's chord in KEYS mode, from then on. Notes already sounding ring out.
   - **A note leaves the screen as it goes silent (owner's choice).** STEP, ROLL and the step lights
     stop showing each note as the music reaches it, and the notes it has not reached yet stay. The
     notes go from the pattern when the erase ends or at a jump, and none of them comes back on the
@@ -896,8 +896,8 @@ memory and work.
   played, selected or recorded.
   - **The question opens at the hit and stays open after CANCEL goes up (owner's choice).** OK
     clears; a new tap of CANCEL keeps.
-  - **A sound, or in KEYS mode a pitch, with no notes there asks nothing,** and nothing happens
-    (owner's choice).
+  - **A sound, or in KEYS mode a chord's pitches, with no notes there asks nothing,** and nothing
+    happens (owner's choice).
 - **Hold CANCEL and T1–T4:** the question "Clear T2?" asks whether that track's notes in the pattern
   go, playing or not. The track button is taken: the current track stays, as with SHIFT. A track
   with no notes asks nothing. It opens "Can't undo. Clear T2?" only when the notes are too big to
