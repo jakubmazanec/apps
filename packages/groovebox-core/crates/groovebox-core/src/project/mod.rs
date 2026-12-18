@@ -1,10 +1,11 @@
 use crate::budget;
+use crate::keys::Keyboard;
 use crate::param::{
-    ATTACK, BP, CHOKE_GROUP, CUTOFF, DECAY, ENVELOPE_AMOUNT, Entry, FILTER_DECAY, FINE_TUNE, GLIDE,
-    GLIDE_TIME, LEGATO, LEVEL, LP_12, MASTER_LEVEL, MODE, MONO, NOISE_LEVEL, ONE_SHOT,
-    OSCILLATOR_2_FINE_TUNE, OSCILLATOR_2_INTERVAL, OSCILLATOR_2_LEVEL, OVERLAPPING, PITCH_AMOUNT,
-    PITCH_DECAY, PLAY_MODE, PULSE, RELEASE, RESONANCE, SHAPE, SINE, SPREAD, SUB_LEVEL, SUPERSAW,
-    SUSTAIN, TRANSPOSE, TRIANGLE, TRIGGER, WAVE,
+    ATTACK, BP, CHOKE_GROUP, CHORD, CUTOFF, DECAY, ENVELOPE_AMOUNT, Entry, FILTER_DECAY, FINE_TUNE,
+    GLIDE, GLIDE_TIME, LEGATO, LEVEL, LP_12, MASTER_LEVEL, MODE, MONO, NOISE_LEVEL, ONE_SHOT,
+    OSCILLATOR_2_FINE_TUNE, OSCILLATOR_2_INTERVAL, OSCILLATOR_2_LEVEL, OVERLAPPING, OWN_SHAPE,
+    PITCH_AMOUNT, PITCH_DECAY, PLAY_MODE, PULSE, RELEASE, RESONANCE, SHAPE, SINE, SPREAD,
+    SUB_LEVEL, SUPERSAW, SUSTAIN, TRANSPOSE, TRIANGLE, TRIGGER, WAVE,
 };
 use crate::store::Tree;
 use pool::{Pool, SOUND_DEFAULTS, SOUND_VALUES, Sound, SoundNumber};
@@ -246,6 +247,18 @@ impl Project {
     /// `Track::put` on the current track.
     pub fn put(&mut self, pad: u8, sound: Option<SoundNumber>) {
         self.tracks[usize::from(self.track)].put(pad, sound);
+    }
+
+    /// What the pads of track `track` play in KEYS mode.
+    pub fn keyboard(&self, track: u8) -> Keyboard {
+        let track = &self.tracks[usize::from(track)];
+        // CHORD is 0 to 3 and OWN_SHAPE at least 1, so they fit.
+        Keyboard {
+            root: 12 * (track.octave + 1) + self.key,
+            scale: self.scale,
+            chord: track.value(CHORD.id) as u8,
+            shape: track.value(OWN_SHAPE.id) as u32,
+        }
     }
 
     /// How many pads hold `sound`, on every track.
@@ -833,5 +846,25 @@ mod tests {
         for track in [0, 1, 3] {
             assert_eq!(project.tracks[track], Track::new());
         }
+    }
+
+    #[test]
+    fn a_tracks_keyboard_takes_the_projects_key_and_scale() {
+        let mut project = Box::new(NEW);
+        project.key = 9;
+        project.scale = 2;
+        project.tracks[1].octave = 3;
+        project.tracks[1].set(CHORD.id, 1);
+        project.tracks[1].set(OWN_SHAPE.id, 137);
+
+        assert_eq!(
+            project.keyboard(1),
+            Keyboard {
+                root: 57,
+                scale: 2,
+                chord: 1,
+                shape: 137
+            }
+        );
     }
 }

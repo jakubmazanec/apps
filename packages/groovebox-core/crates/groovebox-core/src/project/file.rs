@@ -9,6 +9,7 @@ use crate::control::bars::LENGTHS;
 use crate::format::{
     Bad, HEADER, Reader, Tag, Writer, put_chunk, put_file, read_chunks, write_header,
 };
+use crate::keys::CHORD_NOTES;
 use crate::label::Label;
 use crate::library::Library;
 use crate::param::{Curve, ENTRIES, Entry, KEY, OWN_SHAPE, ParamId, QUANTIZE, SCALE, Scope, TEMPO};
@@ -263,9 +264,9 @@ pub fn read_project(project: &mut Project, tag: Tag, content: &[u8]) -> Result<(
                 track.put(pad, sound);
             }
             take_pairs(content.0, Scope::Track, |id, value| track.set(id, value))?;
-            // A shape's lowest note is bit 0, and a chord holds at most 12 notes.
+            // A shape's lowest note is bit 0, and a chord holds at most `CHORD_NOTES` notes.
             let shape = track.value(OWN_SHAPE.id);
-            if shape & 1 == 0 || shape.count_ones() > 12 {
+            if shape & 1 == 0 || shape.count_ones() as usize > CHORD_NOTES {
                 return Err(Bad::Damaged);
             }
         }
