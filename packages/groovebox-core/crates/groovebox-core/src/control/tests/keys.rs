@@ -819,6 +819,44 @@ fn while_asked_the_shape_names_the_keys_joined_and_afterwards_reads_from_c() {
 }
 
 #[test]
+fn in_pads_mode_the_wait_plays_the_pads_as_keys() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = rig.synth_on(0);
+    // So that the tap of PADS/KEYS in `ask_for_a_shape` leaves the track in PADS mode.
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+    ask_for_a_shape(&mut rig);
+    for (at, pad) in [(110, 0), (120, 3), (130, 7)] {
+        rig.hit(at, pad, 100);
+    }
+    for (at, pad) in [(140, 0), (150, 3), (160, 7)] {
+        rig.release(at, pad);
+    }
+    rig.step(170);
+
+    assert_eq!(
+        rig.sent(),
+        [
+            message(0, 110, note_on(0, 0, sound, 60, 100)),
+            message(1, 120, note_on(1, 0, sound, 63, 100)),
+            message(2, 130, note_on(2, 0, sound, 67, 100)),
+            message(3, 140, note_off(0)),
+            message(4, 150, note_off(1)),
+            message(5, 160, note_off(2)),
+            set_on_t1(6, 160, OWN_SHAPE.id, 137),
+            set_on_t1(7, 160, CHORD.id, 3),
+        ]
+    );
+    assert_eq!(rig.track().selected_pad, Some(0));
+    assert_eq!(rig.track().mode, PadMode::Pads);
+
+    rig.hit(200, 5, 100);
+    rig.step(210);
+
+    assert_eq!(rig.track().selected_pad, Some(5));
+}
+
+#[test]
 fn with_no_sound_the_wait_still_ends_when_the_last_pad_comes_up() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);

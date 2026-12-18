@@ -258,7 +258,8 @@ played to hear a new key would have replaced the shape.
   way. My call: that chord is every key pressed from the first key down until all keys are up.
 - My calls: OCTAVE turns in either pad mode. The shape reads as its notes counted from C ("C E G").
   The menu way's wait shows "Play a chord"; OK on the shape again, CANCEL, T1 to T4, PADS/KEYS or
-  another page or screen end it without storing.
+  another page or screen end it without storing. In PADS mode the wait plays the pads as keys and
+  the track stays in PADS mode **(owner's choice, 2026-12-18)**.
 
 ## Step extras
 

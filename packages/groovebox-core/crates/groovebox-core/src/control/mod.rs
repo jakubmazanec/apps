@@ -1463,10 +1463,11 @@ impl Control {
     /// sound's `note_engine`. With a step held and no picker, question or NOTE panel open, what
     /// sounds also goes in or out of each held step's notes (`toggle_held`, S15), and that uses the
     /// held buttons, a MIDI note too; otherwise its note records what it plays while REC is on
-    /// (`take`, S9). In KEYS mode with no picker, question or NOTE panel open and no step held,
-    /// while a shape is being stored (`shaping`) a pad plays its key's note alone, which joins the
-    /// keys unless the shape would grow too wide or too full (`Chord::with`, S15). A MIDI note never
-    /// joins (S10).
+    /// (`take`, S9). With no picker, question or NOTE panel open and no step held, while a shape is
+    /// being stored (`shaping`) a pad is a key as in KEYS mode, in PADS mode too, where it selects
+    /// nothing and the track stays in PADS mode: it plays its key's note alone, which joins the keys
+    /// unless the shape would grow too wide or too full (`Chord::with`, S15), and past B8 it does
+    /// nothing. A MIDI note never joins (S10).
     #[expect(
         clippy::too_many_arguments,
         reason = "a hit writes the message queue, the version queue and the note memory"
@@ -1519,19 +1520,22 @@ impl Control {
             || self.view.note_panel.is_some();
         let held = holder == Some(Holder::Steps);
         let selecting = !open && !held;
+        let mut mode = self.track().mode;
         if selecting
             && matches!(source, Source::Pad(_))
-            && self.track().mode == PadMode::Keys
             && let Some(joined) = &mut self.shaping
-            && let Some(Chord { pitch, .. }) = key
         {
+            let Some(Chord { pitch, .. }) = key else {
+                return;
+            };
             *joined = Some(joined.map_or(Chord::note(pitch), |chord| {
                 chord.with(pitch).unwrap_or(chord)
             }));
             key = Some(Chord::note(pitch));
+            mode = PadMode::Keys;
         }
         let track = self.track_mut();
-        let (pad, key, sound) = match track.mode {
+        let (pad, key, sound) = match mode {
             PadMode::Pads => {
                 if selecting {
                     track.select(pad);
