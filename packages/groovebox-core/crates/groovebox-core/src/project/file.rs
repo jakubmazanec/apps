@@ -11,7 +11,7 @@ use crate::format::{
 };
 use crate::label::Label;
 use crate::library::Library;
-use crate::param::{Curve, ENTRIES, Entry, ParamId, QUANTIZE, Scope, TEMPO};
+use crate::param::{Curve, ENTRIES, Entry, KEY, OWN_SHAPE, ParamId, QUANTIZE, SCALE, Scope, TEMPO};
 use crate::storage::Path;
 use crate::store::Tree;
 
@@ -95,6 +95,10 @@ pub fn write_project(
                             project.tempo as i32
                         } else if id == QUANTIZE.id {
                             i32::from(project.quantize)
+                        } else if id == KEY.id {
+                            i32::from(project.key)
+                        } else if id == SCALE.id {
+                            i32::from(project.scale)
                         } else {
                             project.master
                         }
@@ -208,6 +212,11 @@ pub fn read_project(project: &mut Project, tag: Tag, content: &[u8]) -> Result<(
                     project.tempo = value as u32;
                 } else if id == QUANTIZE.id {
                     project.quantize = value != 0;
+                } else if id == KEY.id {
+                    // A list's value is one of its keys, 0 to 11, so it fits.
+                    project.key = value as u8;
+                } else if id == SCALE.id {
+                    project.scale = value as u8;
                 } else {
                     project.master = value;
                 }
@@ -254,6 +263,11 @@ pub fn read_project(project: &mut Project, tag: Tag, content: &[u8]) -> Result<(
                 track.put(pad, sound);
             }
             take_pairs(content.0, Scope::Track, |id, value| track.set(id, value))?;
+            // A shape's lowest note is bit 0, and a chord holds at most 12 notes.
+            let shape = track.value(OWN_SHAPE.id);
+            if shape & 1 == 0 || shape.count_ones() > 12 {
+                return Err(Bad::Damaged);
+            }
         }
         b"SLOT" => {
             let track = project
@@ -331,7 +345,8 @@ mod tests {
     use crate::format::{dump, read_header, take_chunk};
     use crate::library::FileId;
     use crate::param::{
-        CUTOFF, DELAY_TIME, GRID, LEVEL, MUTE, REVERB_LEVEL, SWING, TRACK_LEVEL, VELOCITY,
+        CHORD, CUTOFF, DELAY_TIME, GRID, LEVEL, MUTE, OWN_SHAPE, REVERB_LEVEL, SWING, TRACK_LEVEL,
+        VELOCITY,
     };
     use crate::project::track::Slot;
     use std::boxed::Box;
@@ -415,12 +430,16 @@ mod tests {
         project.tracks[3].set(MUTE.id, 1);
         project.tracks[1].set(GRID.id, 640);
         project.tracks[1].set(SWING.id, 70);
+        project.tracks[2].set(CHORD.id, 1);
+        project.tracks[2].set(OWN_SHAPE.id, 137);
         project.tracks[1].slots[4] = Slot::new(Effect::Reverb);
         project.tracks[1].slots[4].set(REVERB_LEVEL.id, 777);
         project.tracks[0].slots[0].set(DELAY_TIME.id, 1_920);
         project.tempo = 9_050;
         project.master = 1_234;
         project.quantize = false;
+        project.key = 9;
+        project.scale = 2;
         project.signature = Signature { beats: 7, unit: 8 };
         project.next_number = 40;
         project.list.push(16);
@@ -558,6 +577,53 @@ mod tests {
         assert_eq!(project.tracks[2].value(MUTE.id), 1);
         assert_eq!(project.tracks[2].value(GRID.id), 480);
         assert_eq!(project.tracks[2].value(SWING.id), 50);
+        assert_eq!(project.tracks[2].value(CHORD.id), 0);
+        assert_eq!(project.tracks[2].value(OWN_SHAPE.id), 145);
+    }
+
+    #[test]
+    fn a_project_saved_before_scales_opens_in_c_chromatic() {
+        let mut chunk = [0; 128];
+        put_chunk(&mut chunk, *b"PROJ", 4 + 4 + 2 + 1 + 1 + 8, |content| {
+            let mut fields = Writer(content);
+            fields.put(&1u32.to_le_bytes());
+            fields.put(&1u32.to_le_bytes());
+            fields.put(&17u16.to_le_bytes());
+            fields.put(&[4, 4]);
+            fields.put(&u32::from(TEMPO.id.0).to_le_bytes());
+            fields.put(&9_000i32.to_le_bytes());
+        })
+        .unwrap();
+        let (tag, content, _) = take_chunk(&chunk).unwrap().unwrap();
+        let mut project = Box::new(NEW);
+
+        assert_eq!(read_project(&mut project, tag, content), Ok(()));
+
+        assert_eq!(project.tempo, 9_000);
+        assert_eq!((project.key, project.scale), (0, 0));
+    }
+
+    #[test]
+    fn a_shape_without_its_lowest_note_or_with_13_notes_is_damaged() {
+        let read_shape = |shape: i32| {
+            let mut chunk = [0; 128];
+            put_chunk(&mut chunk, *b"TRAK", 1 + 12 * 4 + 8, |content| {
+                let mut track = Writer(content);
+                track.put(&[0]);
+                track.put(&[0; 12 * 4]);
+                track.put(&u32::from(OWN_SHAPE.id.0).to_le_bytes());
+                track.put(&shape.to_le_bytes());
+            })
+            .unwrap();
+            let (tag, content, _) = take_chunk(&chunk).unwrap().unwrap();
+            let mut project = Box::new(NEW);
+            let read = read_project(&mut project, tag, content);
+            (read, project.tracks[0].value(OWN_SHAPE.id))
+        };
+
+        assert_eq!(read_shape(136).0, Err(Bad::Damaged));
+        assert_eq!(read_shape(8_191).0, Err(Bad::Damaged));
+        assert_eq!(read_shape(4_095), (Ok(()), 4_095));
     }
 
     #[test]
@@ -681,8 +747,8 @@ mod tests {
 
         assert_eq!(
             dump(&pages.concat()),
-            std::string::String::from("GBOX 1, 30 chunks\nPROJ 36\n")
-                + &"TRAK 81\n".repeat(4)
+            std::string::String::from("GBOX 1, 30 chunks\nPROJ 52\n")
+                + &"TRAK 97\n".repeat(4)
                 + &"SLOT 76\n".repeat(24)
                 + "PATS 144\n"
         );

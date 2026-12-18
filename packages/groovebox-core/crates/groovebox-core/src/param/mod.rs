@@ -197,6 +197,56 @@ pub const QUANTIZE: Entry = Entry {
     modulated: false,
 };
 
+/// Note names from C, a sharp being "#": `format`'s for a note and the Shape item's.
+pub const NOTE_NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+
+/// KEY's choices: `NOTE_NAMES`, each keyed by its place from C.
+const KEY_CHOICES: [Choice; 12] = {
+    let mut choices = [choice(0, ""); 12];
+    let mut key = 0;
+    while key < choices.len() {
+        choices[key] = choice(key as i32, NOTE_NAMES[key]);
+        key += 1;
+    }
+    choices
+};
+
+/// The project's key: the note that pad 1 plays in KEYS mode, whatever the octave.
+pub const KEY: Entry = Entry {
+    id: ParamId(103),
+    name: "Key",
+    scope: Scope::Project,
+    high: 11,
+    choices: &KEY_CHOICES,
+    ..LIST_SOUND
+};
+
+/// The project's scale: the notes the pads play from the key up.
+pub const SCALE: Entry = Entry {
+    id: ParamId(104),
+    name: "Scale",
+    scope: Scope::Project,
+    high: 12,
+    choices: &[
+        choice(0, "Chromatic"),
+        choice(1, "Major"),
+        choice(2, "Minor"),
+        choice(3, "Dorian"),
+        choice(4, "Phrygian"),
+        choice(5, "Lydian"),
+        choice(6, "Mixolydian"),
+        choice(7, "Locrian"),
+        choice(8, "Harmonic minor"),
+        choice(9, "Melodic minor"),
+        choice(10, "Major pentatonic"),
+        choice(11, "Minor pentatonic"),
+        choice(12, "Blues"),
+    ],
+    ..LIST_SOUND
+};
+
 /// GRID's choices, keyed by a grid step's ticks and ordered by them: 1/64T 80, 1/64 120, 1/32T 160,
 /// 1/32 240, 1/16T 320, 1/16 480, 1/8T 640, 1/8 960, 1/4T 1,280, 1/4 1,920, 1/2T 2,560, 1/2 3,840,
 /// 1/1 7,680.
@@ -238,6 +288,34 @@ pub const SWING: Entry = Entry {
     high: 75,
     default: 50,
     unit: Unit::Percent,
+    ..COUNT_SOUND
+};
+
+/// What a track's pads play: a note alone, a triad or a seventh chord of the scale, or the track's
+/// own shape.
+pub const CHORD: Entry = Entry {
+    id: ParamId(204),
+    name: "Chord",
+    scope: Scope::Track,
+    high: 3,
+    choices: &[
+        choice(0, "Off"),
+        choice(1, "Triads"),
+        choice(2, "Sevenths"),
+        choice(3, "Own shape"),
+    ],
+    ..LIST_SOUND
+};
+
+/// A track's own chord shape, stored as a bit for each semitone above the lowest note: bit 0 is
+/// the lowest note, set always. The default is a major triad. No page shows it as a value.
+pub const OWN_SHAPE: Entry = Entry {
+    id: ParamId(205),
+    name: "Own shape",
+    scope: Scope::Track,
+    low: 1,
+    high: i32::MAX,
+    default: 145,
     ..COUNT_SOUND
 };
 
@@ -314,10 +392,14 @@ pub const ENTRIES: &[Entry] = &[
     TEMPO,
     MASTER_LEVEL,
     QUANTIZE,
+    KEY,
+    SCALE,
     TRACK_LEVEL,
     MUTE,
     GRID,
     SWING,
+    CHORD,
+    OWN_SHAPE,
     MODE,
     CUTOFF,
     RESONANCE,
@@ -612,14 +694,11 @@ pub fn format<const N: usize>(entry: &Entry, value: i32, out: &mut Label<N>) {
         Curve::List => out.write_str(entry.choices[place(entry, value)].label),
         Curve::Count if entry.unit == Unit::Note => {
             // The MIDI note's name, from 0 to 127: C4 is 60, a sharp is "#" and note 0 is "C−1".
-            const NAMES: [&str; 12] = [
-                "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-            ];
             let octave = value / 12 - 1;
             write!(
                 out,
                 "{}{}{}",
-                NAMES[(value % 12) as usize],
+                NOTE_NAMES[(value % 12) as usize],
                 if octave < 0 { MINUS } else { "" },
                 octave.unsigned_abs()
             )
@@ -745,7 +824,10 @@ mod tests {
             defaults::<5>(ENTRIES, Scope::Device),
             [1, 45_875, 0, METRONOME_LEVEL_DEFAULT, 1]
         );
-        assert_eq!(defaults::<3>(ENTRIES, Scope::Project), [12_000, 65_535, 1]);
+        assert_eq!(
+            defaults::<5>(ENTRIES, Scope::Project),
+            [12_000, 65_535, 1, 0, 0]
+        );
     }
 
     #[test]
@@ -903,12 +985,12 @@ mod tests {
     };
 
     #[test]
-    fn the_list_passes_its_check_with_42_sound_5_device_3_project_and_4_track_entries() {
+    fn the_list_passes_its_check_with_42_sound_5_device_5_project_and_6_track_entries() {
         assert_eq!(check(ENTRIES), Ok(()));
         assert_eq!(count(ENTRIES, Scope::Sound), 42);
         assert_eq!(count(ENTRIES, Scope::Device), 5);
-        assert_eq!(count(ENTRIES, Scope::Project), 3);
-        assert_eq!(count(ENTRIES, Scope::Track), 4);
+        assert_eq!(count(ENTRIES, Scope::Project), 5);
+        assert_eq!(count(ENTRIES, Scope::Track), 6);
     }
 
     #[test]
@@ -1146,7 +1228,10 @@ mod tests {
             [MASTER_LEVEL.default, TRACK_LEVEL.default, MUTE.default],
             [65_535, 65_535, 0]
         );
-        assert_eq!(defaults::<4>(ENTRIES, Scope::Track), [65_535, 0, 480, 50]);
+        assert_eq!(
+            defaults::<6>(ENTRIES, Scope::Track),
+            [65_535, 0, 480, 50, 0, 145]
+        );
         assert_eq!(MUTE.curve, Curve::Switch);
         assert_eq!(
             [MASTER_LEVEL.curve, TRACK_LEVEL.curve],
@@ -1180,6 +1265,31 @@ mod tests {
         assert_eq!(moved(&SWING, 50, 1, true), 51);
         assert_eq!(moved(&SWING, 74, 3, false), 75);
         assert_eq!(moved(&SWING, 51, -5, false), 50);
+    }
+
+    #[test]
+    fn key_and_scale_are_the_projects_and_chord_and_its_shape_the_tracks() {
+        assert_eq!(
+            (KEY.id, KEY.scope, KEY.default),
+            (ParamId(103), Scope::Project, 0)
+        );
+        assert_eq!(
+            (SCALE.id, SCALE.scope, SCALE.default),
+            (ParamId(104), Scope::Project, 0)
+        );
+        assert_eq!(
+            (CHORD.id, CHORD.scope, CHORD.default),
+            (ParamId(204), Scope::Track, 0)
+        );
+        assert_eq!(
+            (OWN_SHAPE.id, OWN_SHAPE.scope, OWN_SHAPE.default),
+            (ParamId(205), Scope::Track, 145)
+        );
+        assert_eq!(text(&KEY, 10).as_str(), "A#");
+        assert_eq!(text(&SCALE, 0).as_str(), "Chromatic");
+        assert_eq!(text(&SCALE, 12).as_str(), "Blues");
+        assert_eq!(text(&CHORD, 3).as_str(), "Own shape");
+        assert_eq!(SCALE.choices.len(), 13);
     }
 
     #[test]

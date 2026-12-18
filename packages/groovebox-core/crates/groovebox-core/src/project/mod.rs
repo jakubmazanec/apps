@@ -105,7 +105,7 @@ impl PatternList {
 
 /// What a project holds in memory: the pool of sounds, the four tracks and the pattern slots with
 /// the list of the listed ones, which track and which pattern are current, the tempo, the
-/// signature, the master level and whether recording quantizes.
+/// signature, the master level, whether recording quantizes, the key and the scale.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Project {
     pub pool: Pool,
@@ -127,6 +127,10 @@ pub struct Project {
     pub master: i32,
     /// QUANTIZE's value.
     pub quantize: bool,
+    /// KEY's value.
+    pub key: u8,
+    /// SCALE's value.
+    pub scale: u8,
 }
 
 impl Project {
@@ -162,6 +166,8 @@ impl Project {
             signature: FOUR_FOUR,
             master: MASTER_LEVEL.default,
             quantize: true,
+            key: 0,
+            scale: 0,
         }
     }
 
@@ -189,6 +195,8 @@ impl Project {
             signature,
             master,
             quantize,
+            key,
+            scale,
         } = self;
         pool.clear();
         *tracks = [Track::new(); 4];
@@ -212,6 +220,8 @@ impl Project {
         *signature = FOUR_FOUR;
         *master = MASTER_LEVEL.default;
         *quantize = true;
+        *key = 0;
+        *scale = 0;
     }
 
     /// Makes this project `Project::factory()` in place, as `reset` does.

@@ -193,7 +193,7 @@ fn the_view_and_settings_save_ten_seconds_after_the_first_change() {
 
 #[test]
 fn a_change_a_crc_of_the_whole_file_misses_is_saved() {
-    // PROJ (36 bytes) and SETS (48) end with their own CRC-32 right after their content, which
+    // PROJ (52 bytes) and SETS (48) end with their own CRC-32 right after their content, which
     // cancels them out of a CRC-32 over the whole file.
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
