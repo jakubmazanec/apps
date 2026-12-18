@@ -51,6 +51,8 @@ struct Rig<'a> {
     control: Box<Control>,
     producer: Producer<'a, Message, MESSAGE_QUEUE>,
     consumer: Consumer<'a, Message, MESSAGE_QUEUE>,
+    /// What `finish` took off the queue to make room, which `sent` gives first.
+    taken: Vec<Message>,
     versions: Queue<Version, VERSION_QUEUE>,
     storage: MemoryStorage,
     io: Vec<u8>,
@@ -147,7 +149,9 @@ impl<'a> Rig<'a> {
 
     /// Takes every message that was sent.
     fn sent(&mut self) -> Vec<Message> {
-        core::iter::from_fn(|| self.consumer.pop()).collect()
+        let mut sent = core::mem::take(&mut self.taken);
+        sent.extend(core::iter::from_fn(|| self.consumer.pop()));
+        sent
     }
 
     fn track(&self) -> &Track {

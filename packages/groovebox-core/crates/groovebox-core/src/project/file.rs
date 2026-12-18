@@ -346,8 +346,8 @@ mod tests {
     use crate::format::{dump, read_header, take_chunk};
     use crate::library::FileId;
     use crate::param::{
-        CHORD, CUTOFF, DELAY_TIME, GRID, LEVEL, MUTE, OWN_SHAPE, REVERB_LEVEL, SWING, TRACK_LEVEL,
-        VELOCITY,
+        ARP_MODE, CHORD, CUTOFF, DELAY_TIME, GRID, LEVEL, MUTE, OWN_SHAPE, RANGE, REPEAT,
+        REPEAT_LENGTH, REVERB_LEVEL, SWING, TRACK_LEVEL, VELOCITY,
     };
     use crate::project::track::Slot;
     use std::boxed::Box;
@@ -433,6 +433,10 @@ mod tests {
         project.tracks[1].set(SWING.id, 70);
         project.tracks[2].set(CHORD.id, 1);
         project.tracks[2].set(OWN_SHAPE.id, 137);
+        project.tracks[1].set(REPEAT.id, 1);
+        project.tracks[1].set(ARP_MODE.id, 4);
+        project.tracks[1].set(RANGE.id, 3);
+        project.tracks[1].set(REPEAT_LENGTH.id, 25);
         project.tracks[1].slots[4] = Slot::new(Effect::Reverb);
         project.tracks[1].slots[4].set(REVERB_LEVEL.id, 777);
         project.tracks[0].slots[0].set(DELAY_TIME.id, 1_920);
@@ -580,6 +584,10 @@ mod tests {
         assert_eq!(project.tracks[2].value(SWING.id), 50);
         assert_eq!(project.tracks[2].value(CHORD.id), 0);
         assert_eq!(project.tracks[2].value(OWN_SHAPE.id), 145);
+        assert_eq!(project.tracks[2].value(REPEAT.id), 0);
+        assert_eq!(project.tracks[2].value(ARP_MODE.id), 0);
+        assert_eq!(project.tracks[2].value(RANGE.id), 1);
+        assert_eq!(project.tracks[2].value(REPEAT_LENGTH.id), 50);
     }
 
     #[test]
@@ -749,7 +757,7 @@ mod tests {
         assert_eq!(
             dump(&pages.concat()),
             std::string::String::from("GBOX 1, 30 chunks\nPROJ 52\n")
-                + &"TRAK 97\n".repeat(4)
+                + &"TRAK 129\n".repeat(4)
                 + &"SLOT 76\n".repeat(24)
                 + "PATS 144\n"
         );

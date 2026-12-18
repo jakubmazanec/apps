@@ -319,6 +319,57 @@ pub const OWN_SHAPE: Entry = Entry {
     ..COUNT_SOUND
 };
 
+/// Whether held pads repeat at their track's grid, and in KEYS mode held keys play as an arpeggio.
+pub const REPEAT: Entry = Entry {
+    id: ParamId(206),
+    name: "Repeat",
+    scope: Scope::Track,
+    high: 1,
+    curve: Curve::Switch,
+    ..LIST_SOUND
+};
+
+/// The order in which a track's arpeggio plays the keys held.
+pub const ARP_MODE: Entry = Entry {
+    id: ParamId(207),
+    name: "Mode",
+    scope: Scope::Track,
+    high: 5,
+    choices: &[
+        choice(0, "As played"),
+        choice(1, "Up"),
+        choice(2, "Down"),
+        choice(3, "Up and down"),
+        choice(4, "Random"),
+        choice(5, "Chord"),
+    ],
+    ..LIST_SOUND
+};
+
+/// How many octaves a track's arpeggio spans.
+pub const RANGE: Entry = Entry {
+    id: ParamId(208),
+    name: "Range",
+    scope: Scope::Track,
+    low: 1,
+    high: 4,
+    default: 1,
+    unit: Unit::None,
+    ..COUNT_SOUND
+};
+
+/// How much of its grid step a repeat's step sounds.
+pub const REPEAT_LENGTH: Entry = Entry {
+    id: ParamId(209),
+    name: "Length",
+    scope: Scope::Track,
+    low: 10,
+    high: 100,
+    default: 50,
+    unit: Unit::Percent,
+    ..COUNT_SOUND
+};
+
 /// What the smooth sound entries share. An entry of the list names its ID and name, and what
 /// differs.
 const SMOOTH_SOUND: Entry = Entry {
@@ -400,6 +451,10 @@ pub const ENTRIES: &[Entry] = &[
     SWING,
     CHORD,
     OWN_SHAPE,
+    REPEAT,
+    ARP_MODE,
+    RANGE,
+    REPEAT_LENGTH,
     MODE,
     CUTOFF,
     RESONANCE,
@@ -704,6 +759,7 @@ pub fn format<const N: usize>(entry: &Entry, value: i32, out: &mut Label<N>) {
             )
         }
         Curve::Count if entry.unit == Unit::Percent => write!(out, "{value}%"),
+        Curve::Count if entry.unit == Unit::None => write!(out, "{value}"),
         Curve::Count => signed(value, out),
         Curve::Frame => unreachable!("a frame is shown by `format_frame`"),
         Curve::Tempo => {
@@ -985,12 +1041,12 @@ mod tests {
     };
 
     #[test]
-    fn the_list_passes_its_check_with_42_sound_5_device_5_project_and_6_track_entries() {
+    fn the_list_passes_its_check_with_42_sound_5_device_5_project_and_10_track_entries() {
         assert_eq!(check(ENTRIES), Ok(()));
         assert_eq!(count(ENTRIES, Scope::Sound), 42);
         assert_eq!(count(ENTRIES, Scope::Device), 5);
         assert_eq!(count(ENTRIES, Scope::Project), 5);
-        assert_eq!(count(ENTRIES, Scope::Track), 6);
+        assert_eq!(count(ENTRIES, Scope::Track), 10);
     }
 
     #[test]
@@ -1229,8 +1285,8 @@ mod tests {
             [65_535, 65_535, 0]
         );
         assert_eq!(
-            defaults::<6>(ENTRIES, Scope::Track),
-            [65_535, 0, 480, 50, 0, 145]
+            defaults::<10>(ENTRIES, Scope::Track),
+            [65_535, 0, 480, 50, 0, 145, 0, 0, 1, 50]
         );
         assert_eq!(MUTE.curve, Curve::Switch);
         assert_eq!(
@@ -1290,6 +1346,34 @@ mod tests {
         assert_eq!(text(&SCALE, 12).as_str(), "Blues");
         assert_eq!(text(&CHORD, 3).as_str(), "Own shape");
         assert_eq!(SCALE.choices.len(), 13);
+    }
+
+    #[test]
+    fn repeat_mode_range_and_length_are_the_tracks() {
+        assert_eq!(
+            (REPEAT.id, REPEAT.scope, REPEAT.default),
+            (ParamId(206), Scope::Track, 0)
+        );
+        assert_eq!(
+            (ARP_MODE.id, ARP_MODE.scope, ARP_MODE.default),
+            (ParamId(207), Scope::Track, 0)
+        );
+        assert_eq!(
+            (RANGE.id, RANGE.scope, RANGE.default),
+            (ParamId(208), Scope::Track, 1)
+        );
+        assert_eq!(
+            (REPEAT_LENGTH.id, REPEAT_LENGTH.scope, REPEAT_LENGTH.default),
+            (ParamId(209), Scope::Track, 50)
+        );
+        assert_eq!(text(&REPEAT, 1).as_str(), "On");
+        assert_eq!(text(&ARP_MODE, 3).as_str(), "Up and down");
+        assert_eq!(text(&ARP_MODE, 5).as_str(), "Chord");
+        assert_eq!(text(&RANGE, 4).as_str(), "4");
+        assert_eq!(text(&REPEAT_LENGTH, 50).as_str(), "50%");
+        assert_eq!(moved(&REPEAT_LENGTH, 50, 1, false), 51);
+        assert_eq!(moved(&REPEAT_LENGTH, 11, -5, false), 10);
+        assert_eq!(moved(&RANGE, 3, 5, false), 4);
     }
 
     #[test]

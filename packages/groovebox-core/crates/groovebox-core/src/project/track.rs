@@ -1,6 +1,9 @@
 use super::pool::SoundNumber;
 use crate::keys::Chord;
-use crate::param::{self, ENTRIES, GRID, MUTE, ParamId, SWING, Scope};
+use crate::param::{
+    self, ARP_MODE, ENTRIES, GRID, MUTE, ParamId, RANGE, REPEAT_LENGTH, SWING, Scope,
+};
+use crate::repeat::RepeatSettings;
 use crate::swing::Swing;
 
 /// The values a track holds: one for each `Track` entry of the master list, in list order.
@@ -113,7 +116,8 @@ pub struct Track {
     /// entered in KEYS mode gets it, or pad 1's chord (`Keyboard::chord`) while it is `None`, before
     /// any key has been played.
     pub last_key: Option<Chord>,
-    /// TRACK_LEVEL, MUTE, GRID, SWING, CHORD and OWN_SHAPE, in list order.
+    /// TRACK_LEVEL, MUTE, GRID, SWING, CHORD, OWN_SHAPE, REPEAT, ARP_MODE, RANGE and REPEAT_LENGTH,
+    /// in list order.
     pub values: [i32; TRACK_VALUES],
     /// Slots 1 to 6 in chain order: a delay, a reverb and four empty in a new track (S2).
     pub slots: [Slot; 6],
@@ -204,6 +208,16 @@ impl Track {
         }
     }
 
+    /// ARP_MODE, RANGE and REPEAT_LENGTH.
+    pub fn repeat_settings(&self) -> RepeatSettings {
+        // ARP_MODE is at most 5, RANGE at most 4 and REPEAT_LENGTH at most 100, so they fit.
+        RepeatSettings {
+            mode: self.value(ARP_MODE.id) as u8,
+            range: self.value(RANGE.id) as u8,
+            length: self.value(REPEAT_LENGTH.id) as u8,
+        }
+    }
+
     /// The slot at `from` goes to `to`; the slots between move one place towards `from` (S3).
     pub fn move_slot(&mut self, from: u8, to: u8) {
         move_item(&mut self.slots, from, to);
@@ -224,6 +238,32 @@ impl Default for Track {
 mod tests {
     use super::*;
     use crate::param::{DELAY_LEVEL, TRACK_LEVEL};
+
+    #[test]
+    fn a_tracks_repeat_settings_are_its_mode_range_and_length() {
+        let mut track = Track::new();
+        assert_eq!(
+            track.repeat_settings(),
+            RepeatSettings {
+                mode: 0,
+                range: 1,
+                length: 50
+            }
+        );
+
+        track.set(ARP_MODE.id, 4);
+        track.set(RANGE.id, 3);
+        track.set(REPEAT_LENGTH.id, 25);
+
+        assert_eq!(
+            track.repeat_settings(),
+            RepeatSettings {
+                mode: 4,
+                range: 3,
+                length: 25
+            }
+        );
+    }
 
     #[test]
     fn a_new_track_selects_pad_1_in_pads_mode_at_c4() {

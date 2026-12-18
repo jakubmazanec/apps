@@ -29,6 +29,7 @@ pub mod palette;
 pub mod param;
 pub mod project;
 pub mod queue;
+pub mod repeat;
 pub mod ring;
 pub mod sample_ram;
 pub mod screen;

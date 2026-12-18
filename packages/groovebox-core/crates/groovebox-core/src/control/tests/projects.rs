@@ -13,7 +13,9 @@ use crate::format::{CHUNK_HEAD, HEADER, read_chunks, write_header};
 use crate::library::FileId;
 use crate::library::wav::{self, Encoding};
 use crate::message::SampleFile;
-use crate::param::{CHORD, DELAY_TIME, MASTER_LEVEL, OWN_SHAPE, SWING};
+use crate::param::{
+    ARP_MODE, CHORD, DELAY_TIME, MASTER_LEVEL, OWN_SHAPE, RANGE, REPEAT, REPEAT_LENGTH, SWING,
+};
 use crate::project::file::read_settings;
 use crate::project::{FOUR_FOUR, Project};
 use crate::sequencer::Meter;
@@ -818,8 +820,9 @@ fn inputs_wait_for_the_switch() {
 }
 
 /// What the sending sends of `project` once its sounds are sent (S11): every track's level, mute,
-/// grid, swing, chord and shape, every slot's effect, the master level, the tempo and the meter,
-/// the last three as a new project has them: 120 BPM in 4/4 with 1 bar.
+/// grid, swing, chord, shape, repeat, mode, range and length, every slot's effect, the master
+/// level, the tempo and the meter, the last three as a new project has them: 120 BPM in 4/4 with 1
+/// bar.
 fn every_value_of(project: &Project) -> Vec<MessageKind> {
     let mut sent = Vec::new();
     for track in 0..4 {
@@ -830,6 +833,14 @@ fn every_value_of(project: &Project) -> Vec<MessageKind> {
             set(Target::Track(track), SWING.id, SWING.default),
             set(Target::Track(track), CHORD.id, CHORD.default),
             set(Target::Track(track), OWN_SHAPE.id, OWN_SHAPE.default),
+            set(Target::Track(track), REPEAT.id, REPEAT.default),
+            set(Target::Track(track), ARP_MODE.id, ARP_MODE.default),
+            set(Target::Track(track), RANGE.id, RANGE.default),
+            set(
+                Target::Track(track),
+                REPEAT_LENGTH.id,
+                REPEAT_LENGTH.default,
+            ),
         ]);
         for slot in 0..6 {
             sent.push(MessageKind::SlotEffect {
@@ -878,7 +889,7 @@ fn the_audio_part_hears_only_the_new_project() {
         expected
     );
     assert_eq!(
-        expected[10],
+        expected[14],
         MessageKind::SlotEffect {
             track: 0,
             slot: 0,

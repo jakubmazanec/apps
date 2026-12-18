@@ -88,6 +88,7 @@ impl<'a> Rig<'a> {
             control,
             producer,
             consumer,
+            taken: Vec::new(),
             versions: Queue::new(),
             storage,
             io: std::vec![0; budget::IO_BUFFER],
@@ -174,8 +175,8 @@ impl<'a> Rig<'a> {
     }
 
     /// Steps and serves at `sample`, hearing the report of every message and version sent, until
-    /// no request is out and no switch or copy runs, panicking after 10,000 rounds. Gives the
-    /// requests.
+    /// no request is out and no switch or copy runs, panicking after 10,000 rounds. Takes the
+    /// messages off the queue each round, as the audio part does. Gives the requests.
     pub(super) fn finish(&mut self, sample: u64) -> Vec<Request> {
         let mut requests = Vec::new();
         let mut heard = 0;
@@ -185,6 +186,8 @@ impl<'a> Rig<'a> {
                 heard += 1;
             }
             self.step(sample + 1);
+            self.taken
+                .extend(core::iter::from_fn(|| self.consumer.pop()));
             if self.control.request.is_some() {
                 requests.push(self.serve(sample));
             } else if self.control.out.is_none()
