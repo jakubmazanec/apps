@@ -306,6 +306,13 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
     frame: 'swing/frame-296064.png',
     approved: 'timing-strip.png',
   },
+  {
+    title: 'STEP with the keys strip',
+    frame: 'keys/frame-20864.png',
+    approved: 'timing-strip.png',
+  },
+  {title: "PATTERN's Keys page", frame: 'keys/frame-115200.png'},
+  {title: 'The Keys page with an own shape', frame: 'keys/frame-155264.png'},
   {title: 'Every glyph of the font', frame: 'gallery/font.png', approved: 'font.png'},
   {
     title: 'Every named colour of the palette',

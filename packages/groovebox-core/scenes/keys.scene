@@ -1,0 +1,56 @@
+groovebox-scene 1
+# T3's Strings played as chords in KEYS mode, on the factory project. A hit on pad 3 selects Strings,
+# and a tap of PADS/KEYS makes the pads keys.
+input 1600 press t3
+input 3200 release t3
+input 4800 pad-hit 2 100
+input 6400 pad-release 2
+input 8000 press pads-keys
+input 9600 release pads-keys
+# PADS/KEYS held with encoder 1 turned up 9 clicks sets Key A, encoder 2 up 2 Scale Minor, encoder 3
+# up 1 Chord Triads and encoder 4 down 1 Octave 3, so pad 1 plays A3. A turn under PADS/KEYS uses it,
+# so letting go leaves KEYS mode on.
+# Frame: STEP with the keys strip.
+input 11200 press pads-keys
+input 12800 turn encoder-1 9
+input 14400 turn encoder-2 2
+input 16000 turn encoder-3 1
+input 17600 turn encoder-4 -1
+frame 20864
+input 22400 release pads-keys
+# Pads 1, 3 and 5 a beat each (24,000 samples at 120 BPM) play the triads on degrees 1, 3 and 5 of
+# A minor: A minor, C major and E minor.
+input 24000 pad-hit 0 100
+input 48000 pad-release 0
+input 49600 pad-hit 2 100
+input 73600 pad-release 2
+input 75200 pad-hit 4 100
+input 99200 pad-release 4
+# MENU + step 9 shows PATTERN, and PAGE + step 4 its Keys page: Key A, Scale Minor, Chord Triads,
+# Octave 3 and the shape of a major triad, "C E G".
+# Frame: PATTERN's Keys page.
+input 100800 press menu
+input 102400 press step-9
+input 104000 release step-9
+input 105600 release menu
+input 107200 press page
+input 108800 press step-4
+input 110400 release step-4
+input 112000 release page
+frame 115200
+# PADS/KEYS held, pads 1, 5 and 8 play A3, E4 and A4 alone, and the shape becomes those keys
+# counted from the lowest, with Chord Own shape. Letting go ends the storing.
+input 116800 press pads-keys
+input 118400 pad-hit 0 100
+input 120000 pad-release 0
+input 121600 pad-hit 4 100
+input 123200 pad-release 4
+input 124800 pad-hit 7 100
+input 126400 pad-release 7
+input 128000 release pads-keys
+# Pad 2 a beat plays its own shape on B3: B3, F#4 and B4.
+# Frame: the Keys page at Own shape, Shape "C G C".
+input 129600 pad-hit 1 100
+input 153600 pad-release 1
+frame 155264
+end 168000

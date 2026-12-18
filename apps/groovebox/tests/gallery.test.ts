@@ -35,6 +35,7 @@ describe('the gallery', () => {
           'delay/',
           'erase/',
           'grid/',
+          'keys/',
           'menu-and-pages/',
           'metronome/',
           'mix/',
