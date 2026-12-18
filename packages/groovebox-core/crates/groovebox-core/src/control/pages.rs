@@ -1,14 +1,15 @@
 use super::view::Screen;
 use crate::input::STEPS;
 use crate::param::{
-    ATTACK, CHOKE_GROUP, COUNT_IN, CUTOFF, DECAY, DELAY_FEEDBACK, DELAY_LEVEL, DELAY_PING_PONG,
-    DELAY_TIME, DELAY_TONE, END, ENVELOPE_AMOUNT, Entry, FILTER_ATTACK, FILTER_DECAY,
-    FILTER_RELEASE, FILTER_SUSTAIN, FILTER_TYPE, FILTER_VELOCITY, FINE_TUNE, GLIDE, GLIDE_TIME,
-    GRID, KEY_FOLLOW, LEVEL, LOOP, LOOP_END, LOOP_START, MASTER_LEVEL, METRONOME, METRONOME_LEVEL,
-    MODE, NOISE_LEVEL, OSCILLATOR_2_FINE_TUNE, OSCILLATOR_2_INTERVAL, OSCILLATOR_2_LEVEL, PAN,
-    PITCH_AMOUNT, PITCH_DECAY, PLAY_MODE, ParamId, QUANTIZE, RELEASE, RESONANCE, REVERB_DECAY,
-    REVERB_LEVEL, REVERB_PRE_DELAY, REVERB_TONE, REVERSE, ROOT_NOTE, SHAPE, SPREAD, START,
-    SUB_LEVEL, SUSTAIN, SWING, TEMPO, TRANSPOSE, TRIGGER, VELOCITY, VOLUME_VELOCITY, WAVE,
+    ATTACK, CHOKE_GROUP, CHORD, COUNT_IN, CUTOFF, DECAY, DELAY_FEEDBACK, DELAY_LEVEL,
+    DELAY_PING_PONG, DELAY_TIME, DELAY_TONE, END, ENVELOPE_AMOUNT, Entry, FILTER_ATTACK,
+    FILTER_DECAY, FILTER_RELEASE, FILTER_SUSTAIN, FILTER_TYPE, FILTER_VELOCITY, FINE_TUNE, GLIDE,
+    GLIDE_TIME, GRID, KEY, KEY_FOLLOW, LEVEL, LOOP, LOOP_END, LOOP_START, MASTER_LEVEL, METRONOME,
+    METRONOME_LEVEL, MODE, NOISE_LEVEL, OSCILLATOR_2_FINE_TUNE, OSCILLATOR_2_INTERVAL,
+    OSCILLATOR_2_LEVEL, PAN, PITCH_AMOUNT, PITCH_DECAY, PLAY_MODE, ParamId, QUANTIZE, RELEASE,
+    RESONANCE, REVERB_DECAY, REVERB_LEVEL, REVERB_PRE_DELAY, REVERB_TONE, REVERSE, ROOT_NOTE,
+    SCALE, SHAPE, SPREAD, START, SUB_LEVEL, SUSTAIN, SWING, TEMPO, TRANSPOSE, TRIGGER, VELOCITY,
+    VOLUME_VELOCITY, WAVE,
 };
 use crate::project::pool::{Engine, Sound};
 use crate::project::track::{Effect, Slot};
@@ -56,6 +57,11 @@ pub enum ItemKind {
     SlotType,
     /// FX Chain's "Move": the place of slot `View::fx_slot`, 1 to 6.
     SlotMove,
+    /// The Keys page's "Octave": the current track's octave, 0 to 8, shown as its number (S3).
+    Octave,
+    /// The Keys page's "Shape": the current track's own chord shape as the names of its notes
+    /// counted from C, which no encoder holds (S13).
+    Shape,
 }
 
 /// An item of a page and the encoder that holds it.
@@ -310,6 +316,26 @@ pub(super) const PATTERNS: PageDef = PageDef {
     picture: None,
 };
 
+/// PATTERN's Keys page: Key on encoder 1, Scale on 2, Chord on 3 and Octave on 4, then the own
+/// shape, which no encoder holds (S13). PADS/KEYS holds its first four items as a strip (S12).
+pub(super) const KEYS: PageDef = PageDef {
+    name: "Keys",
+    items: &[
+        item(KEY, Some(0)),
+        item(SCALE, Some(1)),
+        item(CHORD, Some(2)),
+        ItemDef {
+            kind: ItemKind::Octave,
+            encoder: Some(3),
+        },
+        ItemDef {
+            kind: ItemKind::Shape,
+            encoder: None,
+        },
+    ],
+    picture: None,
+};
+
 /// Track `track`'s level on the encoder of its number, as MIX holds it.
 const fn track_level(track: u8) -> ItemDef {
     ItemDef {
@@ -427,8 +453,8 @@ const fn sound_pages(pad: PageDef, engine: PageDef) -> [PageDef; 7] {
 /// there is no sound to copy or to shape, and SOUND has only the Pad page with its Sound item. A
 /// sound selected on no pad has no pad to put a sound on or to copy to, so its Pad page holds
 /// Engine alone, on encoder 3. FX has its Chain page, then a page for each slot in chain order, its
-/// effect's or an empty slot's (S16). PATTERN has its Timing, Bars and Patterns pages and MIX its
-/// one page.
+/// effect's or an empty slot's (S16). PATTERN has its Timing, Bars, Patterns and Keys pages and MIX
+/// its one page.
 pub fn pages(screen: Screen, sound: Option<&Sound>, pad: bool, slots: &[Slot; 6]) -> Pages {
     let pages: &[PageDef] = match screen {
         Screen::Step | Screen::Roll | Screen::Pool | Screen::Project | Screen::Samples => &[],
@@ -485,7 +511,7 @@ pub fn pages(screen: Screen, sound: Option<&Sound>, pad: bool, slots: &[Slot; 6]
                 picture: None,
             },
         ],
-        Screen::Pattern => &[TIMING, BARS, PATTERNS],
+        Screen::Pattern => &[TIMING, BARS, PATTERNS, KEYS],
     };
     let mut all = [EMPTY_SLOT; MOST_PAGES];
     all[..pages.len()].copy_from_slice(pages);

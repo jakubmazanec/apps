@@ -37,8 +37,8 @@ use crate::message::{
 };
 use crate::palette::{BACKGROUND, RECORD, sound_color};
 use crate::param::{
-    self, Curve, END, ENTRIES, GRID, LOOP_END, LOOP_START, METRONOME, MUTE, OUTPUT_VOLUME, ParamId,
-    QUANTIZE, START, SWING, Scope, TEMPO, TRACK_LEVEL, VELOCITY,
+    self, Curve, END, ENTRIES, GRID, KEY, LOOP_END, LOOP_START, METRONOME, MUTE, OUTPUT_VOLUME,
+    ParamId, QUANTIZE, SCALE, START, SWING, Scope, TEMPO, TRACK_LEVEL, VELOCITY,
 };
 use crate::project::pool::{Engine, PoolFull, SOUND_VALUES, Sample, Sound, SoundNumber};
 use crate::project::settings::DeviceSettings;
@@ -67,7 +67,7 @@ use held::{Grab, Held, Holder};
 use lanes::Lane;
 use notes::{Notes, Source};
 use open::{Opening, ROOM, SavedFiles};
-use pages::{ItemDef, ItemKind, MENU, NOTE, PageDef, Pages, Picture, TIMING, pages};
+use pages::{ItemDef, ItemKind, KEYS, MENU, NOTE, PageDef, Pages, Picture, TIMING, pages};
 use problems::Problems;
 use projects::{ProjectCopy, ProjectList};
 use record::Rec;
@@ -2450,7 +2450,8 @@ impl Control {
     /// sound's file, or as New sample does for a missing one (S13). Length and Signature open
     /// their pickers on the current value (S10, S11), and FX Chain's tiles and Type the Type picker
     /// on the slot's effect (S15). The meters only show, and the NOTE strip's items, a track's
-    /// level and Move do nothing (S12, S7, S15). Tempo taps the tempo (`tap_tempo`, S10).
+    /// level, Move, Octave and Shape do nothing (S12, S7, S15). Tempo taps the tempo (`tap_tempo`,
+    /// S10).
     fn use_item(
         &mut self,
         item: ItemDef,
@@ -2565,7 +2566,9 @@ impl Control {
             | ItemKind::NoteLength
             | ItemKind::NotePosition
             | ItemKind::TrackLevel(_)
-            | ItemKind::SlotMove => {}
+            | ItemKind::SlotMove
+            | ItemKind::Octave
+            | ItemKind::Shape => {}
         }
     }
 
@@ -2576,9 +2579,11 @@ impl Control {
     /// frame is left to move to. The Pad page's items and the Sample item have no value to move,
     /// so a stray turn never changes what a pad plays, and the meters have none either.
     /// Nor do Length and Signature, so a stray turn cannot delete notes (S10), nor FX Chain's tiles
-    /// and Type. Move moves the slot's effect a place a click, stopping at slots 1 and 6, in one
-    /// `MoveSlot`, and the cursor's slot goes with it (S3, S15). The NOTE strip's items are the
-    /// held notes' values, which `turn_held` moves.
+    /// and Type, nor the Keys page's Shape. Octave moves the current track's octave a click an
+    /// octave, stopping at 0 and `MAX_OCTAVE`, in either pad mode (S3). Move moves the slot's
+    /// effect a place a click, stopping at slots 1 and 6, in one `MoveSlot`, and the cursor's slot
+    /// goes with it (S3, S15). The NOTE strip's items are the held notes' values, which `turn_held`
+    /// moves.
     fn change(
         &mut self,
         item: ItemDef,
@@ -2636,6 +2641,12 @@ impl Control {
                     self.view.fx_slot = to;
                 }
             }
+            ItemKind::Octave => {
+                let track = self.track_mut();
+                // Within 0 to `MAX_OCTAVE`, so it fits.
+                track.octave =
+                    (i32::from(track.octave) + clicks).clamp(0, i32::from(MAX_OCTAVE)) as u8;
+            }
             ItemKind::PadSound
             | ItemKind::PadCopy
             | ItemKind::PadEngine
@@ -2649,7 +2660,8 @@ impl Control {
             | ItemKind::NoteLength
             | ItemKind::NotePosition
             | ItemKind::Chain
-            | ItemKind::SlotType => {}
+            | ItemKind::SlotType
+            | ItemKind::Shape => {}
         }
     }
 
@@ -2692,8 +2704,8 @@ impl Control {
     }
 
     /// The value of the entry `id` of `target`, read where its scope keeps it. Besides the master
-    /// level the tempo and Quantize are the project values that a page shows, and they are picked
-    /// out by their ids.
+    /// level the tempo, Quantize, Key and Scale are the project values that a page shows, and they
+    /// are picked out by their ids.
     fn value_of(&self, target: Target, id: ParamId) -> i32 {
         if id == TEMPO.id {
             // At most 30,000, so it fits.
@@ -2708,6 +2720,8 @@ impl Control {
                 .expect("a selected sound is in the pool")
                 .value(id),
             Target::Project if id == QUANTIZE.id => i32::from(self.project.quantize),
+            Target::Project if id == KEY.id => i32::from(self.project.key),
+            Target::Project if id == SCALE.id => i32::from(self.project.scale),
             Target::Project => self.project.master,
             Target::Track(track) => self.project.tracks[usize::from(track)].value(id),
             Target::Slot { track, slot } => {
@@ -2788,6 +2802,9 @@ impl Control {
                 .expect("a selected sound is in the pool")
                 .set(id, value),
             Target::Project if id == QUANTIZE.id => self.project.quantize = value != 0,
+            // A list's value is one of its keys, 0 to 11 and 0 to 12, so they fit.
+            Target::Project if id == KEY.id => self.project.key = value as u8,
+            Target::Project if id == SCALE.id => self.project.scale = value as u8,
             Target::Project => self.project.master = value,
             Target::Track(track) => {
                 self.project.tracks[usize::from(track)].set(id, value);
@@ -2811,8 +2828,9 @@ impl Control {
 
     /// The item that encoder `encoder` holds on the page the encoders use, with the NOTE panel's
     /// cursor put on it while the panel is open (S12), and otherwise that page's cursor where the
-    /// screen shows that page: under TEMPO only on the Timing page, as elsewhere the item is not
-    /// there to move to (S5). None when the encoder holds nothing there.
+    /// screen shows that page: under TEMPO only on the Timing page and under PADS/KEYS only on the
+    /// Keys page, as elsewhere the item is not there to move to (S5, S12). None when the encoder
+    /// holds nothing there.
     fn reach(&mut self, encoder: u8) -> Option<ItemDef> {
         let items = self.encoder_items();
         let item = items
@@ -2829,20 +2847,23 @@ impl Control {
 
     /// The items of the page the encoders use, of which each encoder holds the one that names it:
     /// the NOTE panel's while it is open, and otherwise on every screen Timing's while TEMPO is
-    /// held and the NOTE strip's while steps are held (`held_steps`), the first of them pressed
-    /// counting, unless a picker or a question is open (S5, S12). A screen that uses SOUND's page,
-    /// as STEP does, has none while the selected pad is empty.
+    /// held, the Keys page's while PADS/KEYS is held and the NOTE strip's while steps are held
+    /// (`held_steps`), the first of them pressed counting, unless a picker or a question is open
+    /// (S5, S12). A screen that uses SOUND's page, as STEP does, has none while the selected pad
+    /// is empty.
     fn encoder_items(&self) -> &'static [ItemDef] {
         let screen = self.view.screen;
         // The slots past the held steps repeat TEMPO.
-        let mut counted = [Button::Tempo; 1 + STEPS as usize];
-        for (slot, (step, _)) in counted[1..].iter_mut().zip(self.held_steps()) {
+        let mut counted = [Button::Tempo; 2 + STEPS as usize];
+        counted[1] = Button::PadsKeys;
+        for (slot, (step, _)) in counted[2..].iter_mut().zip(self.held_steps()) {
             *slot = Button::Step(step);
         }
         let open = self.view.picker.is_some() || self.view.question.is_some();
         match self.buttons.first_held(&counted) {
             _ if self.view.note_panel.is_some() => &NOTE,
             Some(Button::Tempo) if !open => TIMING.items,
+            Some(Button::PadsKeys) if !open => KEYS.items,
             Some(Button::Step(_)) if !open => &NOTE,
             _ if screen.paged() != screen && self.track().selected_sound.is_none() => &[],
             _ => self.items(screen.paged()),

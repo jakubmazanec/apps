@@ -12,16 +12,17 @@ use crate::audio::delay::ticks_in_use;
 use crate::budget;
 use crate::font::ADVANCE;
 use crate::input::{Button, PADS};
+use crate::keys::Chord;
 use crate::label::Label;
 use crate::library::{self, name};
 use crate::message::Target;
 use crate::palette::{ACCENT, BACKGROUND, DIM, FAINT, NOTE_MID, RECORD, TEXT};
 use crate::param::{
-    self, BP, CUTOFF, Curve, DELAY_TIME, END, HP, LP_12, LP_24, METRONOME, MODE, ParamId,
-    RESONANCE, ROOT_NOTE, START, TEMPO, TRACK_LEVEL,
+    self, BP, CUTOFF, Curve, DELAY_TIME, END, HP, LP_12, LP_24, METRONOME, MODE, NOTE_NAMES,
+    ParamId, RESONANCE, ROOT_NOTE, START, TEMPO, TRACK_LEVEL,
 };
 use crate::project::pool::{Engine, NAME_BYTES, Sample, Sound, SoundNumber};
-use crate::project::track::{Effect, PadMode};
+use crate::project::track::{Effect, MAX_OCTAVE, PadMode};
 use crate::screen::{Canvas, HEIGHT, WIDTH};
 use crate::ui::frame::{Piece, draw_header, draw_strip};
 use crate::ui::item::{Bar, ItemView, draw_cursor, draw_item};
@@ -46,9 +47,10 @@ const TOP_ROW: i32 = PICTURE.1 + 1;
 const BOTTOM_ROW: i32 = PICTURE.1 + PICTURE.3 - 2;
 const ROWS: i32 = BOTTOM_ROW - TOP_ROW;
 
-/// The most bytes an item's value takes: a LENGTH range of two lengths in 256ths of 4 digits,
-/// "1005/256–1007/256" in a 16/4 bar.
-const VALUE_BYTES: usize = 19;
+/// The most bytes an item's value takes: 12 sharp note names with a space between each, as a chord
+/// shape or the keys pressed to store one show them. A LENGTH range of two lengths in 256ths of 4
+/// digits, "1005/256–1007/256" in a 16/4 bar, takes only 19.
+const VALUE_BYTES: usize = 35;
 /// The most bytes an item's name takes when it is written into a label: "Track 3 muted".
 const TRACK_NAME_BYTES: usize = 13;
 /// The width of the NOTE panel's items and how far inside its box they lie, room for the cursor's
@@ -97,9 +99,9 @@ impl Control {
     /// 24 notes?", with no count line (S12). The NOTE panel shows over STEP or ROLL in a box placed
     /// as a question's, its four items unnumbered under each other with the cursor around one
     /// (S14). The strip shows the items that the encoders hold
-    /// (`encoder_items`), also on SAMPLES and POOL while TEMPO or a step is held, and nothing while
-    /// MENU or PAGE is held, a picker or a question is open or the held steps have no notes of the
-    /// selected sound (`held_values`, S12).
+    /// (`encoder_items`), also on SAMPLES and POOL while TEMPO, PADS/KEYS or a step is held, and
+    /// nothing while MENU or PAGE is held, a picker or a question is open or the held steps have no
+    /// notes of the selected sound (`held_values`, S12).
     ///
     /// PATTERN's Patterns page shows New, then a row of each listed pattern (`pattern_row`), with
     /// the cursor, and no meter, so 16 rows fit. PROJECT shows New, then a row of each listed
@@ -1252,6 +1254,28 @@ impl Control {
                     value.as_str(),
                     bar(&TRACK_LEVEL, current),
                 )
+            }
+            ItemKind::Octave => {
+                let octave = self.track().octave;
+                write!(value, "{octave}").expect("writing to a label never fails");
+                (
+                    "Octave",
+                    value.as_str(),
+                    Bar::Fill(u64::from(octave), u64::from(MAX_OCTAVE)),
+                )
+            }
+            ItemKind::Shape => {
+                let chord = Chord {
+                    pitch: 0,
+                    shape: self.keyboard().shape,
+                };
+                for (index, semitone) in chord.pitches().enumerate() {
+                    if index > 0 {
+                        value.push_str(" ");
+                    }
+                    value.push_str(NOTE_NAMES[usize::from(semitone % 12)]);
+                }
+                ("Shape", value.as_str(), Bar::Track)
             }
             ItemKind::PadSound => (
                 "Sound",

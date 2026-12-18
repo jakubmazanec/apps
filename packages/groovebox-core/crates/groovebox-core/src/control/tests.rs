@@ -587,9 +587,19 @@ fn pads_keys_with_an_arrow_moves_the_octave_between_c0_and_c8() {
     }
     rig.step(1_000);
     assert_eq!(rig.track().octave, 8);
-    assert!(shows_step(
+    assert!(shows_frame(
         &rig.control,
-        &[("Step", ACCENT), ("T1", TEXT), ("1", DIM), ("Keys C8", DIM)]
+        &drawn(
+            &[("Step", ACCENT), ("T1", TEXT), ("1", DIM), ("Keys C8", DIM)],
+            None,
+            |_| {},
+            &keys::keys_cells([
+                keys::NEW_KEYS[0],
+                keys::NEW_KEYS[1],
+                keys::NEW_KEYS[2],
+                ("8", Bar::Fill(8, 8)),
+            ])
+        )
     ));
     rig.let_go(1_000, Button::PadsKeys);
     rig.step(1_024);

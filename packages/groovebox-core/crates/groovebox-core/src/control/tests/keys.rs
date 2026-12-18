@@ -3,8 +3,10 @@
 
 use super::holds::pads_lit;
 use super::pattern::{count, entered, notes_in, put};
+use super::timing::timing_cells;
 use super::*;
-use crate::param::{CHORD, OWN_SHAPE};
+use crate::param::{CHORD, KEY, OWN_SHAPE, SCALE};
+use std::format;
 
 /// Sets the key to A, the scale to Minor and the current track's octave to 3, which makes pad 1
 /// play A3 (57), puts a synth on pad 1 and switches to KEYS mode.
@@ -371,4 +373,258 @@ fn a_step_tap_enters_the_last_chord_played() {
         notes_in(&rig, rig.control.project.patterns[0].tracks[0]),
         [57, 60, 64].map(|pitch| entered(0, sound, pitch))
     );
+}
+
+/// The values and bars of the Keys page's four strip items on a new project: Key C, Scale
+/// Chromatic, Chord Off and Octave 4.
+pub(super) const NEW_KEYS: [(&str, Bar); 4] = [
+    ("C", Bar::Track),
+    ("Chromatic", Bar::Track),
+    ("Off", Bar::Track),
+    ("4", Bar::Fill(4, 8)),
+];
+
+/// The Keys page's four strip items with these values and bars.
+pub(super) fn keys_cells(values: [(&'static str, Bar); 4]) -> [Option<ItemView<'static>>; 4] {
+    let names = ["Key", "Scale", "Chord", "Octave"];
+    core::array::from_fn(|index| {
+        let (value, bar) = values[index];
+        Some(ItemView {
+            encoder: Some(index as u8 + 1),
+            name: names[index],
+            value,
+            bar,
+            alert: false,
+        })
+    })
+}
+
+/// PATTERN's Keys page of a new project, its cursor on the first item, with Shape showing
+/// `shape`.
+fn keys_page(shape: &str) -> Screen {
+    let cells = keys_cells(NEW_KEYS);
+    let shape = ItemView {
+        encoder: None,
+        name: "Shape",
+        value: shape,
+        bar: Bar::Track,
+        alert: false,
+    };
+    drawn(
+        &[
+            ("Pattern", ACCENT),
+            ("Keys", TEXT),
+            ("T1", TEXT),
+            ("1", DIM),
+            ("Pads", DIM),
+        ],
+        None,
+        |screen| {
+            for (y, item) in (17..)
+                .step_by(18)
+                .zip(cells.iter().flatten().chain([&shape]))
+            {
+                draw_item(screen, 2, y, 160, item, true, None);
+            }
+            draw_cursor(screen, 2, 17, 160, 17);
+        },
+        &cells,
+    )
+}
+
+/// STEP's frame of a new project in KEYS mode with pad 1 playing `root`, under this strip.
+fn keys_step(root: &str, strip: &[Option<ItemView>; 4]) -> Screen {
+    drawn(
+        &[
+            ("Step", ACCENT),
+            ("T1", TEXT),
+            ("1", DIM),
+            (&format!("Keys {root}"), DIM),
+        ],
+        None,
+        |_| {},
+        strip,
+    )
+}
+
+#[test]
+fn the_keys_page_holds_key_scale_chord_and_octave_then_the_shape() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.menu(0, 8);
+    rig.page(10, 3);
+    rig.step(20);
+
+    assert!(shows(&rig.control, &keys_page("C E G")));
+}
+
+#[test]
+fn holding_pads_keys_shows_the_keys_strip_on_every_screen() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.tap(0, Button::PadsKeys);
+    rig.press(100, Button::PadsKeys);
+    rig.step(110);
+
+    assert!(shows_frame(
+        &rig.control,
+        &keys_step("C4", &keys_cells(NEW_KEYS))
+    ));
+
+    rig.turn(120, 0, 9);
+    rig.step(125);
+
+    assert_eq!(rig.control.project.key, 9);
+    assert!(shows_frame(
+        &rig.control,
+        &keys_step(
+            "A4",
+            &keys_cells([("A", Bar::Track), NEW_KEYS[1], NEW_KEYS[2], NEW_KEYS[3]])
+        )
+    ));
+
+    rig.turn(130, 1, 2);
+    rig.turn(140, 2, 1);
+    rig.turn(150, 3, -1);
+    rig.step(160);
+
+    assert_eq!(rig.control.project.scale, 2);
+    assert_eq!(rig.control.project.tracks[0].value(CHORD.id), 1);
+    assert_eq!(rig.track().octave, 3);
+    assert_eq!(
+        rig.sent(),
+        [
+            (0, 120, Target::Project, KEY.id, 9),
+            (1, 130, Target::Project, SCALE.id, 2),
+            (2, 140, Target::Track(0), CHORD.id, 1),
+        ]
+        .map(|(number, at, target, id, value)| message(
+            number,
+            at,
+            MessageKind::SetParam { target, id, value }
+        ))
+    );
+    let cells = keys_cells([
+        ("A", Bar::Track),
+        ("Minor", Bar::Track),
+        ("Triads", Bar::Track),
+        ("3", Bar::Fill(3, 8)),
+    ]);
+    assert!(shows_frame(&rig.control, &keys_step("A3", &cells)));
+
+    rig.let_go(200, Button::PadsKeys);
+    rig.step(210);
+
+    assert_eq!(rig.track().mode, PadMode::Keys);
+    assert!(shows_frame(&rig.control, &keys_step("A3", &[None; 4])));
+
+    rig.menu(300, 5);
+    rig.press(400, Button::PadsKeys);
+    rig.step(410);
+
+    assert!(shows_frame(
+        &rig.control,
+        &drawn(
+            &[("Pool", ACCENT), ("T1", TEXT), ("1", DIM), ("Keys A3", DIM)],
+            None,
+            |_| {},
+            &cells
+        )
+    ));
+}
+
+#[test]
+fn octave_stops_at_0_and_8_in_either_mode() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+
+    for (round, mode) in (0..).zip([PadMode::Pads, PadMode::Keys]) {
+        let at = 1_000 * round;
+        assert_eq!(rig.track().mode, mode);
+        rig.press(at + 10, Button::PadsKeys);
+        rig.turn(at + 20, 3, 10);
+        rig.step(at + 30);
+
+        assert_eq!(rig.track().octave, 8);
+
+        rig.turn(at + 40, 3, -20);
+        rig.step(at + 50);
+
+        assert_eq!(rig.track().octave, 0);
+
+        rig.let_go(at + 60, Button::PadsKeys);
+        rig.step(at + 65);
+
+        assert_eq!(rig.track().mode, mode);
+
+        rig.tap(at + 70, Button::PadsKeys);
+        rig.step(at + 80);
+    }
+}
+
+#[test]
+fn the_first_of_tempo_pads_keys_and_the_steps_pressed_counts() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.press(10, Button::Tempo);
+    rig.press(20, Button::PadsKeys);
+    rig.step(30);
+
+    assert!(shows_frame(
+        &rig.control,
+        &drawn(&STEP_HEADER, None, |_| {}, &timing_cells("120.0", 9_000))
+    ));
+
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.press(10, Button::PadsKeys);
+    rig.press(20, Button::Tempo);
+    rig.step(30);
+
+    assert!(shows_frame(
+        &rig.control,
+        &drawn(&STEP_HEADER, None, |_| {}, &keys_cells(NEW_KEYS))
+    ));
+}
+
+#[test]
+fn a_turn_under_pads_keys_moves_the_cursor_on_the_keys_page_only() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.menu(0, 8);
+    rig.page(10, 3);
+    rig.press(100, Button::PadsKeys);
+    rig.turn(110, 2, 1);
+    rig.step(120);
+
+    assert_eq!(rig.control.cursor(view::Screen::Pattern).item, 2);
+
+    rig.let_go(200, Button::PadsKeys);
+    rig.page(300, 0);
+    rig.tap(310, Button::Down);
+    rig.press(400, Button::PadsKeys);
+    rig.turn(410, 2, 1);
+    rig.step(420);
+
+    assert_eq!(rig.control.project.tracks[0].value(CHORD.id), 2);
+    assert_eq!(rig.control.cursor(view::Screen::Pattern).item, 1);
+}
+
+#[test]
+fn the_shape_reads_as_its_notes_from_c() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.menu(0, 8);
+    rig.page(10, 3);
+    rig.step(20);
+
+    for (shape, notes) in [
+        (137, "C D# G"),
+        (4_095, "C C# D D# E F F# G G# A A# B"),
+        (0b1_0000_0000_0001, "C C"),
+    ] {
+        rig.control.project.tracks[0].set(OWN_SHAPE.id, shape);
+
+        assert!(shows(&rig.control, &keys_page(notes)), "{shape}");
+    }
 }
