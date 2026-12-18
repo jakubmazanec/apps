@@ -25,6 +25,7 @@ pub mod view;
 
 use crate::budget;
 use crate::input::{Button, Input, PADS, STEPS, Stamped, VOLUME};
+use crate::keys::Keyboard;
 use crate::label::Label;
 use crate::library::import::Import;
 use crate::library::startup::StartUp;
@@ -383,9 +384,8 @@ pub struct Control {
     /// The paste that `step` runs before any later event once no version waits for its report
     /// (`next_paste`, S19).
     paste: Option<Paste>,
-    /// A bit for each key of the shown octave at whose pitch the selected sound has a note on the
-    /// current track, as the latest step left them while CANCEL decides what a pad does in KEYS
-    /// mode (S4); none otherwise.
+    /// A bit for each key whose note the selected sound has on the current track, as the latest
+    /// step left them while CANCEL decides what a pad does in KEYS mode (S4); none otherwise.
     key_notes: u16,
     /// The bytes that the blocks of the note memory in use cost (`Store::used`), as the latest step
     /// left them: the Dev page shows them.
@@ -991,14 +991,12 @@ impl Control {
         // per-pitch count if a long pattern makes it slow on the device.
         let track = self.track();
         self.key_notes = match (self.holder(), track.mode, track.selected_sound) {
-            (Some(Holder::Cancel), PadMode::Keys, Some(sound)) => {
-                let c = track.key_pitch(0);
-                store
-                    .reader()
-                    .notes(self.track_tree(), Key::at(0, 0))
-                    .filter(|note| note.sound == sound && (c..c + PADS).contains(&note.pitch))
-                    .fold(0, |keys, note| keys | 1 << (note.pitch - c))
-            }
+            (Some(Holder::Cancel), PadMode::Keys, Some(sound)) => store
+                .reader()
+                .notes(self.track_tree(), Key::at(0, 0))
+                .filter(|note| note.sound == sound)
+                .filter_map(|note| self.keyboard().pad(note.pitch))
+                .fold(0, |keys, pad| keys | 1 << pad),
             _ => 0,
         };
         self.note_memory = store.used();
@@ -1154,9 +1152,9 @@ impl Control {
     /// A pad is lit from its own hit to its release, whatever changes meanwhile: the mode, the
     /// octave or the track. Otherwise the pads show the current track. In PADS mode the selected
     /// pad is lit. So is every pad a MIDI note on was hit as. So is every pad whose sound has a
-    /// note of the current track sounding in the pattern (S13). In KEYS mode pad 1, the C, is lit
-    /// and so is every pad whose pitch in the current octave has a MIDI note on or is a pitch the
-    /// pattern sounds on the current track in the selected sound (S13). While CANCEL or COPY
+    /// note of the current track sounding in the pattern (S13). In KEYS mode pad 1, the root, is
+    /// lit and so is the pad that plays each pitch with a MIDI note on or that the pattern sounds
+    /// on the current track in the selected sound, if one does (S13). While CANCEL or COPY
     /// decides what a pad does (`holder`), the pads it would point at blink with the beat in place
     /// of their own light: in PADS mode those whose sound has notes on the current track, in KEYS
     /// mode under CANCEL the keys of the selected sound's notes (`key_notes`) and under COPY every
@@ -1214,17 +1212,16 @@ impl Control {
             PadMode::Keys => {
                 lights.light(Lights::PADS_KEYS);
                 lights.light(Lights::PAD);
-                let c = track.key_pitch(0);
-                for pitch in midi
+                for pad in midi
                     .map(|note| note.pitch)
                     .chain(
                         sounding
                             .filter(|note| Some(note.sound) == track.selected_sound)
                             .map(|note| note.pitch),
                     )
-                    .filter(|pitch| (c..c + PADS).contains(pitch))
+                    .filter_map(|pitch| self.keyboard().pad(pitch))
                 {
-                    lights.light(Lights::PAD + u32::from(pitch - c));
+                    lights.light(Lights::PAD + u32::from(pad));
                 }
             }
         }
@@ -1351,7 +1348,7 @@ impl Control {
                 self.hit(
                     Source::Pad(pad),
                     pad,
-                    self.track().key_pitch(pad),
+                    self.keyboard().note(pad),
                     velocity,
                     sample,
                     messages,
@@ -1362,15 +1359,15 @@ impl Control {
             // A MIDI note is no control of the device, so it uses no held button, except one that
             // adds or removes notes under held steps (`hit`) and CANCEL or COPY, which it uses
             // when it points under them (`buttons.used()`), so their release is no tap. In KEYS
-            // mode it plays its own pitch from C0 to B8, the pitches the pads play, and others are
-            // ignored.
+            // mode it plays its own pitch from C0 to B8, whatever the key and scale (S10), and
+            // others are ignored.
             Input::NoteOn { note, velocity }
                 if self.track().mode == PadMode::Pads || (12..=119).contains(&note) =>
             {
                 self.hit(
                     Source::Midi(note),
                     note % PADS,
-                    note,
+                    Some(note),
                     velocity,
                     sample,
                     messages,
@@ -1438,13 +1435,14 @@ impl Control {
     /// only at its pitch (`ask_clear`, S6), and while playing it erases them as the music passes
     /// (`erase`, S8). Under COPY, unless a T or an arrow decided first, it adds the sound it points
     /// at to the sounds COPY's release copies when the sound has notes on the current track
-    /// (`copying`, S3, S4). In KEYS mode it is
-    /// the key of the pitch `key`: that becomes the last key played, and it plays the selected
-    /// sound at that pitch. With no sound it plays nothing, and neither does a source that has a
-    /// note on already. Its note plays the sound's `note_engine`. With a step held and no picker,
-    /// question or NOTE panel open, what sounds also goes in or out of each held step's notes
-    /// (`toggle_held`, S15), and that uses the held buttons, a MIDI note too; otherwise its note
-    /// records what it plays while REC is on (`take`, S9).
+    /// (`copying`, S3, S4). In KEYS mode a pad past B8 has no `key` and does nothing at all: it
+    /// points, plays, edits and sets no last key (S4). Otherwise it is the key of the pitch `key`:
+    /// that becomes the last key played, and it plays the selected sound at that pitch. With no
+    /// sound it plays nothing, and neither does a source that has a note on already. Its note
+    /// plays the sound's `note_engine`. With a step held and no picker, question or NOTE panel
+    /// open, what sounds also goes in or out of each held step's notes (`toggle_held`, S15), and
+    /// that uses the held buttons, a MIDI note too; otherwise its note records what it plays while
+    /// REC is on (`take`, S9).
     #[expect(
         clippy::too_many_arguments,
         reason = "a hit writes the message queue, the version queue and the note memory"
@@ -1453,20 +1451,23 @@ impl Control {
         &mut self,
         source: Source,
         pad: u8,
-        key: u8,
+        key: Option<u8>,
         velocity: u8,
         sample: u64,
         messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) {
+        if self.track().mode == PadMode::Keys && key.is_none() {
+            return;
+        }
         let holder = self.holder();
         if matches!(holder, Some(Holder::Cancel | Holder::Copy)) {
             self.buttons.used();
             let track = self.track();
             let pointed = match track.mode {
                 PadMode::Pads => track.pads[usize::from(pad)].map(|sound| (sound, None)),
-                PadMode::Keys => track.selected_sound.map(|sound| (sound, Some(key))),
+                PadMode::Keys => track.selected_sound.map(|sound| (sound, key)),
             };
             if holder == Some(Holder::Copy) {
                 if let Copying::Pads(set) =
@@ -1503,8 +1504,8 @@ impl Control {
                 (Some(pad), None, track.pads[usize::from(pad)])
             }
             PadMode::Keys => {
-                track.last_key = Some(key);
-                (None, Some(key), track.selected_sound)
+                track.last_key = key;
+                (None, key, track.selected_sound)
             }
         };
         if pad.is_some() && selecting {
@@ -3408,6 +3409,11 @@ impl Control {
     /// The current track.
     fn track(&self) -> &Track {
         &self.project.tracks[usize::from(self.project.track)]
+    }
+
+    /// What the pads of the current track play in KEYS mode.
+    fn keyboard(&self) -> Keyboard {
+        self.project.keyboard(self.project.track)
     }
 
     fn track_mut(&mut self) -> &mut Track {

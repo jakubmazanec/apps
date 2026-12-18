@@ -108,8 +108,8 @@ pub struct Track {
     /// 0 to `MAX_OCTAVE`.
     pub octave: u8,
     /// The pitch of the last key played in KEYS mode, by a pad or by a MIDI note that KEYS mode
-    /// plays, whether or not a sound played it. A step entered in KEYS mode gets it, or the C of
-    /// the current octave while it is `None`, before any key has been played.
+    /// plays, whether or not a sound played it. A step entered in KEYS mode gets it, or the key's
+    /// root (`Keyboard::root`) while it is `None`, before any key has been played.
     pub last_key: Option<u8>,
     /// TRACK_LEVEL, MUTE, GRID, SWING, CHORD and OWN_SHAPE, in list order.
     pub values: [i32; TRACK_VALUES],
@@ -209,11 +209,6 @@ impl Track {
 
     fn place(id: ParamId) -> usize {
         param::position(ENTRIES, Scope::Track, id).expect("every ID in use is a track entry")
-    }
-
-    /// The MIDI note pad `pad` (0 to 11) plays in KEYS mode: C0 is 12, C4 60 and B8 119.
-    pub fn key_pitch(&self, pad: u8) -> u8 {
-        12 * (self.octave + 1) + pad
     }
 }
 
@@ -428,25 +423,5 @@ mod tests {
 
         assert_eq!(track.selected_pad, None);
         assert_eq!(track.selected_sound, Some(SoundNumber(2)));
-    }
-
-    #[test]
-    fn key_pitches_run_from_c0_to_b8() {
-        let mut track = Track::new();
-
-        assert_eq!(track.key_pitch(0), 60);
-        track.octave = 0;
-        assert_eq!(track.key_pitch(0), 12);
-        track.octave = MAX_OCTAVE;
-        assert_eq!(track.key_pitch(11), 119);
-    }
-
-    #[test]
-    fn each_pad_is_a_semitone_above_the_last() {
-        let track = Track::new();
-
-        for pad in 0..11 {
-            assert_eq!(track.key_pitch(pad + 1), track.key_pitch(pad) + 1);
-        }
     }
 }

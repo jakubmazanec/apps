@@ -180,7 +180,8 @@ impl Control {
         match track.mode {
             PadMode::Pads => mode.push_str("Pads"),
             PadMode::Keys => {
-                write!(mode, "Keys C{}", track.octave).expect("writing to a label never fails");
+                mode.push_str("Keys ");
+                param::format(&ROOT_NOTE, i32::from(self.keyboard().root), &mut mode);
             }
         }
         let screen = self.view.screen;

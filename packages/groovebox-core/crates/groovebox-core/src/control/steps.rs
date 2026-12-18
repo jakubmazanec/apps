@@ -134,7 +134,7 @@ impl Control {
 
     /// Enters a note of the selected sound at `place`. It is a grid step long, has velocity 127 and
     /// no pressure curve, and its pitch is `pitch`, or where the sound plays unchanged in PADS
-    /// mode, and in KEYS mode the last key played, or the C of the octave before any key. With
+    /// mode, and in KEYS mode the last key played, or the key's root before any key. With
     /// fewer than `RESERVE` blocks free once undo gave way (`room`), no note goes in, and "Not
     /// enough memory" shows in red instead (S19).
     pub(super) fn enter_note(
@@ -158,7 +158,7 @@ impl Control {
             sound.number,
             pitch.unwrap_or(match self.track().mode {
                 PadMode::Pads => sound.unchanged_pitch(),
-                PadMode::Keys => self.track().last_key.unwrap_or(self.track().key_pitch(0)),
+                PadMode::Keys => self.track().last_key.unwrap_or(self.keyboard().root),
             }),
             store,
         );

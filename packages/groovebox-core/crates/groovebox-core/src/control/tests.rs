@@ -24,6 +24,7 @@ mod copy;
 mod erase;
 mod fx;
 mod holds;
+mod keys;
 mod library;
 mod mix;
 mod opening;
