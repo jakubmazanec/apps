@@ -398,6 +398,9 @@ pub struct Control {
     /// S9); none otherwise.
     key_notes: u16,
     shaping: Option<Shaping>,
+    /// A bit for each pad that is down, from pad 1's bit 0: its hit sets it and its release clears
+    /// it, with a note on or not.
+    pads_down: u16,
     /// The bytes that the blocks of the note memory in use cost (`Store::used`), as the latest step
     /// left them: the Dev page shows them.
     note_memory: u64,
@@ -495,6 +498,7 @@ impl Control {
             paste: None,
             key_notes: 0,
             shaping: None,
+            pads_down: 0,
             note_memory: 0,
             waveform: None,
             view: View::new(),
@@ -1364,6 +1368,7 @@ impl Control {
         match input {
             Input::PadHit { pad, velocity } => {
                 self.buttons.used();
+                self.pads_down |= 1 << pad;
                 self.hit(
                     Source::Pad(pad),
                     pad,
@@ -1630,15 +1635,17 @@ impl Control {
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) {
+        if let Source::Pad(pad) = source {
+            self.pads_down &= !(1 << pad);
+        }
         if let Some(note) = self.notes.end(source) {
             for id in note.id.0..note.id.0 + note.chord.shape.count_ones() {
                 self.send(sample, MessageKind::NoteOff { note: NoteId(id) }, messages);
             }
             self.keep(source, note, sample, versions, store);
         }
-        // shortcut: with no sound the first release stores, no note being on; track pads if needed.
         if let Some(Shaping::Asked(Some(chord))) = self.shaping
-            && self.notes.held_pads().next().is_none()
+            && self.pads_down == 0
         {
             self.store_shape(chord, sample, messages);
             self.shaping = None;

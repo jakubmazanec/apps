@@ -642,19 +642,18 @@ fn c_keys(rig: &mut Rig<'_>) -> SoundNumber {
     sound
 }
 
-/// The end of the header after `c_keys`.
+/// The end of the header after `c_keys`, or after `synth_on(0)` and `ask_for_a_shape`.
 const KEYS_TAIL: [(&str, Color); 2] = [("Syn 1", TEXT), ("Keys C4", DIM)];
 
-/// `c_keys`, then OK on the Shape of PATTERN's Keys page, by sample 100.
-fn ask_for_a_shape(rig: &mut Rig<'_>) -> SoundNumber {
-    let sound = c_keys(rig);
+/// KEYS mode, then OK on the Shape of PATTERN's Keys page, by sample 100.
+fn ask_for_a_shape(rig: &mut Rig<'_>) {
+    rig.tap(0, Button::PadsKeys);
     rig.menu(10, 8);
     rig.page(20, 3);
     for at in [30, 40, 50, 60] {
         rig.tap(at, Button::Down);
     }
     rig.tap(70, Button::Ok);
-    sound
 }
 
 /// A `SetParam` of the entry `id` of T1 at `at`.
@@ -784,7 +783,8 @@ fn midi_notes_never_join_a_shape() {
 fn ok_on_the_shape_stores_the_next_chord_played() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
-    let sound = ask_for_a_shape(&mut rig);
+    let sound = rig.synth_on(0);
+    ask_for_a_shape(&mut rig);
     rig.step(100);
 
     assert!(shows(
@@ -828,6 +828,30 @@ fn ok_on_the_shape_stores_the_next_chord_played() {
 }
 
 #[test]
+fn with_no_sound_the_wait_still_ends_when_the_last_pad_comes_up() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    ask_for_a_shape(&mut rig);
+    rig.hit(110, 0, 100);
+    rig.hit(120, 3, 100);
+    rig.release(130, 0);
+    rig.step(140);
+
+    assert!(shows(
+        &rig.control,
+        &keys_page([("1", DIM), ("Keys C4", DIM)], "Off", 4, "C D#")
+    ));
+    assert_eq!(rig.track().value(OWN_SHAPE.id), 145);
+    assert_eq!(rig.track().value(CHORD.id), 0);
+
+    rig.release(150, 3);
+    rig.step(160);
+
+    assert_eq!(rig.track().value(OWN_SHAPE.id), 9);
+    assert_eq!(rig.track().value(CHORD.id), 3);
+}
+
+#[test]
 fn the_wait_ends_without_storing() {
     let ends: [fn(&mut Rig<'_>); 5] = [
         |rig| rig.tap(100, Button::Ok),
@@ -845,6 +869,7 @@ fn the_wait_ends_without_storing() {
     {
         let queue = Queue::new();
         let mut rig = Rig::new(&queue);
+        rig.synth_on(0);
         ask_for_a_shape(&mut rig);
         rig.control.project.tracks[1].mode = PadMode::Keys;
         end(&mut rig);
