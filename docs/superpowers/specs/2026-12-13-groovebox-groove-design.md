@@ -225,10 +225,10 @@ its notes and its length).
     parallel chord stabs of house and techno.
 - **CHORD belongs to each track (approved proposal),** so a bass plays single notes while a keys
   track plays chords.
-- **Storing your own shape (owner's choice):** hold PADS/KEYS in KEYS mode and play the chord. The
-  keys pressed during that hold sound and become the shape, counted from the lowest, and CHORD
-  switches to Own shape. Letting go of PADS/KEYS then does not switch the pad mode, since another
-  control was used (Workflow A).
+- **Storing your own shape:** on the Keys page, OK on the shape, then the chord you play is stored
+  **(owner's choice, 2026-12-18)**: the keys pressed sound and become the shape, counted from the
+  lowest, and CHORD switches to Own shape. Holding PADS/KEYS only shows and changes the settings,
+  since a pad played to hear a new key would have replaced the shape.
 - **The shape (approved proposal):** up to 12 notes. A new project's shape is a major triad.
 - **Recording and the arpeggiator (approved proposal):** a chord pad records each of its notes as an
   ordinary note, and one chord pad held with REPEAT arpeggiates the chord.
@@ -244,7 +244,8 @@ its notes and its length).
 - My call: a chord note above G9 (127) is left out.
 
 Rejected: chords from the scale only; own shapes only; storing a shape with SHIFT + pads while
-PADS/KEYS + pad sets the key (EP-133); storing it only from the page.
+PADS/KEYS + pad sets the key (EP-133); storing it by holding PADS/KEYS and playing, since a pad
+played to hear a new key would have replaced the shape.
 
 ### Where key, scale and chord are set
 
@@ -411,8 +412,7 @@ This reverses Workflow B's rejection of tap tempo, as the version 2 overview dec
 Applied by the plans, each with the part it builds:
 
 - **Workflow A:** REPEAT among the controls and bindings; holding PADS/KEYS shows KEY, SCALE, CHORD
-  and OCTAVE; PADS/KEYS + keys stores a chord shape; KEYS mode with scales and chords; SOUND's
-  RANDOM page.
+  and OCTAVE; KEYS mode with scales and chords; SOUND's RANDOM page.
 - **Workflow B:** GRID and SWING per track, with GRID's values; swing; note repeat and the
   arpeggiator; the REPEAT and KEYS pages on PATTERN; the step extras, NUDGE and the NOTE strip's and
   panel's second page; tap tempo moves from "Rejected" to the TEMPO button; "one long view at a

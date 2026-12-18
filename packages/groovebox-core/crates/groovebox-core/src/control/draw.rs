@@ -7,7 +7,7 @@ use super::record::Rec;
 use super::samples::{self, rows};
 use super::step_view::{self, LANES_SHOWN, PAGE_TICKS};
 use super::view::{PatternAction, Picker, Question, Screen};
-use super::{Control, Entry, HeaderMessage, Shaping, ShownNotes, Switch, To};
+use super::{Control, Entry, HeaderMessage, ShownNotes, Switch, To};
 use crate::audio::delay::ticks_in_use;
 use crate::budget;
 use crate::font::ADVANCE;
@@ -1266,13 +1266,10 @@ impl Control {
             }
             // While OK on it waits it names the keys joined so far from the lowest (S15).
             ItemKind::Shape => {
-                let shown = match self.shaping {
-                    Some(Shaping::Asked(joined)) => joined,
-                    _ => Some(Chord {
-                        pitch: 0,
-                        shape: self.keyboard().shape,
-                    }),
-                };
+                let shown = self.shaping.unwrap_or(Some(Chord {
+                    pitch: 0,
+                    shape: self.keyboard().shape,
+                }));
                 match shown {
                     None => value.push_str("Play a chord"),
                     Some(chord) => {

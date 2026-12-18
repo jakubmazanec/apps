@@ -223,14 +223,6 @@ enum ShownNotes {
     Roll([[Color; ROLL_PIXELS]; LANES_SHOWN]),
 }
 
-/// A shape being stored from the keys, with the keys joined so far (S14, S15).
-enum Shaping {
-    /// While PADS/KEYS is held in KEYS mode: each key joined stores the shape at once.
-    Held(Option<Chord>),
-    /// While OK on the Keys page's Shape waits: the shape is stored once no pad is held.
-    Asked(Option<Chord>),
-}
-
 /// The control part: it turns stamped inputs into numbered messages for the audio part. It keeps
 /// the project, the device settings, the library, the held buttons, the notes that are on, whether
 /// a preview plays, where the pattern plays, what the screen shows and the header's message, works
@@ -397,7 +389,9 @@ pub struct Control {
     /// track, as the latest step left them while CANCEL decides what a pad does in KEYS mode (S4,
     /// S9); none otherwise.
     key_notes: u16,
-    shaping: Option<Shaping>,
+    /// A shape being stored from the keys while OK on the Keys page's Shape waits, with the keys
+    /// joined so far: it is stored once no pad is held (S15).
+    shaping: Option<Option<Chord>>,
     /// A bit for each pad that is down, from pad 1's bit 0: its hit sets it and its release clears
     /// it, with a note on or not.
     pads_down: u16,
@@ -1471,8 +1465,8 @@ impl Control {
     /// held buttons, a MIDI note too; otherwise its note records what it plays while REC is on
     /// (`take`, S9). In KEYS mode with no picker, question or NOTE panel open and no step held,
     /// while a shape is being stored (`shaping`) a pad plays its key's note alone, which joins the
-    /// keys unless the shape would grow too wide or too full (`Chord::with`); under PADS/KEYS that
-    /// stores the shape at once (`store_shape`, S14, S15). A MIDI note never joins (S10).
+    /// keys unless the shape would grow too wide or too full (`Chord::with`, S15). A MIDI note never
+    /// joins (S10).
     #[expect(
         clippy::too_many_arguments,
         reason = "a hit writes the message queue, the version queue and the note memory"
@@ -1528,15 +1522,12 @@ impl Control {
         if selecting
             && matches!(source, Source::Pad(_))
             && self.track().mode == PadMode::Keys
-            && let Some(Shaping::Held(joined) | Shaping::Asked(joined)) = &mut self.shaping
+            && let Some(joined) = &mut self.shaping
             && let Some(Chord { pitch, .. }) = key
         {
             *joined = Some(joined.map_or(Chord::note(pitch), |chord| {
                 chord.with(pitch).unwrap_or(chord)
             }));
-            if let Some(Shaping::Held(Some(chord))) = self.shaping {
-                self.store_shape(chord, sample, messages);
-            }
             key = Some(Chord::note(pitch));
         }
         let track = self.track_mut();
@@ -1646,7 +1637,7 @@ impl Control {
             }
             self.keep(source, note, sample, versions, store);
         }
-        if let Some(Shaping::Asked(Some(chord))) = self.shaping
+        if let Some(Some(chord)) = self.shaping
             && self.pads_down == 0
         {
             self.store_shape(chord, sample, messages);
@@ -1656,7 +1647,7 @@ impl Control {
     }
 
     /// Sets the current track's own shape to `chord`'s and CHORD to Own shape, each as a value
-    /// (S14, S15).
+    /// (S15).
     fn store_shape(
         &mut self,
         chord: Chord,
@@ -1671,9 +1662,7 @@ impl Control {
 
     /// Ends the wait of OK on Shape without storing (S15).
     fn end_wait(&mut self) {
-        if matches!(self.shaping, Some(Shaping::Asked(_))) {
-            self.shaping = None;
-        }
+        self.shaping = None;
     }
 
     /// A button goes down. A button that is held already does nothing, as one physical control
@@ -1716,8 +1705,7 @@ impl Control {
     ///   PADS mode does nothing. PADS/KEYS held + left or right does nothing. Each arrow under
     ///   PADS/KEYS is taken, so it does not repeat, and like any press it still counts as another
     ///   control used.
-    /// - A press of PADS/KEYS that is not taken ends the wait of OK on Shape and in KEYS mode
-    ///   starts storing a shape from the keys played until its release (`shaping`, S14). A press
+    /// - A press of PADS/KEYS that is not taken ends the wait of OK on Shape (`shaping`). A press
     ///   of T1 to T4 or CANCEL and a screen or page shown end that wait too (`end_wait`, S15).
     ///
     /// While a picker is open the controls act on it. The arrows, - and + move its highlight
@@ -2309,9 +2297,7 @@ impl Control {
             }
             Button::Cancel => self.cancel_at = (self.project.pattern, self.cursor_at(sample)),
             Button::Copy => self.copy_at = (self.project.pattern, self.cursor_at(sample)),
-            Button::PadsKeys => {
-                self.shaping = (self.track().mode == PadMode::Keys).then_some(Shaping::Held(None));
-            }
+            Button::PadsKeys => self.end_wait(),
             _ => {}
         }
     }
@@ -2649,8 +2635,7 @@ impl Control {
             | ItemKind::SlotMove
             | ItemKind::Octave => {}
             ItemKind::Shape => {
-                self.shaping = (!matches!(self.shaping, Some(Shaping::Asked(_))))
-                    .then_some(Shaping::Asked(None));
+                self.shaping = self.shaping.is_none().then_some(None);
             }
         }
     }
@@ -3384,8 +3369,7 @@ impl Control {
     /// erase (`end_erases`, S9). COPY going up copies the pads' sounds collected under it across
     /// the pattern, one sound as one sound's notes (`copying`, S3), and the region the arrows grew
     /// (`copy_region`, S11); after a T it does nothing more, and a tap copies the selected sound's
-    /// notes in that bar of the current track (`copy`, S1). PADS/KEYS going up ends storing a shape
-    /// from the keys played under it (S14).
+    /// notes in that bar of the current track (`copy`, S1).
     fn release(
         &mut self,
         button: Button,
@@ -3396,9 +3380,6 @@ impl Control {
     ) {
         if button == Button::Cancel {
             self.end_erases(None, sample, false, messages);
-        }
-        if button == Button::PadsKeys && matches!(self.shaping, Some(Shaping::Held(_))) {
-            self.shaping = None;
         }
         match (button, self.buttons.release(button, sample)) {
             (Button::PadsKeys, Release::Tap) => {

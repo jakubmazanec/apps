@@ -620,7 +620,6 @@ The starting bindings, written in code (Foundation) and expected to change:
 | − and +                     | Change the value under the cursor by one click; in a picker, move one row                                                       |
 | SHIFT + − or +              | The same, 16 times finer for smooth values                                                                                      |
 | PADS/KEYS held + up or down | Octave up or down, in KEYS mode                                                                                                 |
-| PADS/KEYS held + pads       | In KEYS mode, store the keys played as the track's chord shape (Groove)                                                         |
 | SHIFT + up or down          | On STEP and ROLL, Workflow B's                                                                                                  |
 | Encoders 1–4, turn          | Change the items they hold on the page, shown in the strip; nothing in a picker or a question                                   |
 | SHIFT + encoder turn        | The same, 16 times finer for smooth values                                                                                      |

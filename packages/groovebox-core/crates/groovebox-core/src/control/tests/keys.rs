@@ -684,113 +684,50 @@ fn set_on_t1(number: u32, at: u64, id: ParamId, value: i32) -> Message {
 }
 
 #[test]
-fn keys_played_under_pads_keys_become_the_shape() {
+fn pads_under_pads_keys_play_their_chords_and_store_nothing() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     let sound = c_keys(&mut rig);
-    rig.press(100, Button::PadsKeys);
-    for (at, pad) in [(110, 7), (120, 0), (130, 3)] {
-        rig.hit(at, pad, 100);
-    }
-    for pad in [7, 0, 3] {
-        rig.release(140, pad);
-    }
-    rig.step(150);
-
-    assert_eq!(
-        rig.sent(),
-        [
-            set_on_t1(0, 110, OWN_SHAPE.id, 1),
-            set_on_t1(1, 110, CHORD.id, 3),
-            message(2, 110, note_on(0, 0, sound, 67, 100)),
-            set_on_t1(3, 120, OWN_SHAPE.id, 129),
-            message(4, 120, note_on(1, 0, sound, 60, 100)),
-            set_on_t1(5, 130, OWN_SHAPE.id, 137),
-            message(6, 130, note_on(2, 0, sound, 63, 100)),
-            message(7, 140, note_off(0)),
-            message(8, 140, note_off(1)),
-            message(9, 140, note_off(2)),
-        ]
-    );
-    assert_eq!(rig.track().value(OWN_SHAPE.id), 137);
-    assert_eq!(rig.track().value(CHORD.id), 3);
-
-    rig.let_go(200, Button::PadsKeys);
-    rig.hit(210, 0, 100);
-    rig.step(220);
-
-    assert_eq!(rig.track().mode, PadMode::Keys);
-    assert_eq!(
-        rig.sent(),
-        [
-            message(10, 210, note_on(3, 0, sound, 60, 100)),
-            message(11, 210, note_on(4, 0, sound, 63, 100)),
-            message(12, 210, note_on(5, 0, sound, 67, 100)),
-        ]
-    );
-}
-
-#[test]
-fn pads_under_pads_keys_store_nothing_in_pads_mode() {
-    let queue = Queue::new();
-    let mut rig = Rig::new(&queue);
-    rig.synth_on(0);
-    rig.press(100, Button::PadsKeys);
-    for (at, pad) in [(110, 7), (120, 0), (130, 3)] {
-        rig.hit(at, pad, 100);
-    }
-    for pad in [7, 0, 3] {
-        rig.release(140, pad);
-    }
-    rig.let_go(150, Button::PadsKeys);
-    rig.step(160);
-
-    assert_eq!(rig.track().value(OWN_SHAPE.id), 145);
-    assert_eq!(rig.track().value(CHORD.id), 0);
-}
-
-#[test]
-fn a_key_past_30_semitones_or_12_notes_sounds_but_does_not_join() {
-    let queue = Queue::new();
-    let mut rig = Rig::new(&queue);
-    let sound = c_keys(&mut rig);
-    rig.control.project.tracks[0].octave = 0;
+    rig.control.project.tracks[0].set(CHORD.id, 1);
     rig.press(100, Button::PadsKeys);
     rig.hit(110, 0, 100);
     rig.release(120, 0);
-    for at in [130, 140, 150] {
-        rig.tap(at, Button::Up);
-    }
-    rig.hit(200, 0, 100);
-    rig.step(210);
+    rig.let_go(130, Button::PadsKeys);
+    rig.step(140);
 
     assert_eq!(
         rig.sent(),
         [
-            set_on_t1(0, 110, OWN_SHAPE.id, 1),
-            set_on_t1(1, 110, CHORD.id, 3),
-            message(2, 110, note_on(0, 0, sound, 12, 100)),
+            message(0, 110, note_on(0, 0, sound, 60, 100)),
+            message(1, 110, note_on(1, 0, sound, 64, 100)),
+            message(2, 110, note_on(2, 0, sound, 67, 100)),
             message(3, 120, note_off(0)),
-            message(4, 200, note_on(1, 0, sound, 48, 100)),
+            message(4, 120, note_off(1)),
+            message(5, 120, note_off(2)),
         ]
     );
-    assert_eq!(rig.track().value(OWN_SHAPE.id), 1);
+    assert_eq!(rig.track().value(OWN_SHAPE.id), 145);
+    assert_eq!(rig.track().value(CHORD.id), 1);
 }
 
 #[test]
 fn midi_notes_never_join_a_shape() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
-    c_keys(&mut rig);
-    rig.press(100, Button::PadsKeys);
+    ask_for_a_shape(&mut rig);
     rig.note_on(110, 64, 100);
     rig.note_off(120, 64);
-    rig.let_go(130, Button::PadsKeys);
-    rig.step(140);
+    rig.hit(130, 7, 100);
+    rig.release(140, 7);
+    rig.step(150);
 
-    assert_eq!(rig.track().value(OWN_SHAPE.id), 145);
-    assert_eq!(rig.track().value(CHORD.id), 0);
-    assert_eq!(rig.track().mode, PadMode::Pads);
+    assert_eq!(
+        rig.sent(),
+        [
+            set_on_t1(0, 140, OWN_SHAPE.id, 1),
+            set_on_t1(1, 140, CHORD.id, 3),
+        ]
+    );
 }
 
 #[test]
