@@ -8,7 +8,7 @@ use crate::param::{CHORD, OWN_SHAPE};
 
 /// Sets the key to A, the scale to Minor and the current track's octave to 3, which makes pad 1
 /// play A3 (57), puts a synth on pad 1 and switches to KEYS mode.
-fn a_minor(rig: &mut Rig<'_>) -> SoundNumber {
+pub(super) fn a_minor(rig: &mut Rig<'_>) -> SoundNumber {
     rig.control.project.key = 9;
     rig.control.project.scale = 2;
     rig.control.project.tracks[0].octave = 3;
@@ -138,6 +138,21 @@ fn under_cancel_the_keys_of_the_scale_with_notes_blink() {
     rig.step(20);
 
     assert_eq!(rig.control.key_notes, 1 << 2);
+}
+
+#[test]
+fn under_cancel_a_chord_key_blinks_while_any_of_its_notes_has_notes() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 1);
+    put(&mut rig, 0, 0, &[entered(0, sound, 64)]);
+
+    rig.press(10, Button::Cancel);
+    rig.step(20);
+
+    // E4 is in the chords of A3, C4 and E4.
+    assert_eq!(rig.control.key_notes, 0b1_0101);
 }
 
 #[test]

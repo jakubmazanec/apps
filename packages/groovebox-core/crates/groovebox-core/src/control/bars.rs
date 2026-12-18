@@ -3,6 +3,7 @@
 use super::Control;
 use super::steps::is_of;
 use crate::budget;
+use crate::keys::Chord;
 use crate::message::{MESSAGE_QUEUE, Message, MessageKind, VERSION_QUEUE, Version};
 use crate::project::Signature;
 use crate::project::pool::SoundNumber;
@@ -32,7 +33,7 @@ pub(super) enum Cut {
     Notes {
         track: u8,
         sound: SoundNumber,
-        pitch: Option<u8>,
+        pitch: Option<Chord>,
         from: Key,
         to: Key,
     },

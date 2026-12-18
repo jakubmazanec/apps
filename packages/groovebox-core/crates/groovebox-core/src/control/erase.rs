@@ -7,6 +7,7 @@ use super::notes::Source;
 use super::steps::is_of;
 use super::view::Question;
 use crate::budget;
+use crate::keys::Chord;
 use crate::message::{MESSAGE_QUEUE, Message, MessageKind, VERSION_QUEUE, Version};
 use crate::project::pool::SoundNumber;
 use crate::queue::Producer;
@@ -22,7 +23,7 @@ use crate::store::{RESERVE, Store, Tree};
 pub(super) struct Erasing {
     source: Source,
     sound: SoundNumber,
-    pitch: Option<u8>,
+    pitch: Option<Chord>,
     tick: u64,
     straight: u64,
     from: Key,
@@ -31,7 +32,7 @@ pub(super) struct Erasing {
 
 impl Control {
     /// CANCEL + a pad while stopped or CANCEL + T1 to T4 (S6): asks to clear `notes`, a sound's
-    /// notes or those of one of its pitches, or with none every note, on track `track` of the
+    /// notes or those at a chord's pitches, or with none every note, on track `track` of the
     /// current pattern, and asks nothing when there are none. As a length cut's, its undo is kept
     /// when the blocks it holds and the removal copies (`cut_cost`) are at most `UNDO_BLOCKS` and
     /// leave `RESERVE` of the free blocks (S7); a whole track's takes an empty tree and copies
@@ -39,7 +40,7 @@ impl Control {
     pub(super) fn ask_clear(
         &mut self,
         track: u8,
-        notes: Option<(SoundNumber, Option<u8>)>,
+        notes: Option<(SoundNumber, Option<Chord>)>,
         store: &Store<'_>,
     ) {
         let tree =
@@ -82,13 +83,13 @@ impl Control {
 
     /// OK on the Clear question (S6, S7): a change to the notes that begins or joins the action
     /// (`changes`) and whose undo is let go of unless it `keep`s it. A whole track takes an empty
-    /// tree (`edit`), its notes counted off their sounds. A sound's notes, or one pitch's, go by a
+    /// tree (`edit`), its notes counted off their sounds. A sound's notes, or a chord's, go by a
     /// removal over the whole pattern (`Cut::Notes`), which `step` runs bar by bar before any later
     /// event (`next_removal`), so it never needs more blocks than are free.
     pub(super) fn clear(
         &mut self,
         track: u8,
-        notes: Option<(SoundNumber, Option<u8>)>,
+        notes: Option<(SoundNumber, Option<Chord>)>,
         keep: bool,
         sample: u64,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
@@ -132,7 +133,7 @@ impl Control {
         &mut self,
         source: Source,
         sound: SoundNumber,
-        pitch: Option<u8>,
+        pitch: Option<Chord>,
         sample: u64,
         messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
     ) {

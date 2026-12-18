@@ -1,3 +1,4 @@
+use crate::keys::Chord;
 use crate::message::NoteId;
 use crate::project::pool::SoundNumber;
 use crate::project::{FOUR_FOUR, Signature};
@@ -90,7 +91,7 @@ pub enum Event {
 struct Erase {
     track: u8,
     sound: SoundNumber,
-    pitch: Option<u8>,
+    pitch: Option<Chord>,
     until: Option<u64>,
 }
 
@@ -268,7 +269,7 @@ impl Sequencer {
     /// From now on the notes of `sound` on `track`, of `pitch` or of every pitch, start nothing and
     /// take no number as they come due, as a muted track's, until the erase ends (`end_erase`, S8).
     /// A full table drops the erase, so those notes play (S12).
-    pub fn erase(&mut self, track: u8, sound: SoundNumber, pitch: Option<u8>) {
+    pub fn erase(&mut self, track: u8, sound: SoundNumber, pitch: Option<Chord>) {
         if let Some(slot) = self.erases.iter_mut().find(|slot| slot.is_none()) {
             *slot = Some(Erase {
                 track,
@@ -281,7 +282,7 @@ impl Sequencer {
 
     /// Ends the first running erase of `of`, or every running one with none: it skips its notes
     /// due before the sample `until` (S9).
-    pub fn end_erase(&mut self, of: Option<(u8, SoundNumber, Option<u8>)>, until: u64) {
+    pub fn end_erase(&mut self, of: Option<(u8, SoundNumber, Option<Chord>)>, until: u64) {
         for erase in self.erases.iter_mut().flatten().filter(|erase| {
             erase.until.is_none()
                 && of.is_none_or(|of| of == (erase.track, erase.sound, erase.pitch))
@@ -512,7 +513,7 @@ impl Sequencer {
                         && !self.erases.iter().flatten().any(|erase| {
                             usize::from(erase.track) == t
                                 && erase.sound == note.sound
-                                && erase.pitch.is_none_or(|pitch| pitch == note.pitch)
+                                && erase.pitch.is_none_or(|chord| chord.contains(note.pitch))
                                 && erase.until.is_none_or(|ended| sample < ended)
                         })
                     {
@@ -2440,11 +2441,32 @@ mod tests {
         // With a pitch, only that pitch.
         let ram = NoteRam::boxed();
         let mut rig = Rig::new(&ram, beats(|note| Note { pitch: 64, ..note }));
-        rig.sequencer.erase(0, SoundNumber(1), Some(64));
+        rig.sequencer
+            .erase(0, SoundNumber(1), Some(Chord::note(64)));
         assert_eq!(
             rig.starts(95_999),
             [0, 1_920, 3_840, 5_760].map(|place| (0, 1, 60, place))
         );
+    }
+
+    #[test]
+    fn an_erase_of_a_chord_starts_none_of_its_pitches() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(
+            &ram,
+            [57, 60, 62, 64].map(|pitch| Note { pitch, ..step(0) }),
+        );
+
+        rig.sequencer.erase(
+            0,
+            SoundNumber(1),
+            Some(Chord {
+                pitch: 57,
+                shape: 137,
+            }),
+        );
+
+        assert_eq!(rig.starts(95_999), [(0, 1, 62, 0)]);
     }
 
     #[test]
@@ -2475,7 +2497,8 @@ mod tests {
 
         // The other still runs.
         assert_eq!(rig.heard(95_999), []);
-        rig.sequencer.erase(0, SoundNumber(1), Some(60));
+        rig.sequencer
+            .erase(0, SoundNumber(1), Some(Chord::note(60)));
         rig.sequencer.end_erase(None, 0);
         assert_eq!(rig.heard(96_000), [Heard::Start(0, 0)]);
     }

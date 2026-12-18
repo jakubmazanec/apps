@@ -2,8 +2,10 @@
 //! under CANCEL or COPY a pad only points and the pads it would act on blink. At 120 BPM in 4/4 a
 //! beat is 24,000 samples.
 
+use super::keys::a_minor;
 use super::pattern::{entered, notes_in, put};
 use super::*;
+use crate::param::CHORD;
 use crate::store::note::Note;
 use std::vec;
 use view::{Picker, Screen};
@@ -383,4 +385,30 @@ fn in_keys_mode_the_keys_with_notes_blink() {
             assert_eq!(pads_lit(&rig), [pad(0)], "{holder:?} at {sample}");
         }
     }
+}
+
+#[test]
+fn a_chord_key_under_a_held_step_adds_its_chord_and_takes_it_off() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 1);
+    rig.press(10, Button::Step(0));
+
+    rig.hit(20, 0, 100);
+    rig.release(21, 0);
+    rig.step(30);
+    assert_eq!(on(&rig), [57, 60, 64].map(|pitch| entered(0, sound, pitch)));
+
+    rig.hit(40, 0, 100);
+    rig.release(41, 0);
+    rig.step(50);
+    assert_eq!(on(&rig), []);
+
+    // C4 alone is in the chord, so it goes and nothing is added.
+    put(&mut rig, 0, 0, &[entered(0, sound, 60)]);
+    rig.hit(60, 0, 100);
+    rig.release(61, 0);
+    rig.step(70);
+    assert_eq!(on(&rig), []);
 }

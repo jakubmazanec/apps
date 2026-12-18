@@ -944,7 +944,7 @@ impl Control {
             draw_question(canvas, &lines[..rows]);
         } else if let Some(open) = self.view.question {
             let mut question = Label::<
-                { "Can't undo. Clear ".len() + NAME_BYTES + " C#\u{2212}1 on T1?".len() },
+                { "Can't undo. Clear ".len() + NAME_BYTES + " C#\u{2212}1 chord on T1?".len() },
             >::new();
             // "On 48 pads, 4294967295 notes" at most.
             let mut count = Label::<28>::new();
@@ -1045,9 +1045,9 @@ impl Control {
                         Some((sound, pitch)) => {
                             write!(question, "{} ", self.name(sound))
                                 .expect("writing to a label never fails");
-                            if let Some(pitch) = pitch {
-                                param::format(&ROOT_NOTE, i32::from(pitch), &mut question);
-                                question.push_str(" ");
+                            if let Some(chord) = pitch {
+                                param::format(&ROOT_NOTE, i32::from(chord.pitch), &mut question);
+                                question.push_str(if chord.shape == 1 { " " } else { " chord " });
                             }
                             write!(question, "on T{}?", track + 1)
                         }

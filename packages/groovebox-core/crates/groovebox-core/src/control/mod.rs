@@ -384,8 +384,9 @@ pub struct Control {
     /// The paste that `step` runs before any later event once no version waits for its report
     /// (`next_paste`, S19).
     paste: Option<Paste>,
-    /// A bit for each key whose note the selected sound has on the current track, as the latest
-    /// step left them while CANCEL decides what a pad does in KEYS mode (S4); none otherwise.
+    /// A bit for each key whose chord has a pitch the selected sound has a note at on the current
+    /// track, as the latest step left them while CANCEL decides what a pad does in KEYS mode (S4,
+    /// S9); none otherwise.
     key_notes: u16,
     /// The bytes that the blocks of the note memory in use cost (`Store::used`), as the latest step
     /// left them: the Dev page shows them.
@@ -989,13 +990,19 @@ impl Control {
         });
         // shortcut: reads the whole track every round while CANCEL is held in KEYS mode; keep a
         // per-pitch count if a long pattern makes it slow on the device.
-        let track = self.track();
+        let (track, keyboard) = (self.track(), self.keyboard());
         self.key_notes = match (self.holder(), track.mode, track.selected_sound) {
             (Some(Holder::Cancel), PadMode::Keys, Some(sound)) => store
                 .reader()
                 .notes(self.track_tree(), Key::at(0, 0))
                 .filter(|note| note.sound == sound)
-                .filter_map(|note| self.keyboard().pad(note.pitch))
+                .flat_map(|note| {
+                    (0..12).filter(move |&pad| {
+                        keyboard
+                            .chord(pad)
+                            .is_some_and(|chord| chord.contains(note.pitch))
+                    })
+                })
                 .fold(0, |keys, pad| keys | 1 << pad),
             _ => 0,
         };
@@ -1433,18 +1440,18 @@ impl Control {
     /// a pad does (`holder`) it only points: it plays, selects, records and lands nothing and sets
     /// no last key, and it uses the held buttons, so their release is no tap. Under CANCEL while
     /// stopped it asks to clear the notes of the sound it points at on the current track, a key's
-    /// only at its pitch (`ask_clear`, S6), and while playing it erases them as the music passes
-    /// (`erase`, S8). Under COPY, unless a T or an arrow decided first, it adds the sound it points
-    /// at to the sounds COPY's release copies when the sound has notes on the current track
-    /// (`copying`, S3, S4). In KEYS mode a pad past B8 has no `key` and does nothing at all: it
-    /// points, plays, edits and sets no last key (S4). Otherwise it is the key of the chord `key`:
-    /// that becomes the last key played, and it plays the selected sound at each of its pitches,
-    /// a `NoteOn` for each by the IDs `Notes::start` gives (S6). With no sound it plays nothing,
-    /// and neither does a source that has a note on already. Its note plays the sound's
-    /// `note_engine`. With a step held and no picker, question or NOTE panel open, what sounds also
-    /// goes in or out of each held step's notes (`toggle_held`, S15), and that uses the held
-    /// buttons, a MIDI note too; otherwise its note records what it plays while REC is on (`take`,
-    /// S9).
+    /// only at its chord's pitches (`ask_clear`, S6, S9), and while playing it erases them as the
+    /// music passes (`erase`, S8). Under COPY, unless a T or an arrow decided first, it adds the
+    /// sound it points at to the sounds COPY's release copies when the sound has notes on the
+    /// current track (`copying`, S3, S4). In KEYS mode a pad past B8 has no `key` and does nothing
+    /// at all: it points, plays, edits and sets no last key (S4). Otherwise it is the key of the
+    /// chord `key`: that becomes the last key played, and it plays the selected sound at each of
+    /// its pitches, a `NoteOn` for each by the IDs `Notes::start` gives (S6). With no sound it
+    /// plays nothing, and neither does a source that has a note on already. Its note plays the
+    /// sound's `note_engine`. With a step held and no picker, question or NOTE panel open, what
+    /// sounds also goes in or out of each held step's notes (`toggle_held`, S15), and that uses the
+    /// held buttons, a MIDI note too; otherwise its note records what it plays while REC is on
+    /// (`take`, S9).
     #[expect(
         clippy::too_many_arguments,
         reason = "a hit writes the message queue, the version queue and the note memory"
@@ -1469,9 +1476,7 @@ impl Control {
             let track = self.track();
             let pointed = match track.mode {
                 PadMode::Pads => track.pads[usize::from(pad)].map(|sound| (sound, None)),
-                PadMode::Keys => track
-                    .selected_sound
-                    .map(|sound| (sound, key.map(|chord| chord.pitch))),
+                PadMode::Keys => track.selected_sound.map(|sound| (sound, key)),
             };
             if holder == Some(Holder::Copy) {
                 if let Copying::Pads(set) =
@@ -1557,7 +1562,7 @@ impl Control {
         if held {
             // A MIDI key edits the held steps' notes as a pad hit does, so their release is no tap.
             self.buttons.used();
-            self.toggle_held(sound, chord.pitch, sample, versions, store);
+            self.toggle_held(sound, chord, sample, versions, store);
         }
     }
 

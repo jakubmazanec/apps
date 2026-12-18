@@ -3,11 +3,13 @@
 //! passes. At 120 BPM in 4/4 a beat is 24,000 samples, a bar 96,000 and a tick 12.5.
 
 use super::super::bars::{Cut, Trim};
+use super::keys::a_minor;
 use super::pattern::{count, entered, fill_until, put, versions};
 use super::record::moments;
 use super::step_view::noted;
 use super::undo::{in_bar, on, put_each, shift_cancel, two_synths};
 use super::*;
+use crate::param::CHORD;
 use crate::project::FOUR_FOUR;
 use crate::sequencer::Meter;
 use crate::store::Tree;
@@ -162,7 +164,7 @@ fn in_keys_mode_cancel_and_a_key_clears_that_pitch() {
         rig.control.view.question,
         Some(Question::Clear {
             track: 0,
-            notes: Some((syn_1, Some(64))),
+            notes: Some((syn_1, Some(Chord::note(64)))),
             count: 1,
             undoable: true
         })
@@ -180,6 +182,60 @@ fn in_keys_mode_cancel_and_a_key_clears_that_pitch() {
 
     assert_eq!(on(&rig, 0), c4);
     assert_eq!(count(&rig, syn_1), 2);
+}
+
+#[test]
+fn cancel_and_a_chord_key_ask_to_clear_its_notes() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let syn_1 = a_minor(&mut rig);
+    put(
+        &mut rig,
+        0,
+        0,
+        &[57, 60, 62, 64].map(|pitch| entered(0, syn_1, pitch)),
+    );
+    cancel_and_hit(&mut rig, 100, 0);
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Clear Syn 1 A3 on T1?", TEXT),
+            ("1 note", DIM),
+            ("OK clears, Cancel keeps", DIM)
+        ]
+    ));
+    rig.tap(200, Button::Cancel);
+    rig.control.project.tracks[0].set(CHORD.id, 1);
+
+    cancel_and_hit(&mut rig, 300, 0);
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::Clear {
+            track: 0,
+            notes: Some((
+                syn_1,
+                Some(Chord {
+                    pitch: 57,
+                    shape: 137
+                })
+            )),
+            count: 3,
+            undoable: true
+        })
+    );
+    assert!(asks(
+        &mut rig,
+        &[
+            ("Clear Syn 1 A3 chord on T1?", TEXT),
+            ("3 notes", DIM),
+            ("OK clears, Cancel keeps", DIM)
+        ]
+    ));
+    rig.tap(400, Button::Ok);
+    rig.step(410);
+
+    assert_eq!(on(&rig, 0), [entered(0, syn_1, 62)]);
+    assert_eq!(count(&rig, syn_1), 1);
 }
 
 #[test]
@@ -1133,7 +1189,7 @@ fn in_keys_mode_an_erase_takes_only_that_pitch() {
             MessageKind::Erase {
                 track: 0,
                 sound: syn_1,
-                pitch: Some(60)
+                pitch: Some(Chord::note(60))
             }
         )]
     );
@@ -1143,6 +1199,50 @@ fn in_keys_mode_an_erase_takes_only_that_pitch() {
     rig.step(60_010);
 
     assert_eq!(on(&rig, 0), with_e4(syn_1, without(syn_1, syn_2, &[2, 3])));
+}
+
+#[test]
+fn an_erase_by_a_chord_key_takes_its_notes_as_the_music_passes() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let syn_1 = a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 1);
+    let kept = entered(6, syn_1, 62);
+    playing(
+        &mut rig,
+        &[
+            entered(4, syn_1, 57),
+            entered(5, syn_1, 60),
+            kept,
+            entered(8, syn_1, 64),
+        ],
+    );
+
+    // Key 1 is the chord A3, C4 and E4.
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+    rig.step(10_020);
+    assert_eq!(
+        sent_kinds(&mut rig),
+        [(
+            10_010,
+            MessageKind::Erase {
+                track: 0,
+                sound: syn_1,
+                pitch: Some(Chord {
+                    pitch: 57,
+                    shape: 137
+                })
+            }
+        )]
+    );
+    assert_eq!(sounding_at(&mut rig, 31_000), []);
+    assert_eq!(sounding_at(&mut rig, 37_000), [(syn_1, 62)]);
+    assert_eq!(sounding_at(&mut rig, 49_000), []);
+    rig.release(60_000, 0);
+    rig.step(60_010);
+
+    assert_eq!(on(&rig, 0), [kept]);
 }
 
 #[test]
@@ -1219,6 +1319,6 @@ fn at_most_sixteen_erases_run_at_once() {
                 _ => None,
             })
             .collect::<Vec<_>>(),
-        (48..64).collect::<Vec<_>>()
+        (48..64).map(Chord::note).collect::<Vec<_>>()
     );
 }

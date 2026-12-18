@@ -33,10 +33,10 @@ pub(super) fn grid_keys(at: StepCursor, grid: u32, signature: Signature) -> Rang
     Key::at(at.bar, first)..Key::at(at.bar, end)
 }
 
-/// Whether `note` is a note of `sound` of `pitch`, or of any pitch with none: a ROLL cell's notes
-/// are one pitch and a STEP cell's every pitch.
-pub(super) fn is_of(note: &Note, sound: SoundNumber, pitch: Option<u8>) -> bool {
-    note.sound == sound && pitch.is_none_or(|pitch| note.pitch == pitch)
+/// Whether `note` is a note of `sound` at a pitch of `pitch`, or of any pitch with none: a ROLL
+/// cell's notes are one pitch, a key's its chord's and a STEP cell's every pitch.
+pub(super) fn is_of(note: &Note, sound: SoundNumber, pitch: Option<Chord>) -> bool {
+    note.sound == sound && pitch.is_none_or(|chord| chord.contains(note.pitch))
 }
 
 impl Control {
@@ -100,12 +100,12 @@ impl Control {
             self.end_held_repeats();
             return;
         }
-        self.enter_note(place, pitch.map(Chord::note), sample, versions, store);
+        self.enter_note(place, pitch, sample, versions, store);
     }
 
     /// The pitch a cell is of: ROLL's row, and none on STEP, where a cell holds every pitch.
-    pub(super) fn cell_pitch(&self) -> Option<u8> {
-        (self.view.screen == Screen::Roll).then_some(self.view.roll.pitch)
+    pub(super) fn cell_pitch(&self) -> Option<Chord> {
+        (self.view.screen == Screen::Roll).then_some(Chord::note(self.view.roll.pitch))
     }
 
     /// Removes the notes of the selected sound that start at `keys` of pattern `pattern`, of
@@ -115,7 +115,7 @@ impl Control {
         &mut self,
         pattern: u16,
         keys: Range<Key>,
-        pitch: Option<u8>,
+        pitch: Option<Chord>,
         sample: u64,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
@@ -189,7 +189,7 @@ impl Control {
         tree: Tree,
         keys: Range<Key>,
         sound: SoundNumber,
-        pitch: Option<u8>,
+        pitch: Option<Chord>,
         store: &mut Store<'_>,
     ) -> (Tree, u32) {
         let mut removed = 0;

@@ -1,3 +1,4 @@
+use crate::keys::Chord;
 use crate::library::FileId;
 use crate::param::ParamId;
 use crate::project::pool::SoundNumber;
@@ -179,12 +180,12 @@ pub enum MessageKind {
     Erase {
         track: u8,
         sound: SoundNumber,
-        pitch: Option<u8>,
+        pitch: Option<Chord>,
     },
     /// The first running erase of `of`, or every running one with none, ends: its notes due before
     /// sample `until`, the moment its removal plays, still start nothing (S9).
     EndErase {
-        of: Option<(u8, SoundNumber, Option<u8>)>,
+        of: Option<(u8, SoundNumber, Option<Chord>)>,
         until: u64,
     },
 }

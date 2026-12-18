@@ -5,6 +5,7 @@ use super::samples::Row;
 use super::step_view::{StepView, cells};
 use crate::format::{Reader, Writer, put_file, read_chunks};
 use crate::input::{Button, STEPS};
+use crate::keys::Chord;
 use crate::library::{Entry, FileId, FolderId, Library};
 use crate::project::Project;
 use crate::project::pool::SoundNumber;
@@ -193,12 +194,13 @@ pub enum Question {
         change: Change,
         undoable: bool,
     },
-    /// "Clear Kick on T1?", "Clear Acid E4 on T1?" or "Clear T2?": the `count` notes of a sound,
-    /// of one pitch of it or, with no `notes`, of every sound on track `track` (S6). "Can't undo.
-    /// Clear T2?" unless its undo is `undoable` (S7).
+    /// "Clear Kick on T1?", "Clear Acid E4 on T1?", "Clear Acid A3 chord on T1?" or "Clear T2?":
+    /// the `count` notes of a sound, of one pitch or a chord's pitches of it or, with no `notes`, of
+    /// every sound on track `track` (S6, S9). "Can't undo. Clear T2?" unless its undo is
+    /// `undoable` (S7).
     Clear {
         track: u8,
-        notes: Option<(SoundNumber, Option<u8>)>,
+        notes: Option<(SoundNumber, Option<Chord>)>,
         count: u32,
         undoable: bool,
     },

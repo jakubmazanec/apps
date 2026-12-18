@@ -195,7 +195,7 @@ impl Control {
         grab: &Grab,
     ) -> (
         [Option<(StepCursor, StepCursor)>; STEPS as usize],
-        Option<u8>,
+        Option<Chord>,
     ) {
         let mut cells = [None; STEPS as usize];
         if let Some(panel) = self.view.note_panel {
@@ -203,7 +203,7 @@ impl Control {
             return (
                 cells,
                 self.cell_pitch()
-                    .map(|pitch| (i32::from(pitch) - grab.pitch) as u8),
+                    .map(|cell| Chord::note((i32::from(cell.pitch) - grab.pitch) as u8)),
             );
         }
         for (step, _) in self.held_steps() {
@@ -305,7 +305,7 @@ impl Control {
         grab: &Grab,
         sound: SoundNumber,
         cells: &[Option<(StepCursor, StepCursor)>],
-        pitch: Option<u8>,
+        pitch: Option<Chord>,
         (position, semitones): (i32, i32),
         store: &Store<'_>,
     ) -> bool {
@@ -583,8 +583,8 @@ impl Control {
                 }
                 self.held = held;
             }
-            (ItemKind::NotePitch, Some(pitch)) => {
-                self.view.roll.pitch = (i32::from(pitch) + next.pitch) as u8;
+            (ItemKind::NotePitch, Some(cell)) => {
+                self.view.roll.pitch = (i32::from(cell.pitch) + next.pitch) as u8;
             }
             _ => {}
         }
@@ -607,17 +607,17 @@ impl Control {
         self.grab = Some(Grab { made: tree, ..next });
     }
 
-    /// A hit of `sound` at `pitch` under held steps (S15). On each sixteenth the held steps stand
-    /// for, the earlier step owning one that two share, it removes the notes of `sound` there, of
-    /// `pitch` in KEYS mode and of every pitch in PADS mode, or where it removed none adds a
-    /// step-entered note at `pitch`. Once fewer than `RESERVE` blocks are free even when undo gave
-    /// way (`room`) no note goes in and "Not enough memory" shows in red, while the removals go
-    /// ahead. The changes are one new tree and one version, and a hit that changes nothing sends
-    /// none.
+    /// A hit of `sound` playing `chord` under held steps (S15, S9). On each sixteenth the held
+    /// steps stand for, the earlier step owning one that two share, it removes the notes of `sound`
+    /// there, at any of `chord`'s pitches in KEYS mode and at every pitch in PADS mode, or where it
+    /// removed none adds a step-entered note at each of `chord`'s pitches. Once fewer than
+    /// `RESERVE` blocks are free even when undo gave way (`room`) no note goes in and "Not enough
+    /// memory" shows in red, while the removals go ahead. The changes are one new tree and one
+    /// version, and a hit that changes nothing sends none.
     pub(super) fn toggle_held(
         &mut self,
         sound: SoundNumber,
-        pitch: u8,
+        chord: Chord,
         sample: u64,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
@@ -638,7 +638,7 @@ impl Control {
                 tree,
                 sixteenth(place, self.project.signature),
                 sound,
-                (self.track().mode == PadMode::Keys).then_some(pitch),
+                (self.track().mode == PadMode::Keys).then_some(chord),
                 store,
             );
             tree = kept;
@@ -648,7 +648,7 @@ impl Control {
             if !self.room(RESERVE, store) {
                 self.say("Not enough memory", RECORD);
             } else {
-                tree = self.added(tree, place, sound, Chord::note(pitch), store);
+                tree = self.added(tree, place, sound, chord, store);
             }
         }
         if tree != old {
