@@ -232,6 +232,15 @@ its notes and its length).
 - **The shape (approved proposal):** up to 12 notes. A new project's shape is a major triad.
 - **Recording and the arpeggiator (approved proposal):** a chord pad records each of its notes as an
   ordinary note, and one chord pad held with REPEAT arpeggiates the chord.
+- **A MIDI keyboard plays its own note (owner's choice, 2026-12-18):** in KEYS mode each key plays
+  exactly the note pressed, as on the EP-133, whatever the key, scale and CHORD. They change only
+  the pads, and a shape is stored from the pads only.
+- **A chord key acts as its whole chord (owner's choice, 2026-12-18):** a step tap enters the last
+  chord played, a held step + chord key adds the chord or takes its notes off if any of them is
+  there, and CANCEL + chord key clears or erases the chord's notes.
+- My calls: the keys pressed while a shape is stored sound alone and record as any hit; a key that
+  would make the shape span more than 30 semitones or hold more than 12 notes sounds but does not
+  join.
 - My call: a chord note above G9 (127) is left out.
 
 Rejected: chords from the scale only; own shapes only; storing a shape with SHIFT + pads while
@@ -246,6 +255,9 @@ PADS/KEYS + pad sets the key (EP-133); storing it only from the page.
 - **A KEYS page on the PATTERN screen, PAGE + 5,** holds KEY, SCALE, CHORD, OCTAVE and the stored
   shape, written as note names. OK on the shape, then the next chord you play is stored: the menu
   way. My call: that chord is every key pressed from the first key down until all keys are up.
+- My calls: OCTAVE turns in either pad mode. The shape reads as its notes counted from C ("C E G").
+  The menu way's wait shows "Play a chord"; OK on the shape again, CANCEL, T1 to T4, PADS/KEYS or
+  another page or screen end it without storing.
 
 ## Step extras
 

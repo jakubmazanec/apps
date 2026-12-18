@@ -95,8 +95,9 @@ Where the controls sit on the panel is the Look spec's job.
   Nothing sounds, and the track then has no selected sound **(owner's choice)**; see "The PAD page".
   A new project starts with pad 1 selected on every track. Notes the sequencer plays never change
   the selection.
-- **KEYS mode.** The pads play the selected sound chromatically, and nothing while there is none. To
-  play another sound, go back to PADS, hit its pad and switch to KEYS again **(owner's choice)**.
+- **KEYS mode.** The pads play the selected sound in the project's key and scale, or as chords with
+  the track's CHORD (Groove), and nothing while there is none. To play another sound, go back to
+  PADS, hit its pad and switch to KEYS again **(owner's choice)**.
 - **POOL.** Highlighting a sound on the POOL screen selects it too, including a sound that is on no
   pad of the track **(owner's choice)**. It also selects the first pad of the current track that
   holds the sound, pad 1 for Kick on pads 1 and 12; only a sound on none of the track's pads leaves
@@ -539,8 +540,8 @@ brings each project's own loudness back on load.
 ### Octave
 
 - **PADS/KEYS held with up or down (owner's choice)** moves the pads one octave in KEYS mode
-  (Workflow B). Pad 1 is always C.
-- The header shows the octave (KEYS C4). Each track remembers its own.
+  (Workflow B). Pad 1 is the key's root (Groove).
+- The header shows pad 1's note (Keys C4, Keys A3). Each track remembers its own.
 - It starts at C4, the default root note of samples, so pad 1 plays a sample unchanged. The range is
   C0 to C8, so with pad 1 on C8 the pads reach B8, the highest note. C4 is MIDI note 60, middle C,
   so KEYS C4 in the header means pad 1 plays note 60.
@@ -605,28 +606,29 @@ one level of undo and redo, SHIFT + CANCEL.
 
 The starting bindings, written in code (Foundation) and expected to change:
 
-| Control                     | Action                                                                                                          |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| T1–T4                       | Select the track                                                                                                |
-| SHIFT + T1–T4               | Mute or unmute the track                                                                                        |
-| PADS/KEYS                   | Switch the current track's pad mode, when you let go                                                            |
-| ROLL                        | Show that screen                                                                                                |
-| MENU held + step _n_        | Show screen _n_                                                                                                 |
-| PAGE held + step _n_        | Show page _n_ of the current screen                                                                             |
-| Arrows                      | Move the cursor; in pickers, up and down a row, left and right a page; on STEP and ROLL, Workflow B's           |
-| OK                          | Use the item under the cursor; in a picker, choose; in a question, yes                                          |
-| CANCEL                      | Back out: close a picker, go up a folder; in a question, no; on STEP and ROLL, Workflow B's                     |
-| − and +                     | Change the value under the cursor by one click; in a picker, move one row                                       |
-| SHIFT + − or +              | The same, 16 times finer for smooth values                                                                      |
-| PADS/KEYS held + up or down | Octave up or down, in KEYS mode                                                                                 |
-| SHIFT + up or down          | On STEP and ROLL, Workflow B's                                                                                  |
-| Encoders 1–4, turn          | Change the items they hold on the page, shown in the strip; nothing in a picker or a question                   |
-| SHIFT + encoder turn        | The same, 16 times finer for smooth values                                                                      |
-| Encoder press               | OK on the item it holds; nothing in a picker or a question                                                      |
-| Volume encoder              | Output volume                                                                                                   |
-| Pads                        | PADS mode: play and select; KEYS mode: play the selected sound; under a held step, CANCEL or COPY, Workflow B's |
-| Step buttons                | Workflow B's, unless MENU or PAGE is held                                                                       |
-| REC, PLAY, STOP, TEMPO      | Workflow B's                                                                                                    |
+| Control                     | Action                                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| T1–T4                       | Select the track                                                                                                                |
+| SHIFT + T1–T4               | Mute or unmute the track                                                                                                        |
+| PADS/KEYS                   | Switch the current track's pad mode, when you let go; held, shows KEY, SCALE, CHORD and OCTAVE on encoders 1 to 4               |
+| ROLL                        | Show that screen                                                                                                                |
+| MENU held + step _n_        | Show screen _n_                                                                                                                 |
+| PAGE held + step _n_        | Show page _n_ of the current screen                                                                                             |
+| Arrows                      | Move the cursor; in pickers, up and down a row, left and right a page; on STEP and ROLL, Workflow B's                           |
+| OK                          | Use the item under the cursor; in a picker, choose; in a question, yes                                                          |
+| CANCEL                      | Back out: close a picker, go up a folder; in a question, no; on STEP and ROLL, Workflow B's                                     |
+| − and +                     | Change the value under the cursor by one click; in a picker, move one row                                                       |
+| SHIFT + − or +              | The same, 16 times finer for smooth values                                                                                      |
+| PADS/KEYS held + up or down | Octave up or down, in KEYS mode                                                                                                 |
+| PADS/KEYS held + pads       | In KEYS mode, store the keys played as the track's chord shape (Groove)                                                         |
+| SHIFT + up or down          | On STEP and ROLL, Workflow B's                                                                                                  |
+| Encoders 1–4, turn          | Change the items they hold on the page, shown in the strip; nothing in a picker or a question                                   |
+| SHIFT + encoder turn        | The same, 16 times finer for smooth values                                                                                      |
+| Encoder press               | OK on the item it holds; nothing in a picker or a question                                                                      |
+| Volume encoder              | Output volume                                                                                                                   |
+| Pads                        | PADS mode: play and select; KEYS mode: play the selected sound's note or chord; under a held step, CANCEL or COPY, Workflow B's |
+| Step buttons                | Workflow B's, unless MENU or PAGE is held                                                                                       |
+| REC, PLAY, STOP, TEMPO      | Workflow B's                                                                                                                    |
 
 Workflow B uses SHIFT + left or right to jump a page, SHIFT + CANCEL to undo, SHIFT + step to switch
 patterns and SHIFT + COPY to paste. SHIFT + OK, SHIFT + pad and SHIFT + encoder press stay free:

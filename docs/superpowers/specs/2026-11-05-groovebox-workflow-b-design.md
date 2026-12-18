@@ -549,14 +549,15 @@ there. A step is lit when the selected sound has a note starting in its sixteent
   if nothing changed while it was held. Holding longer, or changing anything, keeps the notes.
 - **Hold a step:** the NOTE strip for the selected sound's notes on it, while held.
 - **Hold a step and hit pads or keys (owner's choice).** In PADS mode each pad adds or removes its
-  sound on the step, without changing the selected sound. In KEYS mode each key adds or removes that
-  pitch of the selected sound, so chords need no extra mode. The pad or key sounds, so you hear what
-  you add, but it does not select or move the cursor, and it is not recorded. Precedent: OP-XY,
-  Move, Circuit Tracks and MC-707.
+  sound on the step, without changing the selected sound. In KEYS mode each key adds or removes its
+  pitch, or its chord's pitches (Groove), of the selected sound, so chords need no extra mode. The
+  pad or key sounds, so you hear what you add, but it does not select or move the cursor, and it is
+  not recorded. Precedent: OP-XY, Move, Circuit Tracks and MC-707.
   - With no picker or question open, the hit acts on each held step on its own. In PADS mode a held
     step where the pad's sound has notes in its sixteenth loses them, and one where it has none gets
     a note at the sound's unchanged pitch. In KEYS mode a held step with notes of the selected sound
-    at the key's pitch loses them, and one without gets one.
+    at any pitch of the key's chord loses them, and one without gets the chord (Groove). With CHORD
+    Off the chord is the key's own note, as before.
   - An added note is a step-entered note and is refused with NOT ENOUGH MEMORY when it does not fit,
     while the removals on the other held steps still go ahead. Each add checks the room left on its
     own, so near the limit the first held steps can get the note and the later ones not **(owner's
@@ -584,8 +585,8 @@ there. A step is lit when the selected sound has a note starting in its sixteent
 - its pitch:
   - in PADS mode, the pitch where the sound plays unchanged: the root note of a sample and C4 for a
     synth, the same pitch a pad hit records;
-  - in KEYS mode on a plain tap, the last key played (a key hit under a held step counts) or the C
-    of the current octave before any key has been played;
+  - in KEYS mode on a plain tap, the last chord played (a key hit under a held step counts), a
+    single note with CHORD Off, or before any key the chord pad 1 plays (Groove);
   - when the step is held, the keys hit.
 
 A short tap on a lit step removes every note of the selected sound that starts in that sixteenth,
@@ -861,11 +862,12 @@ memory and work.
 
 - **Hold CANCEL and a pad while playing:** that sound's notes on the current track are silenced as
   the music passes over them, for as long as both are held, and go when the erase ends. In KEYS mode
-  CANCEL and a key erase that pitch of the selected sound. The pad or key only points at the sound
-  or pitch and is not played, selected or recorded. It works whether recording or not, and in the
-  count-in, so a take can be fixed without stopping. A pad whose sound has no notes on the track
-  starts no erase; in KEYS mode a key starts one whenever the selected sound has notes on the track,
-  and it erases only that key's pitch.
+  CANCEL and a key erase the pitches of the key's chord of the selected sound (the key's own pitch
+  with CHORD Off, Groove). The pad or key only points at the sound or pitch and is not played,
+  selected or recorded. It works whether recording or not, and in the count-in, so a take can be
+  fixed without stopping. A pad whose sound has no notes on the track starts no erase; in KEYS mode
+  a key starts one whenever the selected sound has notes on the track, and it erases only the
+  pitches of that key's chord.
   - **The sound goes silent at the hit:** the track starts none of that sound's notes, or of that
     pitch in KEYS mode, from then on. Notes already sounding ring out.
   - **A note leaves the screen as it goes silent (owner's choice).** STEP, ROLL and the step lights
@@ -887,9 +889,11 @@ memory and work.
   - **An erase is one action** for undo, lasting while any erase is held or its notes wait to go.
     Erases that overlap are one action, and a pad erased after the last was let go begins another.
 - **Hold CANCEL and a pad while stopped:** the question "Clear Kick on T1?" asks whether all of that
-  sound's notes on the current track go. In KEYS mode it asks about the selected sound's notes of
-  the key's pitch, "Clear Acid E4 on T1?", the pitch named as ROLL's rows name it. The question
-  counts the notes that go. Here too the pad only points and is not played, selected or recorded.
+  sound's notes on the current track go. In KEYS mode it asks about the selected sound's notes at
+  the pitches of the key's chord. A single note is named as before, "Clear Acid E4 on T1?", with its
+  pitch named as ROLL's rows name it; a chord is named by its lowest note, "Clear Acid A3 chord on
+  T1?" (Groove). The question counts the notes that go. Here too the pad only points and is not
+  played, selected or recorded.
   - **The question opens at the hit and stays open after CANCEL goes up (owner's choice).** OK
     clears; a new tap of CANCEL keeps.
   - **A sound, or in KEYS mode a pitch, with no notes there asks nothing,** and nothing happens
@@ -1066,11 +1070,12 @@ Rejected:
 
 MENU + 9. Its pages, picked with PAGE + step as on every screen:
 
-| PAGE + step | Page     | Main area and strip                                                                                                                 |
-| ----------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| 1           | TIMING   | TEMPO, GRID, SWING and QUANTIZE, all four on the encoders; holding TEMPO shows this strip from any screen                           |
-| 2           | BARS     | LENGTH and SIGNATURE, both pickers, on encoders 1 and 2; encoders 3 and 4 hold nothing                                              |
-| 3           | PATTERNS | The pattern list; the encoders hold nothing and the strip is empty; SWITCH, COPY, PASTE, CLEAR and DELETE are in a pattern's picker |
+| PAGE + step | Page     | Main area and strip                                                                                                                                                                   |
+| ----------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1           | TIMING   | TEMPO, GRID, SWING and QUANTIZE, all four on the encoders; holding TEMPO shows this strip from any screen                                                                             |
+| 2           | BARS     | LENGTH and SIGNATURE, both pickers, on encoders 1 and 2; encoders 3 and 4 hold nothing                                                                                                |
+| 3           | PATTERNS | The pattern list; the encoders hold nothing and the strip is empty; SWITCH, COPY, PASTE, CLEAR and DELETE are in a pattern's picker                                                   |
+| 4           | KEYS     | KEY, SCALE, CHORD and OCTAVE on encoders 1 to 4, then the shape, which no encoder holds (Groove's "Where key, scale and chord are set"); PAGE + 4 until REPEAT's page comes before it |
 
 - **The list** starts with NEW, as PROJECT's does, then every pattern. Empty patterns are marked,
   and so are the one playing, the one waiting and, while stopped, the current one (Look).
