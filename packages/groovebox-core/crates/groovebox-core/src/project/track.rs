@@ -109,8 +109,9 @@ pub struct Track {
     /// 0 to `MAX_OCTAVE`.
     pub octave: u8,
     /// The chord of the last key played in KEYS mode, by a pad or by a MIDI note that KEYS mode
-    /// plays, whether or not a sound played it. A step entered in KEYS mode gets it, or pad 1's
-    /// chord (`Keyboard::chord`) while it is `None`, before any key has been played.
+    /// plays, whether or not a sound played it, or the chord a stored shape was played as. A step
+    /// entered in KEYS mode gets it, or pad 1's chord (`Keyboard::chord`) while it is `None`, before
+    /// any key has been played.
     pub last_key: Option<Chord>,
     /// TRACK_LEVEL, MUTE, GRID, SWING, CHORD and OWN_SHAPE, in list order.
     pub values: [i32; TRACK_VALUES],

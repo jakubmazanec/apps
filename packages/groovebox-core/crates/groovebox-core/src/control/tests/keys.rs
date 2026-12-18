@@ -857,6 +857,28 @@ fn in_pads_mode_the_wait_plays_the_pads_as_keys() {
 }
 
 #[test]
+fn a_step_tap_after_recording_a_shape_enters_the_recorded_chord() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = rig.synth_on(0);
+    ask_for_a_shape(&mut rig);
+    for (at, pad) in [(110, 0), (120, 3), (130, 7)] {
+        rig.hit(at, pad, 100);
+    }
+    for (at, pad) in [(140, 0), (150, 3), (160, 7)] {
+        rig.release(at, pad);
+    }
+    rig.tap(200, Button::Step(0));
+
+    rig.step(300);
+
+    assert_eq!(
+        notes_in(&rig, rig.control.project.patterns[0].tracks[0]),
+        [60, 63, 67].map(|pitch| entered(0, sound, pitch))
+    );
+}
+
+#[test]
 fn with_no_sound_the_wait_still_ends_when_the_last_pad_comes_up() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);

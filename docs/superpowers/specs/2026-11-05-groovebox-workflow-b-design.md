@@ -586,7 +586,8 @@ there. A step is lit when the selected sound has a note starting in its sixteent
   - in PADS mode, the pitch where the sound plays unchanged: the root note of a sample and C4 for a
     synth, the same pitch a pad hit records;
   - in KEYS mode on a plain tap, the last chord played (a key hit under a held step counts; a single
-    note with CHORD Off), or before any key the chord pad 1 plays (Groove);
+    note with CHORD Off), or before any key the chord pad 1 plays (Groove); after a shape is
+    recorded with OK, the last chord played is the recorded chord **(owner's choice, 2026-12-18)**;
   - when the step is held, the keys hit.
 
 A short tap on a lit step removes every note of the selected sound that starts in that sixteenth,

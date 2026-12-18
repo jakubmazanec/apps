@@ -1623,7 +1623,8 @@ impl Control {
     /// A pad release or a MIDI note-off: it ends the note that the hit from `source` started, a
     /// `NoteOff` for each of its pitches' IDs whatever changed since, and puts in what it recorded
     /// (`keep`), or ends its erase (`end_erases`, S9). Once no pad is held, the shape OK on Shape
-    /// waited for is stored (`store_shape`, S15).
+    /// waited for is stored (`store_shape`, S15), and the chord played becomes the last key, so a
+    /// step tap enters it.
     fn end(
         &mut self,
         source: Source,
@@ -1645,6 +1646,7 @@ impl Control {
             && self.pads_down == 0
         {
             self.store_shape(chord, sample, messages);
+            self.track_mut().last_key = Some(chord);
             self.shaping = None;
         }
         self.end_erases(Some(source), sample, false, messages);
