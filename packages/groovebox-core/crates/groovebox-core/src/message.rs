@@ -14,11 +14,13 @@ pub const REPORT_QUEUE: usize = (MESSAGE_QUEUE + VERSION_QUEUE).next_power_of_tw
 /// yet taken. The note memory's waiting blocks are grouped by version in a ring this long, plus
 /// `REPORT_QUEUE` for the versions taken whose reports the control part has not read.
 pub const VERSION_QUEUE: usize = 64;
-/// The most messages the control part sends for one event, an input or a repeat: a 12-note chord's
-/// `NoteOn`s or `NoteOff`s; ENGINE to Sample sends `StopPreview`, up to seven values and
-/// `SoundEngine`, and ENGINE to Synth up to eight values and `SoundEngine`. It handles an event
-/// only while the message queue has room for this many.
-pub const MAX_MESSAGES_PER_EVENT: usize = 12;
+/// The most messages the control part sends for one event, an input or a repeat: a pad's release
+/// sends a `NoteOff` for each note of a 12-note chord and an `EndErase` for the erase that a second
+/// hit of the pad, with no release between, started under CANCEL. A hit sends up to 12 `NoteOn`s,
+/// ENGINE to Sample `StopPreview`, up to seven values and `SoundEngine`, and ENGINE to Synth up to
+/// eight values and `SoundEngine`. It handles an event only while the message queue has room for
+/// this many.
+pub const MAX_MESSAGES_PER_EVENT: usize = 13;
 /// The most versions one event sends: one for each track of the playing and the waiting pattern,
 /// and four that drop or change the waiting pattern after an undo (`settle`).
 pub const MAX_VERSIONS_PER_EVENT: usize = 12;

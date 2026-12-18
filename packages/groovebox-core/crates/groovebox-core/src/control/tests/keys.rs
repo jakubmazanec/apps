@@ -295,6 +295,38 @@ fn a_12_note_chord_waits_for_room_and_goes_out_whole() {
 }
 
 #[test]
+fn a_chord_release_with_an_erase_fits_the_room_for_one_event() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 3);
+    rig.control.project.tracks[0].set(OWN_SHAPE.id, 4_095);
+    put(&mut rig, 0, 0, &[entered(0, sound, 57)]);
+    rig.tap(10, Button::Play);
+    // A second hit with no release between, as the input layer may give, erases under CANCEL.
+    rig.hit(20, 0, 100);
+    rig.press(30, Button::Cancel);
+    rig.hit(40, 0, 100);
+    rig.step(128);
+    rig.sent();
+    rig.fill_the_message_queue();
+    // Room for exactly one event.
+    rig.consumer.pop();
+    rig.release(200, 0);
+
+    rig.step(256);
+
+    let kinds: Vec<_> = rig
+        .sent()
+        .into_iter()
+        .filter(|message| message.number != u32::MAX)
+        .map(|message| message.kind)
+        .collect();
+    assert_eq!(kinds[..12], (0..12).map(note_off).collect::<Vec<_>>());
+    assert!(matches!(kinds[12..], [MessageKind::EndErase { .. }]));
+}
+
+#[test]
 fn a_step_tap_enters_the_last_chord_played() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
