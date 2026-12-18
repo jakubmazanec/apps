@@ -111,7 +111,9 @@ does not fit the space it has scrolls in place while the cursor is on it, its bo
 - **What scrolls:** only the text under the cursor: the item, picker row or tile it is on, the
   current tile while MENU or PAGE is held, and the selected pad's tile on the Pad page. The EP-133
   too scrolls only one name, that of the pad you hold. The strip is never a cursor target, so it
-  never scrolls.
+  never scrolls. A value too wide for its whole row takes the row from the name's place, scrolling
+  under the cursor and ending in "…" elsewhere, its name then not shown **(owner's choice,
+  2026-12-18)**.
 - **How:** in a loop, as on the EP-133. The text shows from its first letter and holds still for
   about a second, then glides left a pixel at a time; after its last letter come a gap and its first
   letter again, which holds still once more at the start. It is cut at the edges of its box,

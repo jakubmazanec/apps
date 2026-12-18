@@ -34,9 +34,11 @@ pub struct ItemView<'a> {
 /// Draws `item` in the 17 pixel high box at (`x`, `y`) of `width` pixels. The name is at the left
 /// and dim, the value at the right and bright, and the bar is under them. A name that does not fit
 /// is shortened to leave the whole value and 6 pixels between them, or scrolls in that room with
-/// `scroll` (`text::draw_in`). When `numbered`, as on a page, the name comes after the encoder's dim
-/// digit, or after the blank where an item without an encoder would have one, and an `alert`ed name
-/// is red. Returns whether the name scrolls.
+/// `scroll` (`text::draw_in`). A value wider than the whole room from the name's place to the right
+/// edge takes that room instead, shortened or scrolling the same way, and the name is not drawn.
+/// When `numbered`, as on a page, the name comes after the encoder's dim digit, or after the blank
+/// where an item without an encoder would have one, and an `alert`ed name is red. Returns whether
+/// the name or the value scrolls.
 pub fn draw_item(
     canvas: &mut impl Canvas,
     x: i32,
@@ -56,17 +58,22 @@ pub fn draw_item(
     {
         canvas.glyph(left, y, glyph(digit), DIM);
     }
-    text::draw_right(canvas, right, y, item.value, TEXT);
-    // The name has the room up to 6 pixels before the value.
-    let scrolls = text::draw_in(
-        canvas,
-        name,
-        y,
-        right - text::width(item.value) + 1 - PIECE_GAP - name,
-        item.name,
-        scroll,
-        if item.alert && numbered { RECORD } else { DIM },
-    );
+    let row = right + 1 - name;
+    let scrolls = if text::width(item.value) > row {
+        text::draw_in(canvas, name, y, row, item.value, scroll, TEXT)
+    } else {
+        text::draw_right(canvas, right, y, item.value, TEXT);
+        // The name has the room up to 6 pixels before the value.
+        text::draw_in(
+            canvas,
+            name,
+            y,
+            right - text::width(item.value) + 1 - PIECE_GAP - name,
+            item.name,
+            scroll,
+            if item.alert && numbered { RECORD } else { DIM },
+        )
+    };
 
     let bar = (width - 2 * TEXT_INSET).max(0);
     canvas.fill_rect(rect(left, y + ITEM_BAR, bar, BAR_HEIGHT), FAINT);
@@ -380,6 +387,43 @@ mod tests {
         );
         assert!(!still);
         assert_eq!(shortened.pixels(), expected.pixels());
+    }
+
+    #[test]
+    fn a_value_wider_than_the_row_takes_it_from_the_name() {
+        // A shape of 12 notes, 173 pixels; the row has 143 from the name's place, 16, to 158.
+        let draw = |scroll| {
+            let mut screen = Screen::new();
+            let scrolls = draw_item(
+                &mut screen,
+                2,
+                17,
+                160,
+                &item("Shape", "C C# D D# E F F# G G# A A# B", Bar::Track),
+                true,
+                scroll,
+            );
+            (scrolls, screen)
+        };
+        let (scrolls, moved) = draw(Some(MOVED));
+        let (still, shortened) = draw(None);
+        let mut expected = Screen::new();
+        text::draw(&mut expected, 16, 17, "C C# D D# E F F# G G# A…", TEXT);
+
+        assert!(!still);
+        assert_eq!(
+            picture(&shortened, 2..=161, 17..=29, TEXT),
+            picture(&expected, 2..=161, 17..=29, TEXT)
+        );
+        assert_eq!(ink(&shortened, DIM), 0);
+        assert!(scrolls);
+        let (first, last) = span(&moved, 2..=161, 17..=29, TEXT).unwrap();
+        assert!(first >= 16 && last <= 158, "{first} to {last}");
+        assert_ne!(
+            picture(&moved, 16..=158, 17..=29, TEXT),
+            picture(&shortened, 16..=158, 17..=29, TEXT)
+        );
+        assert_eq!(ink(&moved, DIM), 0);
     }
 
     #[test]
