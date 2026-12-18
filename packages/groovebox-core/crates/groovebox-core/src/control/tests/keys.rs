@@ -2,8 +2,9 @@
 //! beat is 24,000 samples.
 
 use super::holds::pads_lit;
-use super::pattern::{entered, notes_in, put};
+use super::pattern::{count, entered, notes_in, put};
 use super::*;
+use crate::param::{CHORD, OWN_SHAPE};
 
 /// Sets the key to A, the scale to Minor and the current track's octave to 3, which makes pad 1
 /// play A3 (57), puts a synth on pad 1 and switches to KEYS mode.
@@ -100,7 +101,7 @@ fn a_pad_past_b8_does_nothing() {
             message(1, 90, note_off(0))
         ]
     );
-    assert_eq!(rig.track().last_key, Some(119));
+    assert_eq!(rig.track().last_key, Some(Chord::note(119)));
 }
 
 #[test]
@@ -164,4 +165,163 @@ fn a_midi_note_plays_its_own_pitch_whatever_the_scale() {
     rig.step(128);
 
     assert_eq!(rig.sent(), [message(0, 10, note_on(0, 0, sound, 61, 100))]);
+}
+
+#[test]
+fn a_chord_key_plays_and_ends_each_of_its_notes() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 1);
+    rig.hit(10, 0, 100);
+    rig.release(20, 0);
+
+    rig.step(128);
+
+    assert_eq!(
+        rig.sent(),
+        [
+            message(0, 10, note_on(0, 0, sound, 57, 100)),
+            message(1, 10, note_on(1, 0, sound, 60, 100)),
+            message(2, 10, note_on(2, 0, sound, 64, 100)),
+            message(3, 20, note_off(0)),
+            message(4, 20, note_off(1)),
+            message(5, 20, note_off(2)),
+        ]
+    );
+}
+
+#[test]
+fn an_own_shape_plays_on_each_pad() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 3);
+    rig.control.project.tracks[0].set(OWN_SHAPE.id, 137);
+    rig.hit(10, 1, 100);
+
+    rig.step(128);
+
+    assert_eq!(
+        rig.sent(),
+        [
+            message(0, 10, note_on(0, 0, sound, 59, 100)),
+            message(1, 10, note_on(1, 0, sound, 62, 100)),
+            message(2, 10, note_on(2, 0, sound, 66, 100)),
+        ]
+    );
+}
+
+#[test]
+fn a_midi_note_plays_alone_whatever_chord() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 1);
+    rig.note_on(10, 62, 100);
+
+    rig.step(128);
+
+    assert_eq!(rig.sent(), [message(0, 10, note_on(0, 0, sound, 62, 100))]);
+    assert_eq!(rig.track().last_key, Some(Chord::note(62)));
+}
+
+#[test]
+fn a_chord_key_is_the_last_chord_played() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 1);
+    rig.hit(10, 0, 100);
+
+    rig.step(128);
+
+    assert_eq!(
+        rig.track().last_key,
+        Some(Chord {
+            pitch: 57,
+            shape: 137
+        })
+    );
+}
+
+#[test]
+fn a_change_while_a_chord_key_is_held_ends_its_own_notes() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 1);
+    rig.hit(10, 0, 100);
+    rig.step(15);
+    rig.sent();
+
+    rig.control.project.key = 0;
+    rig.control.project.tracks[0].set(CHORD.id, 0);
+    rig.release(20, 0);
+    rig.hit(30, 0, 100);
+    rig.step(128);
+
+    assert_eq!(
+        rig.sent(),
+        [
+            message(3, 20, note_off(0)),
+            message(4, 20, note_off(1)),
+            message(5, 20, note_off(2)),
+            message(6, 30, note_on(3, 0, sound, 48, 100)),
+        ]
+    );
+}
+
+#[test]
+fn a_12_note_chord_waits_for_room_and_goes_out_whole() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 3);
+    rig.control.project.tracks[0].set(OWN_SHAPE.id, 4_095);
+    rig.fill_the_message_queue();
+    rig.hit(10, 0, 100);
+
+    rig.step(128);
+    assert!(rig.sent().iter().all(|message| message.number == u32::MAX));
+    rig.step(128);
+
+    assert_eq!(
+        rig.sent(),
+        (0..12)
+            .map(|note| message(note, 10, note_on(note, 0, sound, 57 + note as u8, 100)))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_step_tap_enters_the_last_chord_played() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 1);
+    rig.hit(10, 2, 100);
+    rig.release(20, 2);
+    rig.tap(100, Button::Step(0));
+
+    rig.step(200);
+
+    assert_eq!(
+        notes_in(&rig, rig.control.project.patterns[0].tracks[0]),
+        [60, 64, 67].map(|pitch| entered(0, sound, pitch))
+    );
+    assert_eq!(count(&rig, sound), 3);
+
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = a_minor(&mut rig);
+    rig.control.project.tracks[0].set(CHORD.id, 1);
+    rig.tap(100, Button::Step(0));
+
+    rig.step(200);
+
+    assert_eq!(
+        notes_in(&rig, rig.control.project.patterns[0].tracks[0]),
+        [57, 60, 64].map(|pitch| entered(0, sound, pitch))
+    );
 }

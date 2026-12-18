@@ -268,19 +268,26 @@ impl Control {
         }
     }
 
-    /// `tree`, the tree of the track and pattern of `note`'s take or one made from it, with the
-    /// note the take recorded, ended at tick `end` (S11): as long as it was held from its tick
-    /// before snapping, at least 1 tick and at most the pattern. It holds the tree it makes before
-    /// it lets go of `tree`, unless that is the track's, replaces a note of the same sound, pitch
-    /// and start (counting it only when it replaced none) and raises `moment` past the start's
-    /// sample in its pass (S12). The note takes the take's curve, which goes back first when fewer
-    /// than `RESERVE` blocks are free with it once undo gave way (`room`, S10; Project model: the
-    /// curve gives way first). It gives `tree` itself for a take it drops: one whose sound left the
-    /// pool or whose bar or place no longer fits the pattern, and any once the pass is full or with
-    /// fewer than `RESERVE` blocks free even without its curve, which make the pass full and show
-    /// "Full" (S13, S14). A dropped take gives its curve back. Its length is counted with the
-    /// swing of its note's track taken out of both ends (answer 1).
-    fn recorded(&mut self, tree: Tree, note: notes::Note, end: u64, store: &mut Store<'_>) -> Tree {
+    /// `tree`, the tree of the track and pattern of `note`'s take or one made from it, with a note
+    /// the take recorded at each pitch of `note`'s chord, ended at tick `end` (S8, S11): as long as
+    /// it was held from its tick before snapping, at least 1 tick and at most the pattern. It holds
+    /// the tree it makes before it lets go of `tree`, unless that is the track's, replaces a note
+    /// of the same sound, pitch and start (counting each only when it replaced none) and raises
+    /// `moment` past the start's sample in its pass (S12). Each note takes the take's curve, which
+    /// goes back first when fewer than `RESERVE` blocks are free with it once undo gave way
+    /// (`room`, S10; Project model: the curve gives way first). It gives `tree` itself for a take
+    /// it drops: one whose sound left the pool or whose bar or place no longer fits the pattern,
+    /// and any once the pass is full or with fewer than `RESERVE` blocks free even without its
+    /// curve, which make the pass full and show "Full" (S13, S14). A dropped take gives its curve
+    /// back. Its length is counted with the swing of its note's track taken out of both ends
+    /// (answer 1).
+    fn recorded(
+        &mut self,
+        mut tree: Tree,
+        note: notes::Note,
+        end: u64,
+        store: &mut Store<'_>,
+    ) -> Tree {
         let take = note.take.expect("a recorded note has a take");
         let pattern = self.project.patterns[usize::from(take.pattern)];
         let bar_ticks = self.project.signature.bar_ticks();
@@ -309,35 +316,39 @@ impl Control {
         // shortcut: SWING or GRID turned while held sets both ends by the new swing but `due` by
         // the old, so a raise can play the note twice; keep the swing in `Take` if it shows
         let swing = self.project.tracks[usize::from(note.track)].swing();
-        let (made, replaced) = store.insert(
-            tree,
-            Note {
-                bar: take.bar,
-                place: take.place,
-                // A pattern of 64 bars of 30,720 ticks fits.
-                length: self
-                    .player
-                    .straight_tick(end, swing)
-                    .saturating_sub(self.player.straight_tick(take.tick, swing))
-                    .clamp(1, u64::from(pattern.bars) * u64::from(bar_ticks))
-                    as u32,
-                sound: take.sound,
-                pitch: note.pitch,
-                velocity: take.velocity,
-                curve,
-            },
-        );
-        store.hold(made);
-        if tree != pattern.tracks[usize::from(note.track)] {
-            store.release(tree, None);
+        for pitch in note.chord.pitches() {
+            // Each leaf entry holds the shared curve, so it goes with the last note (S8).
+            let (made, replaced) = store.insert(
+                tree,
+                Note {
+                    bar: take.bar,
+                    place: take.place,
+                    // A pattern of 64 bars of 30,720 ticks fits.
+                    length: self
+                        .player
+                        .straight_tick(end, swing)
+                        .saturating_sub(self.player.straight_tick(take.tick, swing))
+                        .clamp(1, u64::from(pattern.bars) * u64::from(bar_ticks))
+                        as u32,
+                    sound: take.sound,
+                    pitch,
+                    velocity: take.velocity,
+                    curve,
+                },
+            );
+            store.hold(made);
+            if tree != pattern.tracks[usize::from(note.track)] {
+                store.release(tree, None);
+            }
+            self.counted(
+                take.pattern,
+                note.track,
+                take.sound,
+                i32::from(replaced.is_none()),
+            );
+            tree = made;
         }
-        self.counted(
-            take.pattern,
-            note.track,
-            take.sound,
-            i32::from(replaced.is_none()),
-        );
         self.moment = self.moment.max(take.due + 1);
-        made
+        tree
     }
 }

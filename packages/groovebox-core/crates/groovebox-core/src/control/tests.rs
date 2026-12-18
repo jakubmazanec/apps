@@ -850,7 +850,7 @@ fn keys_hits_and_accepted_midi_notes_are_the_last_key_played() {
     rig.hit(210, 4, 100);
     rig.release(211, 4);
     rig.step(256);
-    assert_eq!(rig.track().last_key, Some(64));
+    assert_eq!(rig.track().last_key, Some(Chord::note(64)));
 
     rig.note_on(300, 40, 100);
     rig.note_off(301, 40);
@@ -859,7 +859,7 @@ fn keys_hits_and_accepted_midi_notes_are_the_last_key_played() {
     rig.note_on(320, 120, 100);
     rig.note_off(321, 120);
     rig.step(384);
-    assert_eq!(rig.track().last_key, Some(40));
+    assert_eq!(rig.track().last_key, Some(Chord::note(40)));
     assert_eq!(rig.control.project.tracks[1].last_key, None);
 }
 

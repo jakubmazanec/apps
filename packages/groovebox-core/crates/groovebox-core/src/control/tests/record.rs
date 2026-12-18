@@ -5,6 +5,7 @@
 use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
 use super::timing::{choose, on_bars};
 use super::*;
+use crate::param::CHORD;
 use crate::sequencer::Run;
 use crate::store::note::Note;
 use crate::store::{Tree, curve};
@@ -759,6 +760,33 @@ fn keys_mode_and_midi_record_the_selected_sound_at_their_pitch() {
     );
 }
 
+/// Puts T4 of a `recording` rig in KEYS mode with CHORD Triads at 1,000, so pad 1 plays C4 E4 G4.
+fn triads(rig: &mut Rig<'_>) {
+    rig.control.project.tracks[3].set(CHORD.id, 1);
+    rig.tap(1_000, Button::PadsKeys);
+}
+
+#[test]
+fn a_chord_records_each_of_its_notes() {
+    let queue = Queue::new();
+    let (mut rig, synth) = recording(&queue, 1);
+    triads(&mut rig);
+
+    rig.hit(5_900, 0, 100);
+    rig.release(9_000, 0);
+    rig.step(9_128);
+
+    assert_eq!(moments(&mut rig), [(3, 9_000 + 1_024)]);
+    assert_eq!(
+        on_t4(&rig),
+        [60, 64, 67].map(|pitch| Note {
+            pitch,
+            ..played(480, 248, synth)
+        })
+    );
+    assert_eq!(count(&rig, synth), 3);
+}
+
 #[test]
 fn velocity_off_records_127() {
     let queue = Queue::new();
@@ -1409,6 +1437,98 @@ fn a_dropped_note_gives_its_curve_back() {
         },
     );
     // POOL opens on the selected Syn 1, whose DELETE's question OK answers.
+    rig.menu(6_100, 5);
+    rig.tap(6_200, Button::Ok);
+    rig.tap(6_300, Button::Ok);
+    rig.tap(6_400, Button::Ok);
+    rig.step(6_500);
+    assert!(rig.control.project.pool.get(synth).is_none());
+    assert_eq!(ready(&rig), before - 1);
+
+    rig.release(9_000, 0);
+    rig.step(9_128);
+
+    assert_eq!(versions(&mut rig), []);
+    assert_eq!(on_t4(&rig), []);
+    assert_eq!(ready(&rig), before);
+}
+
+#[test]
+fn a_chord_goes_in_whole_or_not_at_all() {
+    let queue = Queue::new();
+    let (mut rig, synth) = recording(&queue, 1);
+    triads(&mut rig);
+    rig.hit(6_000, 0, 100);
+    rig.queue(
+        6_250,
+        Input::PadPressure {
+            pad: 0,
+            pressure: 40,
+        },
+    );
+    rig.step(6_378);
+    // Giving back the curve's block leaves one block short of `RESERVE`.
+    fill_until(&rig, RESERVE - 2);
+
+    rig.release(9_000, 0);
+    rig.step(9_128);
+
+    assert_eq!(versions(&mut rig), []);
+    assert_eq!(on_t4(&rig), []);
+    assert_eq!(said(&rig), Some(("Full", RECORD)));
+    assert_eq!(ready(&rig), RESERVE - 1);
+    assert_eq!(count(&rig, synth), 0);
+}
+
+#[test]
+fn a_chords_notes_share_its_pressure_curve() {
+    let queue = Queue::new();
+    let (mut rig, synth) = recording(&queue, 1);
+    triads(&mut rig);
+
+    // Ticks 480, 500, 560 and 720.
+    rig.hit(6_000, 0, 100);
+    rig.queue(
+        6_250,
+        Input::PadPressure {
+            pad: 0,
+            pressure: 40,
+        },
+    );
+    rig.queue(
+        7_000,
+        Input::PadPressure {
+            pad: 0,
+            pressure: 45,
+        },
+    );
+    rig.release(9_000, 0);
+    rig.step(9_128);
+
+    let notes = on_t4(&rig);
+    assert_eq!(
+        notes,
+        [60, 64, 67].map(|pitch| Note {
+            pitch,
+            curve: notes[0].curve,
+            ..played(480, 240, synth)
+        })
+    );
+    assert_eq!(points_of(&rig, &notes[0]), [(20, 40), (60, 45)]);
+
+    // Dropped, it gives the curve back once.
+    let queue = Queue::new();
+    let (mut rig, synth) = recording(&queue, 1);
+    triads(&mut rig);
+    let before = ready(&rig);
+    rig.hit(6_000, 0, 100);
+    rig.queue(
+        6_050,
+        Input::PadPressure {
+            pad: 0,
+            pressure: 40,
+        },
+    );
     rig.menu(6_100, 5);
     rig.tap(6_200, Button::Ok);
     rig.tap(6_300, Button::Ok);

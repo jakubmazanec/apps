@@ -1,4 +1,5 @@
 use super::pool::SoundNumber;
+use crate::keys::Chord;
 use crate::param::{self, ENTRIES, GRID, MUTE, ParamId, SWING, Scope};
 use crate::swing::Swing;
 
@@ -107,10 +108,10 @@ pub struct Track {
     pub mode: PadMode,
     /// 0 to `MAX_OCTAVE`.
     pub octave: u8,
-    /// The pitch of the last key played in KEYS mode, by a pad or by a MIDI note that KEYS mode
-    /// plays, whether or not a sound played it. A step entered in KEYS mode gets it, or the key's
-    /// root (`Keyboard::root`) while it is `None`, before any key has been played.
-    pub last_key: Option<u8>,
+    /// The chord of the last key played in KEYS mode, by a pad or by a MIDI note that KEYS mode
+    /// plays, whether or not a sound played it. A step entered in KEYS mode gets it, or pad 1's
+    /// chord (`Keyboard::chord`) while it is `None`, before any key has been played.
+    pub last_key: Option<Chord>,
     /// TRACK_LEVEL, MUTE, GRID, SWING, CHORD and OWN_SHAPE, in list order.
     pub values: [i32; TRACK_VALUES],
     /// Slots 1 to 6 in chain order: a delay, a reverb and four empty in a new track (S2).

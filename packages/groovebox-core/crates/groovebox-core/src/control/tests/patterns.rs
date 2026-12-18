@@ -534,7 +534,7 @@ fn take_into_3() -> notes::Note {
         id: NoteId(0),
         track: 0,
         pad: Some(0),
-        pitch: 60,
+        chord: Chord::note(60),
         take: Some(notes::Take {
             pattern: 3,
             sound: SoundNumber(1),
@@ -575,9 +575,13 @@ fn a_fresh_slot_skips_what_names_it_and_what_a_list_has() {
                 .unwrap();
         },
         |control| {
-            control
-                .notes
-                .start(Source::Pad(0), 0, Some(0), 60, take_into_3().take);
+            control.notes.start(
+                Source::Pad(0),
+                0,
+                Some(0),
+                Chord::note(60),
+                take_into_3().take,
+            );
         },
         |control| {
             control.notes.wait(Source::Pad(1), take_into_3(), 0);

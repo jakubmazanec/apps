@@ -1183,6 +1183,25 @@ mod tests {
     }
 
     #[test]
+    fn every_pad_with_a_12_note_chord_and_every_midi_note_play_at_once() {
+        let (messages, reports) = (Queue::new(), Queue::new());
+        let mut rig = Rig::new(&messages, &reports);
+        rig.add_sound();
+        let notes = 12 * 12 + 128;
+
+        for (number, kind) in (0..).zip((0..notes).map(note_on).chain((0..notes).map(note_off))) {
+            rig.send(number, 0, kind);
+            if rig.to_audio.free() == 0 {
+                rig.render(CHUNK);
+                while rig.report().is_some() {}
+            }
+        }
+        rig.render(CHUNK);
+
+        assert_eq!(rig.inbox.peek(), None);
+    }
+
+    #[test]
     fn a_choke_note_after_a_delete_reads_no_deleted_sound() {
         let (messages, reports) = (Queue::new(), Queue::new());
         let mut rig = Rig::new(&messages, &reports);

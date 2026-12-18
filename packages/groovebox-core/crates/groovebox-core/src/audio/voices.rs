@@ -4,6 +4,7 @@ use super::voice::{State, Voice};
 use crate::budget;
 use crate::dsp::osc::seed;
 use crate::input::PADS;
+use crate::keys::CHORD_NOTES;
 use crate::library::FileId;
 use crate::message::{NoteEngine, NoteId};
 use crate::param::{ALWAYS, CHOKE_GROUP, Entry, GLIDE, GLIDE_TIME, MONO, PLAY_MODE, POLY, ParamId};
@@ -11,9 +12,9 @@ use crate::project::pool::{Sound, SoundNumber};
 use crate::sample_ram::Reader;
 use crate::sequencer::SOUNDING;
 
-/// The most notes held at once: the control part holds one for each pad and each MIDI note, and
-/// the sequencer one for each pattern note sounding (S24).
-const HELD: usize = PADS as usize + 128 + SOUNDING;
+/// The most notes held at once: the control part holds a chord of up to `CHORD_NOTES` for each pad
+/// and one note for each MIDI note, and the sequencer one for each pattern note sounding (S24).
+const HELD: usize = PADS as usize * CHORD_NOTES + 128 + SOUNDING;
 
 /// A note whose key is held, as its `NoteOn` brought it: a Mono return plays its engine.
 #[derive(Clone, Copy)]

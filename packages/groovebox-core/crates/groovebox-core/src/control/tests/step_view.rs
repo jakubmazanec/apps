@@ -1247,7 +1247,9 @@ fn cleared_and_added_chain_into_one_tree_and_one_version() {
         None,
         &mut store,
     );
-    let tree = rig.control.added(tree, place(0, 5), syn_1, 64, &mut store);
+    let tree = rig
+        .control
+        .added(tree, place(0, 5), syn_1, Chord::note(64), &mut store);
     // `replace`, as `edit` would keep the tree put by hand for undo.
     rig.control.replace(0, 0, tree, 10, &mut sent, &mut store);
     store.release(tree, None);
@@ -2212,7 +2214,7 @@ fn a_key_under_a_held_step_adds_or_removes_its_pitch() {
     );
     assert_eq!(on_tracks(&rig, syn_1), [2, 0, 0, 0]);
     assert_eq!(versions(&mut rig).len(), 1);
-    assert_eq!(rig.track().last_key, Some(64));
+    assert_eq!(rig.track().last_key, Some(Chord::note(64)));
     assert_eq!(rig.track().selected_pad, Some(0));
 }
 
@@ -2297,7 +2299,7 @@ fn an_empty_pad_or_a_picker_under_a_held_step_adds_nothing() {
     rig.let_go(70, Button::Step(0));
     rig.step(80);
     assert_eq!(rig.track().selected_sound, None);
-    assert_eq!(rig.track().last_key, Some(60));
+    assert_eq!(rig.track().last_key, Some(Chord::note(60)));
     assert_eq!(rig.sent(), []);
     assert_eq!(notes_in(&rig, track_1(&rig)), []);
     assert_eq!(versions(&mut rig), []);

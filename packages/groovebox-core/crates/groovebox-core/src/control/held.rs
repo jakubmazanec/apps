@@ -9,6 +9,7 @@ use super::step_view::{grid_index, moved};
 use super::steps::{grid_keys, is_of, sixteenth};
 use super::view::StepCursor;
 use crate::input::{Button, STEPS};
+use crate::keys::Chord;
 use crate::message::{VERSION_QUEUE, Version};
 use crate::palette::RECORD;
 use crate::project::Signature;
@@ -647,7 +648,7 @@ impl Control {
             if !self.room(RESERVE, store) {
                 self.say("Not enough memory", RECORD);
             } else {
-                tree = self.added(tree, place, sound, pitch, store);
+                tree = self.added(tree, place, sound, Chord::note(pitch), store);
             }
         }
         if tree != old {

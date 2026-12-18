@@ -404,9 +404,9 @@ fn a_new_sample_sound_waits_for_room_for_its_messages() {
     rig.step(110);
     rig.sent();
     rig.fill_the_message_queue();
-    assert_eq!(rig.producer.free(), 8);
+    assert_eq!(rig.producer.free(), 11);
 
-    // OK on bass.wav sends eight messages, and an event waits for room for nine.
+    // OK on bass.wav sends eight messages, and an event waits for room for twelve.
     rig.tap(200, Button::Ok);
     assert!(!rig.step(300));
     assert!(rig.control.view.picker.is_some());

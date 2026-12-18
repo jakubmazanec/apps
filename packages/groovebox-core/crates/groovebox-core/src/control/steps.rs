@@ -6,6 +6,7 @@ use super::clipboard::key_at;
 use super::step_view::grid_step;
 use super::view::{NotePanel, Screen, StepCursor};
 use crate::budget;
+use crate::keys::Chord;
 use crate::message::{VERSION_QUEUE, Version};
 use crate::palette::RECORD;
 use crate::project::Signature;
@@ -99,7 +100,7 @@ impl Control {
             self.end_held_repeats();
             return;
         }
-        self.enter_note(place, pitch, sample, versions, store);
+        self.enter_note(place, pitch.map(Chord::note), sample, versions, store);
     }
 
     /// The pitch a cell is of: ROLL's row, and none on STEP, where a cell holds every pitch.
@@ -132,15 +133,15 @@ impl Control {
         true
     }
 
-    /// Enters a note of the selected sound at `place`. It is a grid step long, has velocity 127 and
-    /// no pressure curve, and its pitch is `pitch`, or where the sound plays unchanged in PADS
-    /// mode, and in KEYS mode the last key played, or the key's root before any key. With
-    /// fewer than `RESERVE` blocks free once undo gave way (`room`), no note goes in, and "Not
-    /// enough memory" shows in red instead (S19).
+    /// Enters a note of the selected sound at `place` at each pitch of `chord`. Each is a grid step
+    /// long, has velocity 127 and no pressure curve. Without `chord` it is where the sound plays
+    /// unchanged in PADS mode, and in KEYS mode the last key played, or pad 1's chord before any
+    /// key (S7). With fewer than `RESERVE` blocks free once undo gave way (`room`), no note goes
+    /// in, and "Not enough memory" shows in red instead (S19).
     pub(super) fn enter_note(
         &mut self,
         place: StepCursor,
-        pitch: Option<u8>,
+        chord: Option<Chord>,
         sample: u64,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
@@ -156,9 +157,13 @@ impl Control {
             self.track_tree(),
             place,
             sound.number,
-            pitch.unwrap_or(match self.track().mode {
-                PadMode::Pads => sound.unchanged_pitch(),
-                PadMode::Keys => self.track().last_key.unwrap_or(self.keyboard().root),
+            chord.unwrap_or(match self.track().mode {
+                PadMode::Pads => Chord::note(sound.unchanged_pitch()),
+                PadMode::Keys => self
+                    .track()
+                    .last_key
+                    .or(self.keyboard().chord(0))
+                    .expect("pad 1 plays the root, at most B8"),
             }),
             store,
         );
@@ -200,31 +205,34 @@ impl Control {
         (kept, removed)
     }
 
-    /// `tree` with a step-entered note of `sound` at `pitch` at `at`, a grid step long at velocity
-    /// 127 with no curve, counted. It holds the tree it makes before it lets go of `tree`, unless
-    /// that is the track's (the order of `next_removal`), and the caller passes the tree to `edit`
-    /// and then lets go of it.
+    /// `tree` with a step-entered note of `sound` at each pitch of `chord` at `at`, a grid step
+    /// long at velocity 127 with no curve, each counted. It holds the tree it makes before it lets
+    /// go of `tree`, unless that is the track's (the order of `next_removal`), and the caller
+    /// passes the tree to `edit` and then lets go of it.
     pub(super) fn added(
         &mut self,
-        tree: Tree,
+        mut tree: Tree,
         at: StepCursor,
         sound: SoundNumber,
-        pitch: u8,
+        chord: Chord,
         store: &mut Store<'_>,
     ) -> Tree {
-        let note = Note {
-            bar: at.bar,
-            place: at.place,
-            length: self.grid(),
-            sound,
-            pitch,
-            velocity: 127,
-            curve: None,
-        };
-        let added = store.insert(tree, note).0;
-        self.hold_over(self.project.pattern, tree, added, store);
-        self.counted(self.project.pattern, self.project.track, sound, 1);
-        added
+        for pitch in chord.pitches() {
+            let note = Note {
+                bar: at.bar,
+                place: at.place,
+                length: self.grid(),
+                sound,
+                pitch,
+                velocity: 127,
+                curve: None,
+            };
+            let added = store.insert(tree, note).0;
+            self.hold_over(self.project.pattern, tree, added, store);
+            self.counted(self.project.pattern, self.project.track, sound, 1);
+            tree = added;
+        }
+        tree
     }
 
     /// Holds `made`, which `old` was edited into, and lets go of `old` unless it is the track's in

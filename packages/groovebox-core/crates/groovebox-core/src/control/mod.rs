@@ -25,7 +25,7 @@ pub mod view;
 
 use crate::budget;
 use crate::input::{Button, Input, PADS, STEPS, Stamped, VOLUME};
-use crate::keys::Keyboard;
+use crate::keys::{Chord, Keyboard};
 use crate::label::Label;
 use crate::library::import::Import;
 use crate::library::startup::StartUp;
@@ -33,7 +33,7 @@ use crate::library::{FileId, Library, name};
 use crate::lights::Lights;
 use crate::message::{
     MAX_MESSAGES_PER_EVENT, MAX_VERSIONS_PER_EVENT, MESSAGE_QUEUE, Message, MessageKind,
-    NoteEngine, SampleFile, Target, VERSION_QUEUE, Version,
+    NoteEngine, NoteId, SampleFile, Target, VERSION_QUEUE, Version,
 };
 use crate::palette::{BACKGROUND, RECORD, sound_color};
 use crate::param::{
@@ -1212,14 +1212,15 @@ impl Control {
             PadMode::Keys => {
                 lights.light(Lights::PADS_KEYS);
                 lights.light(Lights::PAD);
+                let keyboard = self.keyboard();
                 for pad in midi
-                    .map(|note| note.pitch)
+                    .map(|note| note.chord.pitch)
                     .chain(
                         sounding
                             .filter(|note| Some(note.sound) == track.selected_sound)
                             .map(|note| note.pitch),
                     )
-                    .filter_map(|pitch| self.keyboard().pad(pitch))
+                    .filter_map(|pitch| keyboard.pad(pitch))
                 {
                     lights.light(Lights::PAD + u32::from(pad));
                 }
@@ -1348,7 +1349,7 @@ impl Control {
                 self.hit(
                     Source::Pad(pad),
                     pad,
-                    self.keyboard().note(pad),
+                    self.keyboard().chord(pad),
                     velocity,
                     sample,
                     messages,
@@ -1367,7 +1368,7 @@ impl Control {
                 self.hit(
                     Source::Midi(note),
                     note % PADS,
-                    Some(note),
+                    Some(Chord::note(note)),
                     velocity,
                     sample,
                     messages,
@@ -1436,13 +1437,14 @@ impl Control {
     /// (`erase`, S8). Under COPY, unless a T or an arrow decided first, it adds the sound it points
     /// at to the sounds COPY's release copies when the sound has notes on the current track
     /// (`copying`, S3, S4). In KEYS mode a pad past B8 has no `key` and does nothing at all: it
-    /// points, plays, edits and sets no last key (S4). Otherwise it is the key of the pitch `key`:
-    /// that becomes the last key played, and it plays the selected sound at that pitch. With no
-    /// sound it plays nothing, and neither does a source that has a note on already. Its note
-    /// plays the sound's `note_engine`. With a step held and no picker, question or NOTE panel
-    /// open, what sounds also goes in or out of each held step's notes (`toggle_held`, S15), and
-    /// that uses the held buttons, a MIDI note too; otherwise its note records what it plays while
-    /// REC is on (`take`, S9).
+    /// points, plays, edits and sets no last key (S4). Otherwise it is the key of the chord `key`:
+    /// that becomes the last key played, and it plays the selected sound at each of its pitches,
+    /// a `NoteOn` for each by the IDs `Notes::start` gives (S6). With no sound it plays nothing,
+    /// and neither does a source that has a note on already. Its note plays the sound's
+    /// `note_engine`. With a step held and no picker, question or NOTE panel open, what sounds also
+    /// goes in or out of each held step's notes (`toggle_held`, S15), and that uses the held
+    /// buttons, a MIDI note too; otherwise its note records what it plays while REC is on (`take`,
+    /// S9).
     #[expect(
         clippy::too_many_arguments,
         reason = "a hit writes the message queue, the version queue and the note memory"
@@ -1451,7 +1453,7 @@ impl Control {
         &mut self,
         source: Source,
         pad: u8,
-        key: Option<u8>,
+        key: Option<Chord>,
         velocity: u8,
         sample: u64,
         messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
@@ -1467,7 +1469,9 @@ impl Control {
             let track = self.track();
             let pointed = match track.mode {
                 PadMode::Pads => track.pads[usize::from(pad)].map(|sound| (sound, None)),
-                PadMode::Keys => track.selected_sound.map(|sound| (sound, key)),
+                PadMode::Keys => track
+                    .selected_sound
+                    .map(|sound| (sound, key.map(|chord| chord.pitch))),
             };
             if holder == Some(Holder::Copy) {
                 if let Copying::Pads(set) =
@@ -1520,7 +1524,7 @@ impl Control {
             .get(sound)
             .expect("a sound on a pad or selected is in the pool");
         let engine = self.note_engine(played);
-        let pitch = key.unwrap_or(played.unchanged_pitch());
+        let chord = key.unwrap_or(Chord::note(played.unchanged_pitch()));
         let track = self.project.track;
         // With VELOCITY off every note plays at full velocity.
         let velocity = if self.settings.get(VELOCITY.id) == 0 {
@@ -1533,25 +1537,27 @@ impl Control {
         } else {
             self.take(sound, velocity, sample)
         };
-        let Some(note) = self.notes.start(source, track, pad, pitch, take) else {
+        let Some(NoteId(first)) = self.notes.start(source, track, pad, chord, take) else {
             return;
         };
-        self.send(
-            sample,
-            MessageKind::NoteOn {
-                note,
-                track,
-                sound,
-                pitch,
-                velocity,
-                engine,
-            },
-            messages,
-        );
+        for (note, pitch) in (first..).zip(chord.pitches()) {
+            self.send(
+                sample,
+                MessageKind::NoteOn {
+                    note: NoteId(note),
+                    track,
+                    sound,
+                    pitch,
+                    velocity,
+                    engine,
+                },
+                messages,
+            );
+        }
         if held {
             // A MIDI key edits the held steps' notes as a pad hit does, so their release is no tap.
             self.buttons.used();
-            self.toggle_held(sound, pitch, sample, versions, store);
+            self.toggle_held(sound, chord.pitch, sample, versions, store);
         }
     }
 
@@ -1579,9 +1585,9 @@ impl Control {
         })
     }
 
-    /// A pad release or a MIDI note-off: it ends the note that the hit from `source` started,
-    /// whatever changed since, and puts in what it recorded (`keep`), or ends its erase
-    /// (`end_erases`, S9).
+    /// A pad release or a MIDI note-off: it ends the note that the hit from `source` started, a
+    /// `NoteOff` for each of its pitches' IDs whatever changed since, and puts in what it recorded
+    /// (`keep`), or ends its erase (`end_erases`, S9).
     fn end(
         &mut self,
         source: Source,
@@ -1591,7 +1597,9 @@ impl Control {
         store: &mut Store<'_>,
     ) {
         if let Some(note) = self.notes.end(source) {
-            self.send(sample, MessageKind::NoteOff { note: note.id }, messages);
+            for id in note.id.0..note.id.0 + note.chord.shape.count_ones() {
+                self.send(sample, MessageKind::NoteOff { note: NoteId(id) }, messages);
+            }
             self.keep(source, note, sample, versions, store);
         }
         self.end_erases(Some(source), sample, false, messages);
