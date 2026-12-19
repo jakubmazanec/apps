@@ -62,6 +62,9 @@ pub enum ItemKind {
     /// The Keys page's "Shape": the current track's own chord shape as the names of its notes
     /// counted from C, which no encoder holds (S13). OK on it waits for a chord to store (S15).
     Shape,
+    /// The Repeat page's "Keep": how many repeats the current track keeps running, which no
+    /// encoder holds. OK on it waits for hits to keep running (S17, answer 3).
+    Keep,
 }
 
 /// An item of a page and the encoder that holds it.
@@ -317,7 +320,8 @@ pub(super) const PATTERNS: PageDef = PageDef {
 };
 
 /// PATTERN's Repeat page: Repeat, which no encoder holds, then Grid on encoder 1, Mode on 2, Range
-/// on 3 and Length on 4 (S17). REPEAT held holds its last four items as a strip (S18).
+/// on 3 and Length on 4, then Keep, which no encoder holds either (S17). REPEAT held holds the four
+/// on encoders as a strip (S18).
 pub(super) const REPEAT_PAGE: PageDef = PageDef {
     name: "Repeat",
     items: &[
@@ -326,6 +330,10 @@ pub(super) const REPEAT_PAGE: PageDef = PageDef {
         item(ARP_MODE, Some(1)),
         item(RANGE, Some(2)),
         item(REPEAT_LENGTH, Some(3)),
+        ItemDef {
+            kind: ItemKind::Keep,
+            encoder: None,
+        },
     ],
     picture: None,
 };

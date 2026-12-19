@@ -517,13 +517,13 @@ fn opened_on<'a>(queue: &'a Queue<Message, MESSAGE_QUEUE>, files: &[(String, Vec
 }
 
 /// A rig with project 1 open, whose storage holds project 2 too (`two_projects_files`).
-fn two_projects(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
+pub(super) fn two_projects(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
     opened_on(queue, &two_projects_files())
 }
 
 /// Shows PROJECT, taps `moves` from the open project's row and picks Open in that row's picker,
 /// from `sample` to 100 samples later.
-fn pick_open(rig: &mut Rig<'_>, sample: u64, moves: &[Button]) {
+pub(super) fn pick_open(rig: &mut Rig<'_>, sample: u64, moves: &[Button]) {
     rig.menu(sample, 6);
     for (at, &button) in (1..).zip(moves.iter().chain(&[Button::Ok, Button::Ok])) {
         rig.tap(sample + 10 * at, button);

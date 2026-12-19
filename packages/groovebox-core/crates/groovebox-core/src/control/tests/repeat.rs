@@ -3,6 +3,7 @@
 use super::keys::{NEW_KEYS, ask_for_a_shape, keys_cells};
 use super::opening::{holding, saved, settings_at};
 use super::pattern::{count, fill_until, notes_in, put, versions};
+use super::projects::{pick_open, two_projects};
 use super::record::moments;
 use super::timing::{strip_shows, timing_cells};
 use super::*;
@@ -34,31 +35,43 @@ fn repeat_cells(values: [(&'static str, Bar); 4]) -> [Option<ItemView<'static>>;
     })
 }
 
-/// PATTERN's Repeat page of a new project with Repeat showing `repeat` and the cursor on item
-/// `cursor`.
+/// PATTERN's Repeat page of a new project with Repeat showing `repeat`, Keep "None" and the cursor
+/// on item `cursor`.
 fn repeat_page(repeat: &'static str, cursor: i32) -> Screen {
+    repeat_page_of([("1", DIM), ("Pads", DIM)], repeat, "None", cursor)
+}
+
+/// `repeat_page` with the header ending in `tail` and Keep showing `keep`.
+fn repeat_page_of(
+    tail: [(&str, Color); 2],
+    repeat: &'static str,
+    keep: &str,
+    cursor: i32,
+) -> Screen {
     let cells = repeat_cells(NEW_REPEAT);
-    let repeat = ItemView {
+    let [repeat, keep] = [("Repeat", repeat), ("Keep", keep)].map(|(name, value)| ItemView {
         encoder: None,
-        name: "Repeat",
-        value: repeat,
+        name,
+        value,
         bar: Bar::Track,
         alert: false,
-    };
+    });
     drawn(
         &[
             ("Pattern", ACCENT),
             ("Repeat", TEXT),
             ("T1", TEXT),
-            ("1", DIM),
-            ("Pads", DIM),
+            tail[0],
+            tail[1],
         ],
         None,
         |screen| {
-            for (y, item) in (17..)
-                .step_by(18)
-                .zip([&repeat].into_iter().chain(cells.iter().flatten()))
-            {
+            for (y, item) in (17..).step_by(18).zip(
+                [&repeat]
+                    .into_iter()
+                    .chain(cells.iter().flatten())
+                    .chain([&keep]),
+            ) {
                 draw_item(screen, 2, y, 160, item, true, None);
             }
             draw_cursor(screen, 2, 17 + 18 * cursor, 160, 17);
@@ -1143,4 +1156,517 @@ fn stopped_repeats_record_nothing() {
     assert_eq!(rig.control.rec, Rec::On);
     assert_eq!(on_t1(&rig), [480, 960].map(|place| stepped(place, sound)));
     assert_eq!(count(&rig, sound), 2);
+}
+
+/// T1's kept arpeggio.
+const KEPT_ARP: RepeatId = RepeatId::Arp {
+    track: 0,
+    kept: true,
+};
+
+/// The start of a kept repeat, as `start` gives a held one.
+fn kept(sound: SoundNumber, key: Chord, velocity: u8, heard: u64) -> RepeatChange {
+    RepeatChange::Start {
+        sound,
+        key,
+        velocity,
+        kept: true,
+        heard,
+    }
+}
+
+/// SHIFT at `sample` and REPEAT under it a sample later.
+fn keep(rig: &mut Rig<'_>, sample: u64) {
+    rig.press(sample, Button::Shift);
+    rig.press(sample + 1, Button::Repeat);
+}
+
+/// REPEAT and SHIFT let go of at `sample` and a sample later.
+fn stop_keeping(rig: &mut Rig<'_>, sample: u64) {
+    rig.let_go(sample, Button::Repeat);
+    rig.let_go(sample + 1, Button::Shift);
+}
+
+/// Whether the player runs `id`, kept.
+fn runs_kept(rig: &Rig<'_>, id: RepeatId) -> bool {
+    rig.control
+        .player
+        .repeating(id)
+        .is_some_and(|running| running.kept)
+}
+
+#[test]
+fn shift_repeat_and_a_pad_keep_it_running_after_its_release() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = synth_playing(&mut rig);
+
+    keep(&mut rig, 100);
+    rig.hit(6_500, 0, 100);
+    rig.release(7_000, 0);
+    stop_keeping(&mut rig, 8_000);
+    rig.step(40_000);
+    assert_eq!(
+        repeats(&rig.sent()),
+        [(6_500, PAD_1, kept(sound, Chord::note(60), 100, 6_500))]
+    );
+    assert!(runs_kept(&rig, PAD_1));
+
+    // The same again stops it, and its hit sounds nothing.
+    keep(&mut rig, 40_100);
+    rig.hit(40_500, 0, 100);
+    rig.release(41_000, 0);
+    rig.step(42_000);
+    let sent = rig.sent();
+    assert_eq!(repeats(&sent), [(40_500, PAD_1, RepeatChange::End)]);
+    assert!(
+        !sent
+            .iter()
+            .any(|sent| matches!(sent.kind, MessageKind::NoteOn { .. }))
+    );
+    assert_eq!(rig.control.player.repeating(PAD_1), None);
+}
+
+#[test]
+fn repeat_first_then_shift_does_not_keep() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = synth_playing(&mut rig);
+
+    rig.press(100, Button::Repeat);
+    rig.press(110, Button::Shift);
+    rig.hit(6_500, 0, 100);
+    rig.release(7_000, 0);
+    rig.step(8_000);
+
+    assert_eq!(
+        repeats(&rig.sent()),
+        [
+            (6_500, PAD_1, start(sound, Chord::note(60), 100, 6_500)),
+            (7_000, PAD_1, RepeatChange::End),
+        ]
+    );
+}
+
+#[test]
+fn stop_ends_every_kept_repeat() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    synth_playing(&mut rig);
+    rig.synth_on(1);
+    let pad_2 = RepeatId::Pad { track: 0, pad: 1 };
+
+    keep(&mut rig, 100);
+    rig.hit(6_500, 0, 100);
+    rig.hit(6_600, 1, 100);
+    rig.release(7_000, 0);
+    rig.release(7_100, 1);
+    stop_keeping(&mut rig, 8_000);
+    rig.tap(13_000, Button::Stop);
+    rig.step(14_000);
+    assert!(
+        rig.sent()
+            .iter()
+            .any(|sent| (sent.at, sent.kind) == (13_000, MessageKind::Stop))
+    );
+    assert_eq!(rig.control.player.repeating(PAD_1), None);
+    assert_eq!(rig.control.player.repeating(pad_2), None);
+
+    // Stopped too.
+    keep(&mut rig, 20_000);
+    rig.hit(20_500, 0, 100);
+    rig.release(21_000, 0);
+    stop_keeping(&mut rig, 22_000);
+    rig.step(30_000);
+    assert!(runs_kept(&rig, PAD_1));
+    rig.tap(40_000, Button::Stop);
+    rig.step(41_000);
+    assert!(
+        rig.sent()
+            .iter()
+            .any(|sent| (sent.at, sent.kind) == (40_000, MessageKind::Silence))
+    );
+    assert_eq!(rig.control.player.repeating(PAD_1), None);
+}
+
+#[test]
+fn a_source_whose_repeat_stop_ended_holds_nothing() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = synth_playing(&mut rig);
+
+    // Pad 1 kept and still held at STOP.
+    keep(&mut rig, 100);
+    rig.hit(6_500, 0, 100);
+    stop_keeping(&mut rig, 7_000);
+    rig.tap(13_000, Button::Stop);
+    // MIDI note 60 plays pad 1 too: its repeat ends at its release, though pad 1 is still held.
+    rig.press(20_000, Button::Repeat);
+    rig.note_on(20_500, 60, 100);
+    rig.note_off(21_000, 60);
+    rig.release(22_000, 0);
+    rig.step(23_000);
+
+    assert_eq!(
+        repeats(&rig.sent()),
+        [
+            (6_500, PAD_1, kept(sound, Chord::note(60), 100, 6_500)),
+            (20_500, PAD_1, start(sound, Chord::note(60), 100, 20_500)),
+            (21_000, PAD_1, RepeatChange::End),
+        ]
+    );
+    assert_eq!(rig.control.player.repeating(PAD_1), None);
+}
+
+#[test]
+fn letting_go_of_repeat_leaves_kept_repeats_running() {
+    // Pad 1 kept at velocity 90 and still held, then pad 2 held under REPEAT or T1's REPEAT, which
+    // goes off at 15,000.
+    let ends: [fn(&mut Rig<'_>); 2] = [
+        |rig| {
+            rig.press(7_000, Button::Repeat);
+            rig.hit(7_500, 1, 100);
+            rig.let_go(15_000, Button::Repeat);
+        },
+        |rig| {
+            rig.menu(7_000, 8);
+            rig.page(7_010, 3);
+            rig.tap(7_020, Button::Ok);
+            rig.hit(7_500, 1, 100);
+            rig.tap(15_000, Button::Ok);
+        },
+    ];
+    for (name, end) in ["REPEAT", "the Repeat page"].into_iter().zip(ends) {
+        let queue = Queue::new();
+        let mut rig = Rig::new(&queue);
+        let sound = synth_playing(&mut rig);
+        let other = rig.synth_on(1);
+        let pad_2 = RepeatId::Pad { track: 0, pad: 1 };
+
+        keep(&mut rig, 100);
+        rig.hit(6_500, 0, 90);
+        stop_keeping(&mut rig, 6_600);
+        end(&mut rig);
+        rig.step(16_000);
+
+        assert_eq!(
+            repeats(&rig.sent()),
+            [
+                (6_500, PAD_1, kept(sound, Chord::note(60), 90, 6_500)),
+                (7_500, pad_2, start(other, Chord::note(60), 100, 7_500)),
+                (15_000, pad_2, RepeatChange::End),
+            ],
+            "{name}"
+        );
+        assert_eq!(
+            rig.control
+                .player
+                .repeating(PAD_1)
+                .map(|running| (running.kept, running.velocity)),
+            Some((true, 90)),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_kept_pad_blinks_with_the_beat() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    synth_playing(&mut rig);
+
+    // Pad 1 is selected, and its steps sound at 24,000 and 36,000.
+    keep(&mut rig, 100);
+    rig.hit(6_500, 0, 100);
+    rig.release(7_000, 0);
+    stop_keeping(&mut rig, 8_000);
+    rig.step(24_000);
+    assert!(rig.lit().contains(&pad(0)));
+    rig.step(36_000);
+    assert!(!rig.lit().contains(&pad(0)));
+
+    // Stopped, from its first step at 10,000.
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.synth_on(0);
+    keep(&mut rig, 100);
+    rig.hit(10_000, 0, 100);
+    rig.release(10_500, 0);
+    stop_keeping(&mut rig, 11_000);
+    rig.step(20_000);
+    assert!(rig.lit().contains(&pad(0)));
+    rig.step(30_000);
+    assert!(!rig.lit().contains(&pad(0)));
+
+    // In KEYS mode the pads of its keys, the root's too.
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    synth_playing(&mut rig);
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+    keep(&mut rig, 100);
+    rig.hit(6_500, 0, 100);
+    rig.hit(6_600, 4, 100);
+    rig.release(7_000, 0);
+    rig.release(7_100, 4);
+    stop_keeping(&mut rig, 8_000);
+    rig.step(24_000);
+    assert!(rig.lit().contains(&pad(0)) && rig.lit().contains(&pad(4)));
+    rig.step(36_000);
+    assert!(!rig.lit().contains(&pad(0)) && !rig.lit().contains(&pad(4)));
+}
+
+#[test]
+fn keys_under_shift_repeat_become_a_kept_arpeggio_and_any_key_stops_it() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = synth_playing(&mut rig);
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+
+    keep(&mut rig, 100);
+    rig.hit(6_500, 0, 100);
+    rig.hit(7_000, 4, 100);
+    rig.release(8_000, 0);
+    rig.release(8_500, 4);
+    rig.step(9_000);
+    assert_eq!(
+        repeats(&rig.sent()),
+        [
+            (6_500, KEPT_ARP, kept(sound, Chord::note(60), 100, 6_500)),
+            (
+                7_000,
+                KEPT_ARP,
+                RepeatChange::Key {
+                    key: Chord::note(64),
+                    down: true
+                }
+            ),
+        ]
+    );
+    assert_eq!(
+        rig.control.player.repeat_keys(KEPT_ARP),
+        [Chord::note(60), Chord::note(64)]
+    );
+
+    // Two keys together: the first stops it, and the second starts nothing while the first is
+    // held.
+    rig.hit(10_000, 2, 100);
+    rig.hit(10_000, 7, 100);
+    rig.step(11_000);
+    assert_eq!(
+        repeats(&rig.sent()),
+        [(10_000, KEPT_ARP, RepeatChange::End)]
+    );
+    assert_eq!(rig.control.player.repeating(KEPT_ARP), None);
+
+    rig.release(12_000, 2);
+    rig.release(12_000, 7);
+    rig.hit(13_000, 7, 100);
+    rig.step(14_000);
+    assert_eq!(
+        repeats(&rig.sent()),
+        [(13_000, KEPT_ARP, kept(sound, Chord::note(67), 100, 13_000))]
+    );
+}
+
+#[test]
+fn keys_played_with_repeat_beside_a_kept_arpeggio_run_their_own() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = synth_playing(&mut rig);
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+
+    keep(&mut rig, 100);
+    rig.hit(6_500, 0, 100);
+    rig.release(7_000, 0);
+    stop_keeping(&mut rig, 7_100);
+    rig.press(8_000, Button::Repeat);
+    rig.hit(8_500, 2, 100);
+    rig.step(9_000);
+
+    assert_eq!(
+        repeats(&rig.sent()),
+        [
+            (6_500, KEPT_ARP, kept(sound, Chord::note(60), 100, 6_500)),
+            (8_500, HELD_ARP, start(sound, Chord::note(62), 100, 8_500)),
+        ]
+    );
+    assert!(runs_kept(&rig, KEPT_ARP));
+}
+
+#[test]
+fn a_midi_key_under_shift_repeat_keeps_running() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = synth_playing(&mut rig);
+
+    keep(&mut rig, 100);
+    rig.note_on(6_500, 60, 100);
+    rig.note_off(7_000, 60);
+    rig.step(8_000);
+
+    assert_eq!(
+        repeats(&rig.sent()),
+        [(6_500, PAD_1, kept(sound, Chord::note(60), 100, 6_500))]
+    );
+    assert!(runs_kept(&rig, PAD_1));
+}
+
+/// The header's end with Syn 1 selected in PADS mode.
+const SYN_1_TAIL: [(&str, Color); 2] = [("Syn 1", TEXT), ("Pads", DIM)];
+
+/// Shows PATTERN's Repeat page and OK on its Keep, by sample 100.
+fn ask_to_keep(rig: &mut Rig<'_>) {
+    rig.menu(0, 8);
+    rig.page(10, 3);
+    for at in [20, 30, 40, 50, 60] {
+        rig.tap(at, Button::Down);
+    }
+    rig.tap(70, Button::Ok);
+}
+
+#[test]
+fn the_keep_line_waits_and_keeps_what_is_played() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.synth_on(0);
+    rig.menu(0, 8);
+    rig.page(10, 3);
+    rig.step(20);
+    assert!(shows(
+        &rig.control,
+        &repeat_page_of(SYN_1_TAIL, "Off", "None", 0)
+    ));
+
+    ask_to_keep(&mut rig);
+    rig.step(100);
+    assert!(shows(
+        &rig.control,
+        &repeat_page_of(SYN_1_TAIL, "Off", "Play to keep", 5)
+    ));
+
+    rig.hit(200, 0, 100);
+    rig.release(300, 0);
+    rig.step(400);
+    assert!(runs_kept(&rig, PAD_1));
+
+    rig.tap(500, Button::Ok);
+    rig.step(600);
+    assert!(shows(
+        &rig.control,
+        &repeat_page_of(SYN_1_TAIL, "Off", "1 running", 5)
+    ));
+
+    // A kept arpeggio counts one.
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+    rig.tap(700, Button::Ok);
+    rig.hit(800, 4, 100);
+    rig.release(900, 4);
+    rig.tap(1_000, Button::Ok);
+    rig.step(1_100);
+    assert!(runs_kept(&rig, KEPT_ARP));
+    rig.control.project.tracks[0].mode = PadMode::Pads;
+    assert!(shows(
+        &rig.control,
+        &repeat_page_of(SYN_1_TAIL, "Off", "2 running", 5)
+    ));
+}
+
+#[test]
+fn the_keep_wait_ends_without_keeping() {
+    let ends: [fn(&mut Rig<'_>); 5] = [
+        |rig| rig.tap(100, Button::Ok),
+        |rig| rig.tap(100, Button::Cancel),
+        |rig| rig.tap(100, Button::T2),
+        |rig| {
+            rig.press(100, Button::PadsKeys);
+            rig.let_go(100 + HOLD, Button::PadsKeys);
+        },
+        |rig| rig.page(100, 0),
+    ];
+    for (name, end) in ["OK", "CANCEL", "T2", "PADS/KEYS", "PAGE + 1"]
+        .into_iter()
+        .zip(ends)
+    {
+        let queue = Queue::new();
+        let mut rig = Rig::new(&queue);
+        let sound = rig.synth_on(0);
+        rig.control.project.tracks[1].put(0, Some(sound));
+        ask_to_keep(&mut rig);
+        end(&mut rig);
+        let at = 100 + HOLD + 10;
+        rig.hit(at, 0, 100);
+        rig.release(at + 10, 0);
+        rig.step(at + 20);
+
+        assert_eq!(repeats(&rig.sent()), [], "{name}");
+    }
+}
+
+#[test]
+fn a_hit_with_repeat_on_a_kept_pad_holds_it_and_it_stays_kept() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = synth_playing(&mut rig);
+
+    keep(&mut rig, 100);
+    rig.hit(6_500, 0, 100);
+    rig.release(7_000, 0);
+    stop_keeping(&mut rig, 7_100);
+    rig.press(8_000, Button::Repeat);
+    rig.hit(8_500, 0, 60);
+    rig.release(9_000, 0);
+    rig.let_go(9_500, Button::Repeat);
+    rig.step(10_000);
+
+    assert_eq!(
+        repeats(&rig.sent()),
+        [
+            (6_500, PAD_1, kept(sound, Chord::note(60), 100, 6_500)),
+            (8_500, PAD_1, RepeatChange::Velocity(60)),
+        ]
+    );
+    assert!(runs_kept(&rig, PAD_1));
+}
+
+#[test]
+fn deleting_a_kept_sound_ends_its_repeat() {
+    let queue = Queue::new();
+    let (mut rig, _) = recording(&queue);
+
+    keep(&mut rig, 100);
+    rig.hit(6_500, 0, 100);
+    rig.release(7_000, 0);
+    stop_keeping(&mut rig, 7_100);
+    // POOL lands on Syn 1, and OK opens its Delete picker, its question and deletes it.
+    rig.menu(8_000, 5);
+    rig.tap(8_100, Button::Ok);
+    rig.tap(8_200, Button::Ok);
+    rig.tap(8_300, Button::Ok);
+    rig.step(9_000);
+    assert_eq!(rig.control.player.repeating(PAD_1), None);
+
+    rig.step(30_000);
+    assert_eq!(on_t1(&rig), []);
+}
+
+#[test]
+fn opening_a_project_ends_every_repeat() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    // T1's REPEAT on, so pad 1 holds its repeat through the switch's STOP.
+    rig.control.project.tracks[0].set(REPEAT.id, 1);
+    rig.hit(500, 0, 100);
+    rig.step(600);
+    assert!(rig.control.player.repeating(PAD_1).is_some());
+
+    pick_open(&mut rig, 1_000, &[Button::Down]);
+    rig.finish(2_000);
+    assert_eq!(rig.control.project_number, 2);
+    assert_eq!(rig.control.player.repeating(PAD_1), None);
+
+    // Its release sends nothing.
+    rig.sent();
+    rig.release(3_000, 0);
+    rig.step(3_100);
+    assert_eq!(repeats(&rig.sent()), []);
 }

@@ -71,7 +71,8 @@ impl Control {
     /// preview plays on; while stopped every voice fades within one chunk and the preview stops
     /// (S9). The control part's own sequencer stops too, and REC turns off (S3), ending the held
     /// takes at the press (`end_takes`, S11). Playing, it ends every erase there (`end_erases`),
-    /// and a waiting pattern takes over at once (`switched`, answer 1).
+    /// and a waiting pattern takes over at once (`switched`, answer 1). Playing or stopped, every
+    /// kept repeat ends in both parts, and its sources hold nothing (`drop_ended`, S15).
     pub(super) fn stop(
         &mut self,
         sample: u64,
@@ -89,8 +90,10 @@ impl Control {
             self.switched(sample, messages, versions, store);
         } else {
             self.send(sample, MessageKind::Silence, messages);
+            self.player.end_repeats(false);
             self.previewing = false;
         }
+        self.notes.drop_ended(&self.player);
     }
 
     /// A tap of OK on the tempo (S10, S11) counts its sample among the last 4, and one more than

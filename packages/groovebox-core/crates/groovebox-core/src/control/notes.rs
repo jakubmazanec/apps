@@ -3,6 +3,7 @@ use crate::keys::Chord;
 use crate::message::NoteId;
 use crate::project::pool::SoundNumber;
 use crate::repeat::RepeatId;
+use crate::sequencer::Sequencer;
 use crate::store::curve::Curve;
 
 /// Where a note comes from: a pad or a MIDI note. A source has at most one note on.
@@ -32,12 +33,14 @@ pub struct Take {
     pub curve: Option<Curve>,
 }
 
-/// What a source's note plays: its own notes, a repeat it holds or nothing once repeat went off
-/// while it was held (S4).
+/// What a source's note plays: its own notes, a repeat it holds, nothing as a key that stopped a
+/// kept arpeggio (S14) or nothing at all: once repeat went off while it was held (S4), once its
+/// repeat ended without it (S15) or once it stopped its kept pad (S14).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plays {
     Notes,
     Repeat(RepeatId),
+    Stopped,
     Nothing,
 }
 
@@ -117,13 +120,25 @@ impl Notes {
         self.slot(source).as_mut()
     }
 
-    /// Whether a source's note holds repeat `id`.
-    pub fn holds(&self, id: RepeatId) -> bool {
+    /// Whether a source's note on `track` plays `plays`.
+    pub fn holds(&self, track: u8, plays: Plays) -> bool {
         self.pads
             .iter()
             .chain(&self.midi)
             .flatten()
-            .any(|note| note.plays == Plays::Repeat(id))
+            .any(|note| note.track == track && note.plays == plays)
+    }
+
+    /// Every note holding a repeat that `player` no longer runs holds nothing, so that a new repeat
+    /// of its id does not wait for its release (S15).
+    pub fn drop_ended(&mut self, player: &Sequencer) {
+        for note in self.pads.iter_mut().chain(&mut self.midi).flatten() {
+            if let Plays::Repeat(id) = note.plays
+                && player.repeating(id).is_none()
+            {
+                note.plays = Plays::Nothing;
+            }
+        }
     }
 
     /// Ends the note of `source` and gives it, or `None` when it has none on.

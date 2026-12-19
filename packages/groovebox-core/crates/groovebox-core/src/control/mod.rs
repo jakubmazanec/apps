@@ -401,6 +401,12 @@ pub struct Control {
     /// A shape being stored from the keys while OK on the Keys page's Shape waits, with the keys
     /// joined so far: it is stored once no pad is held (S15).
     shaping: Option<Option<Chord>>,
+    /// Whether REPEAT's latest press came while SHIFT was held, so that while both stay held the
+    /// hits keep their repeats running (`keeping`, S14).
+    keep_press: bool,
+    /// Whether OK on the Repeat page's Keep waits, keeping the repeats of the hits meanwhile as
+    /// SHIFT + REPEAT does (answer 3).
+    keep_wait: bool,
     /// A bit for each pad that is down, from pad 1's bit 0: its hit sets it and its release clears
     /// it, with a note on or not.
     pads_down: u16,
@@ -502,6 +508,8 @@ impl Control {
             paste: None,
             key_notes: 0,
             shaping: None,
+            keep_press: false,
+            keep_wait: false,
             pads_down: 0,
             note_memory: 0,
             waveform: None,
@@ -578,8 +586,10 @@ impl Control {
     /// passes leaves the screen (`erased`) and whenever, while a text scrolls, a pixel's time has
     /// passed since the step before.
     ///
-    /// On equal samples a reply goes first, then a report, then an input and then a repeat, so a
-    /// release at the sample of a repeat ends the hold before it. A reply ends the wait for its
+    /// On equal samples a reply goes first, then a report, then an input and then a button's
+    /// repeat, so a release at the sample of its button's repeat ends the hold before it, while a
+    /// repeat step at an input's sample sounds before the input, as the player advances to each
+    /// event's sample before the event. A reply ends the wait for its
     /// request; one to another request does nothing. An event is handled only while the message
     /// queue has room for `MAX_MESSAGES_PER_EVENT` messages and the version queue for
     /// `MAX_VERSIONS_PER_EVENT` versions (S18), and not while fewer than `RESERVE` blocks of the
@@ -589,7 +599,8 @@ impl Control {
     /// keeps going ends (`going`, S1). Before any later event the missing sounds of a file the
     /// import listed take it, one sound at a time with the same room (`relink`). Before both, the
     /// `DeleteSound`s of deleted sounds go out, oldest first, as far as the queue has room for them
-    /// (`delete_sound`, S17); while any is left the step handles no event and stops there. After
+    /// (`delete_sound`, S17), the player forgetting each sound's repeats as the audio part does
+    /// (`forget_sound`, S15); while any is left the step handles no event and stops there. After
     /// them and before any later event, the removal of the notes a LENGTH or SIGNATURE change no
     /// longer fits, or of those a clear or an erase takes, makes its moves while the version queue
     /// has room for `MAX_VERSIONS_PER_EVENT` versions (`next_removal`, S15); with fewer than
@@ -695,6 +706,8 @@ impl Control {
             while messages.free() > 0
                 && let Some(sound) = self.unsent.pop()
             {
+                self.player.forget_sound(sound);
+                self.notes.drop_ended(&self.player);
                 self.send(self.unsent_at, MessageKind::DeleteSound { sound }, messages);
             }
             if self.trim.is_none()
@@ -1194,7 +1207,10 @@ impl Control {
     /// pad is lit. So is every pad a MIDI note on was hit as. So is every pad whose sound has a
     /// note of the current track sounding in the pattern (S13). In KEYS mode pad 1, the root, is
     /// lit and so is the pad that plays each pitch with a MIDI note on or that the pattern sounds
-    /// on the current track in the selected sound, if one does (S13). While CANCEL or COPY
+    /// on the current track in the selected sound, if one does (S13). The pads of the current
+    /// track's kept repeats blink with the beat in place of their own light: in PADS mode the kept
+    /// pads, in KEYS mode the pads of the kept arpeggio's keys, each counting from its repeat's
+    /// first step while stopped (`Repeating::since`, S16). While CANCEL or COPY
     /// decides what a pad does (`holder`), the pads it would point at blink with the beat in place
     /// of their own light: in PADS mode those whose sound has notes on the current track, in KEYS
     /// mode under CANCEL the keys of the selected sound's notes (`key_notes`) and under COPY every
@@ -1265,6 +1281,49 @@ impl Control {
                 {
                     lights.light(Lights::PAD + u32::from(pad));
                 }
+            }
+        }
+        let blink_kept = |lights: &mut Lights, id: RepeatId, pads: u64| {
+            if let Some(running) = self.player.repeating(id).filter(|running| running.kept) {
+                lights.0 &= !(pads << Lights::PAD);
+                if self.beat_blink(Run {
+                    anchor: running.since,
+                    tick: 0,
+                    tempo: self.project.tempo,
+                }) {
+                    lights.0 |= pads << Lights::PAD;
+                }
+            }
+        };
+        let current = self.project.track;
+        match track.mode {
+            PadMode::Pads => {
+                for pad in 0..PADS {
+                    blink_kept(
+                        &mut lights,
+                        RepeatId::Pad {
+                            track: current,
+                            pad,
+                        },
+                        1 << pad,
+                    );
+                }
+            }
+            PadMode::Keys => {
+                let arp = RepeatId::Arp {
+                    track: current,
+                    kept: true,
+                };
+                let keyboard = self.keyboard();
+                blink_kept(
+                    &mut lights,
+                    arp,
+                    self.player
+                        .repeat_keys(arp)
+                        .iter()
+                        .filter_map(|key| keyboard.pad(key.pitch))
+                        .fold(0, |pads, pad| pads | 1 << pad),
+                );
             }
         }
         if let Some(holder @ (Holder::Cancel | Holder::Copy)) = self.holder()
@@ -1500,7 +1559,11 @@ impl Control {
     /// (`repeating`, S3), it plays no note and takes nothing to record: its source holds a repeat
     /// (`Plays::Repeat`), in PADS mode the pad's, which it starts or holds at the hit's velocity
     /// (S5), in KEYS mode the track's held arpeggio, which it starts or joins with its key (S6),
-    /// and a MIDI note uses a held REPEAT.
+    /// and a MIDI note uses a held REPEAT. While keeping (`keeping`, S14) hits repeat too, and the
+    /// repeat a hit starts or holds is kept, in KEYS mode the track's kept arpeggio; but a pad
+    /// whose repeat is kept stops it and sounds nothing, and a key stops the kept arpeggio while
+    /// none of its keys is held, as does each key pressed until the stopping ones are up, starting
+    /// nothing (`Plays::Stopped`).
     #[expect(
         clippy::too_many_arguments,
         reason = "a hit writes the message queue, the version queue and the note memory"
@@ -1554,8 +1617,9 @@ impl Control {
         let held = holder == Some(Holder::Steps);
         let selecting = !open && !held;
         let mut mode = self.track().mode;
+        let keeping = self.keeping();
         // Editing the held steps or joining a shape plays a plain note (S3).
-        let mut repeats = !held && self.repeating(self.project.track);
+        let mut repeats = !held && (keeping || self.repeating(self.project.track));
         if selecting
             && matches!(source, Source::Pad(_))
             && let Some(joined) = &mut self.shaping
@@ -1606,11 +1670,36 @@ impl Control {
         if repeats {
             let id = match pad {
                 Some(pad) => RepeatId::Pad { track, pad },
-                None => RepeatId::Arp { track, kept: false },
+                None => RepeatId::Arp {
+                    track,
+                    kept: keeping,
+                },
             };
+            let running = self.player.repeating(id);
+            // Keeping, a pad stops its kept repeat, and a key stops the kept arpeggio once none of
+            // its keys is held, as does each key until the stopping ones are up (S14).
+            let stops = keeping
+                && match pad {
+                    Some(_) => running.is_some_and(|running| running.kept),
+                    None => {
+                        self.notes.holds(track, Plays::Stopped)
+                            || running.is_some() && !self.notes.holds(track, Plays::Repeat(id))
+                    }
+                };
             if self
                 .notes
-                .start(source, track, pad, chord, None, Plays::Repeat(id))
+                .start(
+                    source,
+                    track,
+                    pad,
+                    chord,
+                    None,
+                    match (stops, pad) {
+                        (false, _) => Plays::Repeat(id),
+                        (true, Some(_)) => Plays::Nothing,
+                        (true, None) => Plays::Stopped,
+                    },
+                )
                 .is_none()
             {
                 return;
@@ -1620,21 +1709,22 @@ impl Control {
             if self.buttons.is_held(Button::Repeat) {
                 self.buttons.used();
             }
-            match self.player.repeating(id) {
-                None => self.change_repeat(
-                    sample,
-                    id,
-                    RepeatChange::Start {
-                        sound,
-                        key: chord,
-                        velocity,
-                        kept: false,
-                        heard: sample.saturating_sub(u64::from(self.output_delay)),
-                    },
-                    messages,
-                ),
+            let start = RepeatChange::Start {
+                sound,
+                key: chord,
+                velocity,
+                kept: keeping,
+                heard: sample.saturating_sub(u64::from(self.output_delay)),
+            };
+            match running {
+                Some(_) if stops => {
+                    self.change_repeat(sample, id, RepeatChange::End, messages);
+                    self.notes.drop_ended(&self.player);
+                }
+                _ if stops => {}
+                None => self.change_repeat(sample, id, start, messages),
                 // A key joins the running arpeggio, and a hit holds the running repeat at its
-                // velocity (S5, S6, S9).
+                // velocity, keeping it too while keeping (S5, S6, S9, S14).
                 Some(running) => {
                     if let RepeatId::Arp { .. } = id {
                         self.change_repeat(
@@ -1646,6 +1736,9 @@ impl Control {
                             },
                             messages,
                         );
+                    }
+                    if keeping && !running.kept {
+                        self.change_repeat(sample, id, start, messages);
                     }
                     if running.velocity != velocity {
                         self.change_repeat(sample, id, RepeatChange::Velocity(velocity), messages);
@@ -1739,7 +1832,8 @@ impl Control {
                     if self.player.repeating(id).is_none_or(|running| running.kept) => {}
                 // A pad's repeat ends once no source holds it, and an arpeggio takes the key out
                 // (S5, S6).
-                Plays::Repeat(id @ RepeatId::Pad { .. }) if self.notes.holds(id) => {}
+                Plays::Repeat(id @ RepeatId::Pad { track, .. })
+                    if self.notes.holds(track, Plays::Repeat(id)) => {}
                 Plays::Repeat(id @ RepeatId::Pad { .. }) => {
                     self.change_repeat(sample, id, RepeatChange::End, messages);
                 }
@@ -1752,7 +1846,7 @@ impl Control {
                     },
                     messages,
                 ),
-                Plays::Nothing => {}
+                Plays::Stopped | Plays::Nothing => {}
             }
             self.keep(source, note, sample, versions, store);
         }
@@ -1771,6 +1865,15 @@ impl Control {
     fn repeating(&self, track: u8) -> bool {
         self.buttons.first_held(&[Button::Repeat]).is_some()
             || self.project.tracks[usize::from(track)].value(REPEAT.id) == 1
+    }
+
+    /// Whether hits keep their repeats running: while REPEAT pressed under SHIFT and SHIFT stay
+    /// held, or while OK on Keep waits (S14, answer 3).
+    fn keeping(&self) -> bool {
+        self.keep_wait
+            || self.keep_press
+                && self.buttons.is_held(Button::Shift)
+                && self.buttons.is_held(Button::Repeat)
     }
 
     /// The player takes `change` of repeat `id` at `sample`, and the audio part's sequencer too.
@@ -1804,7 +1907,9 @@ impl Control {
                     .is_none_or(|running| !running.kept)
             {
                 note.plays = Plays::Nothing;
-                if self.player.repeating(id).is_some() && !self.notes.holds(id) {
+                if self.player.repeating(id).is_some()
+                    && !self.notes.holds(id.track(), Plays::Repeat(id))
+                {
                     self.change_repeat(sample, id, RepeatChange::End, messages);
                 }
             }
@@ -1844,9 +1949,10 @@ impl Control {
         self.set(CHORD.id, 3, sample, messages);
     }
 
-    /// Ends the wait of OK on Shape without storing (S15).
+    /// Ends the wait of OK on Shape without storing (S15), and the wait of OK on Keep (answer 3).
     fn end_wait(&mut self) {
         self.shaping = None;
+        self.keep_wait = false;
     }
 
     /// A button goes down. A button that is held already does nothing, as one physical control
@@ -1869,10 +1975,11 @@ impl Control {
     ///   not, and the current track stays (`ask_clear`, S6). While COPY decides they copy that
     ///   track, unless a pad or an arrow decided first, and the current track stays (`copy`,
     ///   `copying`, S4).
-    /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC, SHIFT + REPEAT and SHIFT + an encoder push do
-    ///   nothing. SHIFT + a step switches to its pattern at the step's press, at once while
-    ///   stopped and at the end of the playing pattern while playing (`switch_pattern`, S1, S2),
-    ///   and does nothing with a step held, while CANCEL or COPY decides what a pad does
+    /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC and SHIFT + an encoder push do nothing. SHIFT +
+    ///   REPEAT keeps the repeats of the hits running while both stay held (`keeping`, S14), and
+    ///   does nothing else. SHIFT + a step switches to its pattern at the step's press, at once
+    ///   while stopped and at the end of the playing pattern while playing (`switch_pattern`, S1,
+    ///   S2), and does nothing with a step held, while CANCEL or COPY decides what a pad does
     ///   (`holder`), once the waiting switch is set (`switch_set`) or past the list's end, though a
     ///   step under MENU or PAGE still shows its screen or page.
     /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
@@ -1968,6 +2075,9 @@ impl Control {
             Button::T1 | Button::T2 | Button::T3 | Button::T4 | Button::Cancel
         ) {
             self.end_wait();
+        }
+        if button == Button::Repeat {
+            self.keep_press = self.buttons.is_held(Button::Shift);
         }
         let overlay = self.overlay();
         let picker = self.view.picker.is_some();
@@ -2702,7 +2812,8 @@ impl Control {
     /// their pickers on the current value (S10, S11), and FX Chain's tiles and Type the Type picker
     /// on the slot's effect (S15). The meters only show, and the NOTE strip's items, a track's
     /// level, Move and Octave do nothing (S12, S7, S15). Tempo taps the tempo (`tap_tempo`, S10).
-    /// Shape starts the wait for a chord to store as the shape, or ends it (`shaping`, S15).
+    /// Shape starts the wait for a chord to store as the shape, or ends it (`shaping`, S15), and
+    /// Keep the wait for hits to keep running (`keep_wait`, answer 3).
     fn use_item(
         &mut self,
         item: ItemDef,
@@ -2822,6 +2933,7 @@ impl Control {
             ItemKind::Shape => {
                 self.shaping = self.shaping.is_none().then_some(None);
             }
+            ItemKind::Keep => self.keep_wait = !self.keep_wait,
         }
     }
 
@@ -2832,11 +2944,11 @@ impl Control {
     /// frame is left to move to. The Pad page's items and the Sample item have no value to move,
     /// so a stray turn never changes what a pad plays, and the meters have none either.
     /// Nor do Length and Signature, so a stray turn cannot delete notes (S10), nor FX Chain's tiles
-    /// and Type, nor the Keys page's Shape. Octave moves the current track's octave a click an
-    /// octave, stopping at 0 and `MAX_OCTAVE`, in either pad mode (S3). Move moves the slot's
-    /// effect a place a click, stopping at slots 1 and 6, in one `MoveSlot`, and the cursor's slot
-    /// goes with it (S3, S15). The NOTE strip's items are the held notes' values, which `turn_held`
-    /// moves.
+    /// and Type, nor the Keys page's Shape or the Repeat page's Keep. Octave moves the current
+    /// track's octave a click an octave, stopping at 0 and `MAX_OCTAVE`, in either pad mode (S3).
+    /// Move moves the slot's effect a place a click, stopping at slots 1 and 6, in one `MoveSlot`,
+    /// and the cursor's slot goes with it (S3, S15). The NOTE strip's items are the held notes'
+    /// values, which `turn_held` moves.
     fn change(
         &mut self,
         item: ItemDef,
@@ -2914,7 +3026,8 @@ impl Control {
             | ItemKind::NotePosition
             | ItemKind::Chain
             | ItemKind::SlotType
-            | ItemKind::Shape => {}
+            | ItemKind::Shape
+            | ItemKind::Keep => {}
         }
     }
 
@@ -3289,8 +3402,9 @@ impl Control {
     /// the playing pattern with notes, every tree is let go of once that is reported
     /// (`unreported`), and so are the undo and the redo (`forget`) and the clipboard, which hold
     /// its notes and name its sounds; COPY's region and a shape being stored go too, as a release
-    /// during the switch acts on nothing. Storage holds no file of the next project yet
-    /// (`written`, `files`), and what the opening finds wrong and the view start anew.
+    /// during the switch acts on nothing, and so does the wait of OK on Keep (`end_wait`). Storage
+    /// holds no file of the next project yet (`written`, `files`), and what the opening finds wrong
+    /// and the view start anew.
     /// The settings keep their fingerprint, as they are the device's.
     pub(super) fn close(
         &mut self,
@@ -3313,7 +3427,7 @@ impl Control {
             store.release(tree, self.unreported);
         }
         self.copying = None;
-        self.shaping = None;
+        self.end_wait();
         // The action ends, so the next project's first change keeps its undo.
         self.open = false;
         self.playing = 0;

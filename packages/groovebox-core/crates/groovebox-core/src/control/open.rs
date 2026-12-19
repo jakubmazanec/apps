@@ -640,6 +640,9 @@ impl Control {
         match part {
             Part::Clear => {
                 self.send(sample, MessageKind::ClearSounds, messages);
+                // As the audio part does, so no step plays or records a sound of the project left.
+                self.player.end_repeats(true);
+                self.notes.drop_ended(&self.player);
                 Some(Part::Sound(0))
             }
             Part::Sound(index) => {

@@ -23,6 +23,7 @@ use crate::param::{
 };
 use crate::project::pool::{Engine, NAME_BYTES, Sample, Sound, SoundNumber};
 use crate::project::track::{Effect, MAX_OCTAVE, PadMode};
+use crate::repeat::RepeatId;
 use crate::screen::{Canvas, HEIGHT, WIDTH};
 use crate::ui::frame::{Piece, draw_header, draw_strip};
 use crate::ui::item::{Bar, ItemView, draw_cursor, draw_item};
@@ -1282,6 +1283,29 @@ impl Control {
                     }
                 }
                 ("Shape", value.as_str(), Bar::Track)
+            }
+            // A kept arpeggio counts one (S17).
+            ItemKind::Keep => {
+                let track = self.project.track;
+                match (
+                    self.keep_wait,
+                    (0..PADS)
+                        .map(|pad| RepeatId::Pad { track, pad })
+                        .chain([RepeatId::Arp { track, kept: true }])
+                        .filter(|&id| {
+                            self.player
+                                .repeating(id)
+                                .is_some_and(|running| running.kept)
+                        })
+                        .count(),
+                ) {
+                    (true, _) => value.push_str("Play to keep"),
+                    (false, 0) => value.push_str("None"),
+                    (false, kept) => {
+                        write!(value, "{kept} running").expect("writing to a label never fails");
+                    }
+                }
+                ("Keep", value.as_str(), Bar::Track)
             }
             ItemKind::PadSound => (
                 "Sound",
