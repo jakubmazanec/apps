@@ -1,11 +1,13 @@
 //! REC, the count-in and the notes recorded (Workflow B).
 
 use super::Control;
-use super::notes::{self, Source, Take};
-use crate::message::{VERSION_QUEUE, Version};
+use super::notes::{self, Plays, Source, Take};
+use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
 use crate::palette::RECORD;
+use crate::param::VELOCITY;
 use crate::project::pool::SoundNumber;
 use crate::queue::Producer;
+use crate::repeat::RepeatChange;
 use crate::sequencer::Run;
 use crate::store::curve::Curve;
 use crate::store::note::Note;
@@ -114,14 +116,33 @@ impl Control {
     /// Pressure `value` at `sample` from `source`, or from the channel for every held note with
     /// `None`: it goes into the curve of each such note that records, which starts at its first
     /// pressure (`Curve::start`, S15) once undo gave way to its first block (`room`, S10). Its
-    /// ticks are counted from the hit's.
+    /// ticks are counted from the hit's. With VELOCITY on it is the velocity, at least 1, of the
+    /// repeat the source holds, or with `None` of each repeat a MIDI note holds (S9).
     pub(super) fn pressure(
         &mut self,
         source: Option<Source>,
         value: u8,
         sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
         store: &mut Store<'_>,
     ) {
+        if self.settings.get(VELOCITY.id) == 1 {
+            let velocity = value.max(1);
+            for source in (0..=127)
+                .map(Source::Midi)
+                .filter(|_| source.is_none())
+                .chain(source)
+            {
+                if let Some(Plays::Repeat(id)) = self.notes.note(source).map(|note| note.plays)
+                    && self
+                        .player
+                        .repeating(id)
+                        .is_some_and(|running| running.velocity != velocity)
+                {
+                    self.change_repeat(sample, id, RepeatChange::Velocity(velocity), messages);
+                }
+            }
+        }
         // Notes record only while the player plays, which alone has ticks.
         if self.notes.taken().next().is_none() {
             return;

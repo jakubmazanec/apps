@@ -2,6 +2,7 @@ use crate::input::PADS;
 use crate::keys::Chord;
 use crate::message::NoteId;
 use crate::project::pool::SoundNumber;
+use crate::repeat::RepeatId;
 use crate::store::curve::Curve;
 
 /// Where a note comes from: a pad or a MIDI note. A source has at most one note on.
@@ -31,10 +32,20 @@ pub struct Take {
     pub curve: Option<Curve>,
 }
 
+/// What a source's note plays: its own notes, a repeat it holds, or nothing once repeat went off
+/// while it was held (S4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plays {
+    Notes,
+    Repeat(RepeatId),
+    Nothing,
+}
+
 /// A note that is on, or ended with its take waiting to go in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Note {
-    /// The ID of `chord`'s lowest pitch; each higher pitch takes the next.
+    /// The ID of `chord`'s lowest pitch; each higher pitch takes the next. Only `Plays::Notes`
+    /// takes IDs.
     pub id: NoteId,
     /// The track it plays on, 0 to 3.
     pub track: u8,
@@ -43,6 +54,7 @@ pub struct Note {
     pub chord: Chord,
     /// What it records, while it does.
     pub take: Option<Take>,
+    pub plays: Plays,
 }
 
 /// The notes that are on and the notes ended whose takes wait to go in, by source: at most one of
@@ -79,6 +91,7 @@ impl Notes {
         pad: Option<u8>,
         chord: Chord,
         take: Option<Take>,
+        plays: Plays,
     ) -> Option<NoteId> {
         let id = NoteId(self.next);
         let slot = self.slot(source);
@@ -91,9 +104,26 @@ impl Notes {
             pad,
             chord,
             take,
+            plays,
         });
-        self.next += chord.shape.count_ones();
+        if plays == Plays::Notes {
+            self.next += chord.shape.count_ones();
+        }
         Some(id)
+    }
+
+    /// The note of `source`, while it has one on.
+    pub fn note(&mut self, source: Source) -> Option<&mut Note> {
+        self.slot(source).as_mut()
+    }
+
+    /// Whether a source's note holds repeat `id`.
+    pub fn holds(&self, id: RepeatId) -> bool {
+        self.pads
+            .iter()
+            .chain(&self.midi)
+            .flatten()
+            .any(|note| note.plays == Plays::Repeat(id))
     }
 
     /// Ends the note of `source` and gives it, or `None` when it has none on.
@@ -202,15 +232,29 @@ mod tests {
         let mut notes = Notes::new();
 
         assert_eq!(
-            notes.start(Source::Pad(3), 0, Some(3), Chord::note(60), None),
+            notes.start(
+                Source::Pad(3),
+                0,
+                Some(3),
+                Chord::note(60),
+                None,
+                Plays::Notes
+            ),
             Some(NoteId(0))
         );
         assert_eq!(
-            notes.start(Source::Pad(3), 1, None, Chord::note(64), None),
+            notes.start(Source::Pad(3), 1, None, Chord::note(64), None, Plays::Notes),
             None
         );
         assert_eq!(
-            notes.start(Source::Midi(3), 0, Some(3), Chord::note(60), None),
+            notes.start(
+                Source::Midi(3),
+                0,
+                Some(3),
+                Chord::note(60),
+                None,
+                Plays::Notes
+            ),
             Some(NoteId(1))
         );
 
@@ -222,7 +266,8 @@ mod tests {
                 track: 0,
                 pad: Some(3),
                 chord: Chord::note(60),
-                take: None
+                take: None,
+                plays: Plays::Notes
             }]
         );
     }
@@ -230,7 +275,14 @@ mod tests {
     #[test]
     fn ending_a_note_frees_its_source_and_its_id_is_never_given_again() {
         let mut notes = Notes::new();
-        notes.start(Source::Midi(127), 2, None, Chord::note(119), None);
+        notes.start(
+            Source::Midi(127),
+            2,
+            None,
+            Chord::note(119),
+            None,
+            Plays::Notes,
+        );
 
         assert_eq!(
             notes.end(Source::Midi(127)).map(|note| note.id),
@@ -240,7 +292,14 @@ mod tests {
         assert_eq!(notes.end(Source::Pad(0)), None);
         assert_eq!(ids(&notes), []);
         assert_eq!(
-            notes.start(Source::Midi(127), 2, None, Chord::note(119), None),
+            notes.start(
+                Source::Midi(127),
+                2,
+                None,
+                Chord::note(119),
+                None,
+                Plays::Notes
+            ),
             Some(NoteId(1))
         );
     }
@@ -258,12 +317,13 @@ mod tests {
                     pitch: 57,
                     shape: 137
                 },
-                None
+                None,
+                Plays::Notes
             ),
             Some(NoteId(0))
         );
         assert_eq!(
-            notes.start(Source::Pad(1), 0, None, Chord::note(60), None),
+            notes.start(Source::Pad(1), 0, None, Chord::note(60), None, Plays::Notes),
             Some(NoteId(3))
         );
     }
@@ -275,14 +335,28 @@ mod tests {
         for pad in 0..PADS {
             assert!(
                 notes
-                    .start(Source::Pad(pad), 0, Some(pad), Chord::note(60), None)
+                    .start(
+                        Source::Pad(pad),
+                        0,
+                        Some(pad),
+                        Chord::note(60),
+                        None,
+                        Plays::Notes
+                    )
                     .is_some()
             );
         }
         for note in 0..=127 {
             assert!(
                 notes
-                    .start(Source::Midi(note), 0, None, Chord::note(note), None)
+                    .start(
+                        Source::Midi(note),
+                        0,
+                        None,
+                        Chord::note(note),
+                        None,
+                        Plays::Notes
+                    )
                     .is_some()
             );
         }
@@ -304,8 +378,22 @@ mod tests {
             pressed: false,
             curve: None,
         };
-        notes.start(Source::Pad(0), 3, Some(0), Chord::note(60), Some(take));
-        notes.start(Source::Midi(64), 3, None, Chord::note(64), None);
+        notes.start(
+            Source::Pad(0),
+            3,
+            Some(0),
+            Chord::note(60),
+            Some(take),
+            Plays::Notes,
+        );
+        notes.start(
+            Source::Midi(64),
+            3,
+            None,
+            Chord::note(64),
+            None,
+            Plays::Notes,
+        );
 
         assert_eq!(notes.take_mut(Source::Midi(64)), None);
         assert_eq!(notes.take_mut(Source::Midi(65)), None);

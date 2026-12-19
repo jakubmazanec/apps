@@ -95,7 +95,7 @@ impl Audio {
     /// the repeats' steps due by the chunk start: a note of a sound the audio part does not hold
     /// starts nothing (S22), and the others play their sound's engine, a repeat's on a muted track
     /// too; a beat starts the click while the metronome is on, and a count-in's beat whatever it
-    /// says (S4). The repeats take each `Repeat` at its sample, once what is due before it has
+    /// says (S4). The repeats take each `Repeat` at its sample, once what is due by then has
     /// sounded; a `Silence` ends the kept ones, a `ClearSounds` all and a `DeleteSound` its sound's
     /// (S15).
     /// It then adds up each track's voices and the last chunk of each voice a new note took or
@@ -354,14 +354,12 @@ impl Audio {
                     } => self.sequencer.erase(track, sound, pitch),
                     MessageKind::EndErase { of, until } => self.sequencer.end_erase(of, until),
                     MessageKind::Repeat { repeat, change } => {
-                        // The steps before the change sound as they were, so the control part,
-                        // which advances to each input first, gives the same ones.
+                        // The steps up to the change's sample sound as they were, so the control
+                        // part, which advances to each input's sample first, gives the same ones.
                         // shortcut: GRID, SWING, the tempo and STOP still take hold at the chunk
                         // start, so the repeat steps in the chunk before their sample follow them
                         // as pattern notes do, advance to their sample first too if that is heard
-                        if let Some(before) = message.at.checked_sub(1) {
-                            self.advance(before, notes, reader, &mut fades);
-                        }
+                        self.advance(message.at, notes, reader, &mut fades);
                         self.sequencer.repeat(message.at, repeat, change);
                     }
                     // Another device or project value is not the audio part's.
@@ -3037,8 +3035,8 @@ mod tests {
             }
             bits(&rig.render(30_016))
         };
-        // Or ended 5 samples after the step at 18,000, in the chunk that starts at 18,016.
-        for end in [20_000, 18_005] {
+        // Or ended at the step at 18,000 or 5 samples after it, in the chunk that starts at 18,016.
+        for end in [20_000, 18_005, 18_000] {
             let (messages, reports) = (Queue::new(), Queue::new());
             let mut rig = Rig::new(&messages, &reports);
             rig.send(0, 0, new_sound(1));

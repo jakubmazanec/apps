@@ -37,21 +37,22 @@ use crate::message::{
 };
 use crate::palette::{BACKGROUND, RECORD, sound_color};
 use crate::param::{
-    self, CHORD, Curve, END, ENTRIES, GRID, KEY, LOOP_END, LOOP_START, METRONOME, MUTE,
-    OUTPUT_VOLUME, OWN_SHAPE, ParamId, QUANTIZE, REPEAT, SCALE, START, SWING, Scope, TEMPO,
-    TRACK_LEVEL, VELOCITY,
+    self, ARP_MODE, CHORD, Curve, END, ENTRIES, GRID, KEY, LOOP_END, LOOP_START, METRONOME, MUTE,
+    OUTPUT_VOLUME, OWN_SHAPE, ParamId, QUANTIZE, RANGE, REPEAT, REPEAT_LENGTH, SCALE, START, SWING,
+    Scope, TEMPO, TRACK_LEVEL, VELOCITY,
 };
 use crate::project::pool::{Engine, PoolFull, SOUND_VALUES, Sample, Sound, SoundNumber};
 use crate::project::settings::DeviceSettings;
 use crate::project::track::{Effect, MAX_OCTAVE, PadMode, Slot, Track};
 use crate::project::{Project, Signature};
 use crate::queue::Producer;
+use crate::repeat::{RepeatChange, RepeatId};
 use crate::ring::Ring;
 use crate::sample_ram::{SampleRam, Tables};
 use crate::screen::Color;
-use crate::sequencer::{ERASES, Run, Sequencer};
+use crate::sequencer::{ERASES, Run, SOUNDING, Sequencer};
 use crate::storage::{Reply, Request};
-use crate::store::note::Key;
+use crate::store::note::{Key, Note};
 use crate::store::{RESERVE, Store, Tree};
 use crate::swing::Swing;
 use crate::ui::layout::{LIST_VISIBLE, PICTURE};
@@ -66,7 +67,7 @@ use core::ops::ControlFlow;
 use erase::Erasing;
 use held::{Grab, Held, Holder};
 use lanes::Lane;
-use notes::{Notes, Source};
+use notes::{Notes, Plays, Source};
 use open::{Opening, ROOM, SavedFiles};
 use pages::{
     ItemDef, ItemKind, KEYS, MENU, NOTE, PageDef, Pages, Picture, REPEAT_PAGE, TIMING, pages,
@@ -171,6 +172,9 @@ enum Event {
     Heard(u32),
     Input(Stamped),
     Repeat(Button),
+    /// A step of the player's repeats, which only the advance to its sample gives, so it redraws
+    /// nothing.
+    RepeatStep,
 }
 
 /// A message on the right of the header: its text and colour, and where a file's name lies in the
@@ -342,6 +346,9 @@ pub struct Control {
     /// the trees of the versions sent and whose events go nowhere: the lights and the header read
     /// the pattern's playing from it (S20).
     player: Sequencer,
+    /// The track, the note, the straight tick and the sample of each repeat step the player gave
+    /// while REC was on, oldest first, until they are recorded; a full ring drops the step (S13).
+    repeated: Ring<(u8, Note, u64, u64), SOUNDING>,
     /// The pattern the sequencers play, or start at PLAY: the current one, except while a held step
     /// or the NOTE panel keeps the current one after a switch (S8).
     playing: u16,
@@ -476,6 +483,7 @@ impl Control {
             unreported: None,
             output_delay: 0,
             player: Sequencer::new(),
+            repeated: Ring::new(),
             playing: 0,
             queued: None,
             ended: None,
@@ -560,14 +568,15 @@ impl Control {
     }
 
     /// Handles the events before `until` in sample order, the storage's replies, the reports of
-    /// awaited messages, the queued inputs and the repeats of held buttons, and returns whether
-    /// the screen must be redrawn. That is the case on the first step, whenever it handled an
-    /// event, whenever the header's patterns or bar numbers changed since the step before (the
-    /// current and the waiting pattern, the bar playing and the bar the step buttons show,
-    /// `shown_bar`) or REC did (the record dot), whenever the music's line on STEP or ROLL moved a
-    /// pixel (`music_x`), whenever, while an erase runs on STEP or ROLL, the music moved by a
-    /// pixel's ticks, its line in view or not, as each note it passes leaves the screen (`erased`)
-    /// and whenever, while a text scrolls, a pixel's time has passed since the step before.
+    /// awaited messages, the queued inputs, the repeats of held buttons and the player's repeat
+    /// steps, and returns whether the screen must be redrawn. That is the case on the first step,
+    /// whenever it handled an event but a repeat step, whenever the header's patterns or bar
+    /// numbers changed since the step before (the current and the waiting pattern, the bar playing
+    /// and the bar the step buttons show, `shown_bar`) or REC did (the record dot), whenever the
+    /// music's line on STEP or ROLL moved a pixel (`music_x`), whenever, while an erase runs on
+    /// STEP or ROLL, the music moved by a pixel's ticks, its line in view or not, as each note it
+    /// passes leaves the screen (`erased`) and whenever, while a text scrolls, a pixel's time has
+    /// passed since the step before.
     ///
     /// On equal samples a reply goes first, then a report, then an input and then a repeat, so a
     /// release at the sample of a repeat ends the hold before it. A reply ends the wait for its
@@ -593,7 +602,8 @@ impl Control {
     /// gave way for it, the step stops there. The
     /// control part's own sequencer (`player`) advances to each event's sample before the event,
     /// and to `until` once no event is left before it; a step that stops early leaves it at the
-    /// last event it handled. Its events go nowhere, and it keeps the notes that sound. After each
+    /// last event it handled. Its events go nowhere but its repeat steps while REC is on
+    /// (`advance_player`), and it keeps the notes that sound. After each
     /// advance a waiting pattern that took over becomes the playing one (`switched`, S1), then an
     /// armed REC whose count-in is over turns on (`count_in_over`, S5) and the takes let go of in
     /// the count-in go in. Each goes in as an event of its own: the event after it waits for room
@@ -774,6 +784,9 @@ impl Control {
                 self.buttons
                     .next_repeat()
                     .map(|(sample, button)| (sample, Event::Repeat(button))),
+                self.player
+                    .next_repeat()
+                    .map(|sample| (sample, Event::RepeatStep)),
             ];
             // Of equal samples `min_by_key` keeps the first.
             let Some((sample, event)) = events
@@ -782,7 +795,7 @@ impl Control {
                 .filter(|&(sample, _)| sample < until)
                 .min_by_key(|&(sample, _)| sample)
             else {
-                self.player.advance(until, &store.reader(), |_| {});
+                self.advance_player(until, store);
                 if self.switched(until, messages, versions, store) {
                     continue;
                 }
@@ -790,7 +803,7 @@ impl Control {
                 self.reach_erases(until);
                 break;
             };
-            self.player.advance(sample, &store.reader(), |_| {});
+            self.advance_player(sample, store);
             if self.switched(sample, messages, versions, store)
                 || self.count_in_over(sample, versions, store)
             {
@@ -922,6 +935,7 @@ impl Control {
                     }
                     self.buttons.repeated(button);
                 }
+                Event::RepeatStep => continue,
             }
             if self.startup.is_none() && matches!(event, Event::Reply(_) | Event::Heard(_)) {
                 self.keep_samples_cursor();
@@ -1384,7 +1398,8 @@ impl Control {
             }
             // A MIDI note is no control of the device, so it uses no held button, except one that
             // adds or removes notes under held steps (`hit`) and CANCEL or COPY, which it uses
-            // when it points under them (`buttons.used()`), so their release is no tap. In KEYS
+            // when it points under them (`buttons.used()`), so their release is no tap, and REPEAT
+            // when it repeats under it (`hit`). In KEYS
             // mode it plays its own pitch from C0 to B8, whatever the key and scale (S10), and
             // others are ignored.
             Input::NoteOn { note, velocity }
@@ -1440,12 +1455,14 @@ impl Control {
             // button.
             Input::OutputDelay { samples } => self.output_delay = samples,
             Input::PadPressure { pad, pressure } => {
-                self.pressure(Some(Source::Pad(pad)), pressure, sample, store);
+                self.pressure(Some(Source::Pad(pad)), pressure, sample, messages, store);
             }
             Input::NotePressure { note, pressure } => {
-                self.pressure(Some(Source::Midi(note)), pressure, sample, store);
+                self.pressure(Some(Source::Midi(note)), pressure, sample, messages, store);
             }
-            Input::ChannelPressure { pressure } => self.pressure(None, pressure, sample, store),
+            Input::ChannelPressure { pressure } => {
+                self.pressure(None, pressure, sample, messages, store)
+            }
             Input::NoteOn { .. } => {}
         }
     }
@@ -1473,7 +1490,11 @@ impl Control {
     /// being stored (`shaping`) a pad is a key as in KEYS mode, in PADS mode too, where it selects
     /// nothing and the track stays in PADS mode: it plays its key's note alone, which joins the keys
     /// unless the shape would grow too wide or too full (`Chord::with`, S15), and past B8 it does
-    /// nothing. A MIDI note never joins (S10).
+    /// nothing. A MIDI note never joins (S10). Otherwise, while hits on the current track repeat
+    /// (`repeating`, S3), it plays no note and takes nothing to record: its source holds a repeat
+    /// (`Plays::Repeat`), in PADS mode the pad's, which it starts or holds at the hit's velocity
+    /// (S5), in KEYS mode the track's held arpeggio, which it starts or joins with its key (S6),
+    /// and a MIDI note uses a held REPEAT.
     #[expect(
         clippy::too_many_arguments,
         reason = "a hit writes the message queue, the version queue and the note memory"
@@ -1527,6 +1548,8 @@ impl Control {
         let held = holder == Some(Holder::Steps);
         let selecting = !open && !held;
         let mut mode = self.track().mode;
+        // Editing the held steps or joining a shape plays a plain note (S3).
+        let mut repeats = !held && self.repeating(self.project.track);
         if selecting
             && matches!(source, Source::Pad(_))
             && let Some(joined) = &mut self.shaping
@@ -1539,6 +1562,7 @@ impl Control {
             }));
             key = Some(Chord::note(pitch));
             mode = PadMode::Keys;
+            repeats = false;
         }
         let track = self.track_mut();
         let (pad, key, sound) = match mode {
@@ -1573,12 +1597,55 @@ impl Control {
         } else {
             velocity
         };
+        if repeats {
+            let id = match pad {
+                Some(pad) => RepeatId::Pad { track, pad },
+                None => RepeatId::Arp { track, kept: false },
+            };
+            if self
+                .notes
+                .start(source, track, pad, chord, None, Plays::Repeat(id))
+                .is_none()
+            {
+                return;
+            }
+            // A MIDI note repeating under REPEAT uses it, as a pad hit does, so its release is no
+            // tap.
+            if self.buttons.is_held(Button::Repeat) {
+                self.buttons.used();
+            }
+            // A hit on a pad whose repeat runs holds it at the hit's velocity, and a key joins the
+            // running arpeggio (S5, S6).
+            let change = match (id, self.player.repeating(id)) {
+                (_, None) => Some(RepeatChange::Start {
+                    sound,
+                    key: chord,
+                    velocity,
+                    kept: false,
+                    heard: sample.saturating_sub(u64::from(self.output_delay)),
+                }),
+                (RepeatId::Pad { .. }, Some(running)) => {
+                    (running.velocity != velocity).then_some(RepeatChange::Velocity(velocity))
+                }
+                (RepeatId::Arp { .. }, Some(_)) => Some(RepeatChange::Key {
+                    key: chord,
+                    down: true,
+                }),
+            };
+            if let Some(change) = change {
+                self.change_repeat(sample, id, change, messages);
+            }
+            return;
+        }
         let take = if held {
             None
         } else {
             self.take(sound, velocity, sample)
         };
-        let Some(NoteId(first)) = self.notes.start(source, track, pad, chord, take) else {
+        let Some(NoteId(first)) = self
+            .notes
+            .start(source, track, pad, chord, take, Plays::Notes)
+        else {
             return;
         };
         for (note, pitch) in (first..).zip(chord.pitches()) {
@@ -1628,7 +1695,8 @@ impl Control {
 
     /// A pad release or a MIDI note-off: it ends the note that the hit from `source` started, a
     /// `NoteOff` for each of its pitches' IDs whatever changed since, and puts in what it recorded
-    /// (`keep`), or ends its erase (`end_erases`, S9). Once no pad is held, the shape OK on Shape
+    /// (`keep`), or lets go of the repeat it holds (`let_go_of_repeat`), or ends its erase
+    /// (`end_erases`, S9). Once no pad is held, the shape OK on Shape
     /// waited for is stored (`store_shape`, S15), and the chord played becomes the last key, so a
     /// step tap enters it.
     fn end(
@@ -1643,8 +1711,14 @@ impl Control {
             self.pads_down &= !(1 << pad);
         }
         if let Some(note) = self.notes.end(source) {
-            for id in note.id.0..note.id.0 + note.chord.shape.count_ones() {
-                self.send(sample, MessageKind::NoteOff { note: NoteId(id) }, messages);
+            match note.plays {
+                Plays::Notes => {
+                    for id in note.id.0..note.id.0 + note.chord.shape.count_ones() {
+                        self.send(sample, MessageKind::NoteOff { note: NoteId(id) }, messages);
+                    }
+                }
+                Plays::Repeat(id) => self.let_go_of_repeat(id, note.chord, sample, messages),
+                Plays::Nothing => {}
             }
             self.keep(source, note, sample, versions, store);
         }
@@ -1656,6 +1730,82 @@ impl Control {
             self.shaping = None;
         }
         self.end_erases(Some(source), sample, false, messages);
+    }
+
+    /// Whether a hit on `track` repeats: while REPEAT is held and not taken, or while the track's
+    /// REPEAT is on (S3).
+    fn repeating(&self, track: u8) -> bool {
+        self.buttons.first_held(&[Button::Repeat]).is_some()
+            || self.project.tracks[usize::from(track)].value(REPEAT.id) == 1
+    }
+
+    /// The player takes `change` of repeat `id` at `sample`, and the audio part's sequencer too.
+    fn change_repeat(
+        &mut self,
+        sample: u64,
+        id: RepeatId,
+        change: RepeatChange,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+    ) {
+        self.player.repeat(sample, id, change);
+        self.send(sample, MessageKind::Repeat { repeat: id, change }, messages);
+    }
+
+    /// A source that held repeat `id` playing `key` lets go of it: a pad's repeat ends once no
+    /// source holds it and an arpeggio takes the key out. One kept, or no longer running, takes
+    /// nothing (S5, S6).
+    fn let_go_of_repeat(
+        &mut self,
+        id: RepeatId,
+        key: Chord,
+        sample: u64,
+        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
+    ) {
+        if self.player.repeating(id).is_none_or(|running| running.kept) {
+            return;
+        }
+        match id {
+            RepeatId::Pad { .. } if self.notes.holds(id) => {}
+            RepeatId::Pad { .. } => self.change_repeat(sample, id, RepeatChange::End, messages),
+            RepeatId::Arp { .. } => {
+                self.change_repeat(sample, id, RepeatChange::Key { key, down: false }, messages)
+            }
+        }
+    }
+
+    /// On each track where hits no longer repeat (`repeating`), every source holding a repeat lets
+    /// go of it as at its release and stays held, sounding nothing (S4).
+    fn repeat_off(&mut self, sample: u64, messages: &mut Producer<'_, Message, MESSAGE_QUEUE>) {
+        let on = [0, 1, 2, 3].map(|track| self.repeating(track));
+        for source in (0..PADS)
+            .map(Source::Pad)
+            .chain((0..=127).map(Source::Midi))
+        {
+            if let Some(note) = self.notes.note(source)
+                && let Plays::Repeat(id) = note.plays
+                && !on[usize::from(id.track())]
+            {
+                note.plays = Plays::Nothing;
+                let key = note.chord;
+                self.let_go_of_repeat(id, key, sample, messages);
+            }
+        }
+    }
+
+    /// Advances the player to `until`. While REC is on each repeat step it gives waits in
+    /// `repeated` to be recorded, heard at `until`, as each step's sample is an event of `step`;
+    /// a full ring drops it (S13).
+    fn advance_player(&mut self, until: u64, store: &Store<'_>) {
+        let (rec, repeated) = (self.rec, &mut self.repeated);
+        self.player.advance(until, &store.reader(), |event| {
+            if let crate::sequencer::Event::Repeated {
+                track, note, tick, ..
+            } = event
+                && rec == Rec::On
+            {
+                let _ = repeated.push((track, note, tick, until));
+            }
+        });
     }
 
     /// Sets the current track's own shape to `chord`'s and CHORD to Own shape, each as a value
@@ -2823,9 +2973,11 @@ impl Control {
     }
 
     /// Stores `value` for the entry `id` of `target` and tells the audio part, unless the entry
-    /// holds it already. MUTE also mutes the control part's own sequencer, and GRID and SWING set
-    /// its track's swing there. The tempo sends a `SetParam` only while stopped, for the delays,
-    /// and the next PLAY carries it; while playing the music goes on at it from the first tick
+    /// holds it already. MUTE also mutes the control part's own sequencer, GRID and SWING set its
+    /// track's swing there, and MODE, RANGE and LENGTH its track's repeat settings. REPEAT ends
+    /// the held repeats where hits no longer repeat (`repeat_off`, S4). The tempo sends a
+    /// `SetParam` only while stopped, for the delays and the player's repeats (S8), and the next
+    /// PLAY carries it; while playing the music goes on at it from the first tick
     /// after `sample`, in both parts (S2, S14), or from a waiting switch's tick when the switch is
     /// set or going on at once would bring it so near that it is set (`switch_set`). While stopped
     /// an armed REC's blink goes on at it from the first tick after `sample` too (S7).
@@ -2866,6 +3018,7 @@ impl Control {
                         tempo: self.project.tempo,
                     };
                 }
+                self.player.set_tempo(self.project.tempo);
                 self.send(
                     sample,
                     MessageKind::SetParam { target, id, value },
@@ -2894,6 +3047,13 @@ impl Control {
                 } else if id == GRID.id || id == SWING.id {
                     self.player
                         .set_swing(track, self.project.tracks[usize::from(track)].swing());
+                } else if id == REPEAT.id {
+                    self.repeat_off(sample, messages);
+                } else if [ARP_MODE.id, RANGE.id, REPEAT_LENGTH.id].contains(&id) {
+                    self.player.set_repeat(
+                        track,
+                        self.project.tracks[usize::from(track)].repeat_settings(),
+                    );
                 }
             }
             Target::Slot { track, slot } => {
@@ -3377,7 +3537,8 @@ impl Control {
 
     /// A button goes up. A tap of PADS/KEYS switches the current track's pad mode, a tap of a step
     /// enters or removes notes (`tap_step`), a tap of TEMPO turns the metronome on or off and a tap
-    /// of REPEAT switches the current track's REPEAT, also while MENU or PAGE is held. A tap of
+    /// of REPEAT switches the current track's REPEAT, also while MENU or PAGE is held, and REPEAT
+    /// going up then ends the held repeats where hits no longer repeat (`repeat_off`, S4). A tap of
     /// CANCEL closes the NOTE panel, the cursor staying on its cell (S12), closes the picker
     /// without choosing, answers the question no or, on SAMPLES and in the sample picker, goes up
     /// (`cancel_in_samples`) and on STEP and ROLL removes the notes of the cell the cursor showed
@@ -3476,6 +3637,9 @@ impl Control {
                 _ => {}
             },
             _ => {}
+        }
+        if button == Button::Repeat {
+            self.repeat_off(sample, messages);
         }
     }
 

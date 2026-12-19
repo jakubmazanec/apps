@@ -546,6 +546,7 @@ fn take_into_3() -> notes::Note {
             pressed: false,
             curve: None,
         }),
+        plays: notes::Plays::Notes,
     }
 }
 
@@ -581,6 +582,7 @@ fn a_fresh_slot_skips_what_names_it_and_what_a_list_has() {
                 Some(0),
                 Chord::note(60),
                 take_into_3().take,
+                notes::Plays::Notes,
             );
         },
         |control| {

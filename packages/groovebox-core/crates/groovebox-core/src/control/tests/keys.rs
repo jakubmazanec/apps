@@ -660,7 +660,7 @@ fn c_keys(rig: &mut Rig<'_>) -> SoundNumber {
 const KEYS_TAIL: [(&str, Color); 2] = [("Syn 1", TEXT), ("Keys C4", DIM)];
 
 /// KEYS mode, then OK on the Shape of PATTERN's Keys page, by sample 100.
-fn ask_for_a_shape(rig: &mut Rig<'_>) {
+pub(super) fn ask_for_a_shape(rig: &mut Rig<'_>) {
     rig.tap(0, Button::PadsKeys);
     rig.menu(10, 8);
     rig.page(20, 4);
