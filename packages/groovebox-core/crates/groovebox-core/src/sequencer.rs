@@ -106,7 +106,8 @@ pub enum Event {
     },
 }
 
-/// A running repeat: whether it is kept, its velocity and its first step's sample.
+/// A running repeat: whether it is kept, its velocity and the sample its count runs from: its first
+/// step's, or its last step's since STOP or a tempo change while stopped, as the new first (S8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Repeating {
     pub kept: bool,
@@ -123,14 +124,14 @@ struct Repeat {
     key: Chord,
     kept: bool,
     velocity: u8,
-    /// Its first step's sample.
-    since: u64,
     /// Its last step's sample, or its first's while that waits.
     sample: u64,
     /// The grid position its last step counted for, as heard and straight, in the run's ticks or,
     /// stopped, in `run`'s: none after PLAY until its next step (S7).
     last: Option<(u64, u64)>,
-    /// Stopped, the run that times it, its ticks counted from its first step (S8).
+    /// Stopped, the run that times it, its ticks counted from its first step: anchored there, or
+    /// at its last step since STOP or a tempo change while stopped, which is `Repeating::since`
+    /// (S8).
     run: Run,
     /// The first step while it waits: its straight tick and the sample of its end.
     first: Option<(u64, u64)>,
@@ -419,7 +420,6 @@ impl Sequencer {
                 key,
                 kept,
                 velocity,
-                since: sample,
                 sample,
                 last: Some((heard, straight)),
                 run,
@@ -468,7 +468,7 @@ impl Sequencer {
         self.repeats[order(id)].map(|repeat| Repeating {
             kept: repeat.kept,
             velocity: repeat.velocity,
-            since: repeat.since,
+            since: repeat.run.anchor,
         })
     }
 
@@ -784,9 +784,51 @@ impl Sequencer {
                     notes.advance(&mut self.tracks[t].cursor);
                     self.find_next(t, notes);
                 }
+                // A note of each pitch the step plays, which takes a number and a slot of the
+                // table as a pattern note does, on a muted track and under an erase too (S9).
                 _ => match step {
-                    Some((index, step)) if step.0 <= until => {
-                        self.sound_step(index, step, &mut out);
+                    Some((index, (sample, straight, heard))) if sample <= until => {
+                        let mut repeat = self.repeats[index].expect("only a running repeat steps");
+                        let track = repeat.id.track();
+                        let end = match repeat.first.take() {
+                            Some((_, end)) => end,
+                            None => {
+                                repeat.last = Some((heard, straight));
+                                repeat.sample = sample;
+                                self.step_end(
+                                    self.run.unwrap_or(repeat.run),
+                                    heard,
+                                    straight,
+                                    usize::from(track),
+                                )
+                            }
+                        };
+                        self.repeats[index] = Some(repeat);
+                        let pitches: u128 = match index.checked_sub(PAD_REPEATS) {
+                            None => repeat
+                                .key
+                                .pitches()
+                                .fold(0, |pitches, pitch| pitches | 1 << pitch),
+                            Some(arp) => 1 << self.arps[arp].0[0].pitch,
+                        };
+                        let (bar, place) = self.place(straight).unwrap_or((0, 0));
+                        for pitch in (0..128).filter(|&pitch| pitches >> pitch & 1 == 1) {
+                            let id = self.start_note(end, track, repeat.sound, pitch, &mut out);
+                            out(Event::Repeated {
+                                id,
+                                track,
+                                note: Note {
+                                    bar,
+                                    place: place as u16,
+                                    length: self.step_length(usize::from(track)),
+                                    sound: repeat.sound,
+                                    pitch,
+                                    velocity: repeat.velocity,
+                                    curve: None,
+                                },
+                                tick: straight,
+                            });
+                        }
                     }
                     _ => break,
                 },
@@ -796,7 +838,7 @@ impl Sequencer {
             self.due = self.due.max(self.first_tick_after(run, until));
             self.take_passed_run();
         }
-        self.advanced = until;
+        self.advanced = self.advanced.max(until);
         for slot in &mut self.erases {
             slot.take_if(|erase| erase.until.is_some_and(|ended| ended <= until));
         }
@@ -1105,98 +1147,44 @@ impl Sequencer {
         id
     }
 
-    /// The repeats' next step, the earliest and at one sample the first in `RepeatId` order: its
-    /// repeat's place in `repeats` and `step` of it (S10).
+    /// The repeats' next step, the earliest and at one sample the first in `RepeatId` order (S10):
+    /// its repeat's place in `repeats`, its sample and the grid position it counts for, straight
+    /// and as heard. A repeat's first step sounds at once. Each next one falls on the first grid
+    /// position heard after the last step's whose sample has not passed, past the last step's own
+    /// position, which a swing turned up hears later; after PLAY on the first whose sample comes
+    /// after the last step's (S7, S8).
     fn next_step(&self) -> Option<(usize, (u64, u64, u64))> {
         self.repeats
             .iter()
             .enumerate()
-            .filter_map(|(index, repeat)| Some((index, self.step(repeat.as_ref()?))))
+            .filter_map(|(index, repeat)| {
+                let repeat = repeat.as_ref()?;
+                if let Some((straight, _)) = repeat.first {
+                    return Some((index, (repeat.sample, straight, straight)));
+                }
+                let swing = self.tracks[usize::from(repeat.id.track())].swing;
+                let timing = self.run.unwrap_or(repeat.run);
+                let due = if self.run.is_some() {
+                    self.due
+                } else {
+                    self.first_tick_after(timing, self.advanced)
+                };
+                let (mut straight, mut heard) = self.next_grid(
+                    repeat
+                        .last
+                        .map_or_else(
+                            || self.first_tick_after(timing, repeat.sample),
+                            |(heard, _)| heard + 1,
+                        )
+                        .max(due),
+                    swing,
+                );
+                if repeat.last.is_some_and(|(_, last)| straight <= last) {
+                    (straight, heard) = self.next_grid(heard + 1, swing);
+                }
+                Some((index, (self.sample(timing, heard), straight, heard)))
+            })
             .min_by_key(|&(index, (sample, ..))| (sample, index))
-    }
-
-    /// `repeat`'s next step: its sample and the grid position it counts for, straight and as
-    /// heard. The first sounds at once. Each next one falls on the first grid position heard after
-    /// the last step's whose sample has not passed, past the last step's own position, which a
-    /// swing turned up hears later; after PLAY on the first whose sample comes after the last
-    /// step's (S7, S8).
-    fn step(&self, repeat: &Repeat) -> (u64, u64, u64) {
-        if let Some((straight, _)) = repeat.first {
-            return (repeat.sample, straight, straight);
-        }
-        let swing = self.tracks[usize::from(repeat.id.track())].swing;
-        let timing = self.run.unwrap_or(repeat.run);
-        let due = if self.run.is_some() {
-            self.due
-        } else {
-            self.first_tick_after(timing, self.advanced)
-        };
-        let (mut straight, mut heard) = self.next_grid(
-            repeat
-                .last
-                .map_or_else(
-                    || self.first_tick_after(timing, repeat.sample),
-                    |(heard, _)| heard + 1,
-                )
-                .max(due),
-            swing,
-        );
-        if repeat.last.is_some_and(|(_, last)| straight <= last) {
-            (straight, heard) = self.next_grid(heard + 1, swing);
-        }
-        (self.sample(timing, heard), straight, heard)
-    }
-
-    /// Sounds `step` of the repeat at `index` in `repeats`: a note of each pitch it plays, which
-    /// takes a number and a slot of the table as a pattern note does, on a muted track and under
-    /// an erase too (S9, S10).
-    fn sound_step(
-        &mut self,
-        index: usize,
-        (sample, straight, heard): (u64, u64, u64),
-        out: &mut impl FnMut(Event),
-    ) {
-        let mut repeat = self.repeats[index].expect("only a running repeat steps");
-        let track = repeat.id.track();
-        let end = match repeat.first.take() {
-            Some((_, end)) => end,
-            None => {
-                repeat.last = Some((heard, straight));
-                repeat.sample = sample;
-                self.step_end(
-                    self.run.unwrap_or(repeat.run),
-                    heard,
-                    straight,
-                    usize::from(track),
-                )
-            }
-        };
-        self.repeats[index] = Some(repeat);
-        let pitches: u128 = match index.checked_sub(PAD_REPEATS) {
-            None => repeat
-                .key
-                .pitches()
-                .fold(0, |pitches, pitch| pitches | 1 << pitch),
-            Some(arp) => 1 << self.arps[arp].0[0].pitch,
-        };
-        let (bar, place) = self.place(straight).unwrap_or((0, 0));
-        for pitch in (0..128).filter(|&pitch| pitches >> pitch & 1 == 1) {
-            let id = self.start_note(end, track, repeat.sound, pitch, out);
-            out(Event::Repeated {
-                id,
-                track,
-                note: Note {
-                    bar,
-                    place: place as u16,
-                    length: self.step_length(usize::from(track)),
-                    sound: repeat.sound,
-                    pitch,
-                    velocity: repeat.velocity,
-                    curve: None,
-                },
-                tick: straight,
-            });
-        }
     }
 
     /// The end of a step of track `track`'s repeat that starts at tick `at` of `timing` and counts
@@ -3247,6 +3235,34 @@ mod tests {
         );
         rig.sequencer.stop(|_| {});
         assert_eq!(samples(&rig.steps(22_000)), [22_000]);
+    }
+
+    #[test]
+    fn since_moves_to_the_last_step_where_the_stopped_count_starts_again() {
+        let since = |rig: &Rig<'_>| rig.sequencer.repeating(PAD).map(|repeat| repeat.since);
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, []).stopped();
+        rig.events(1_000);
+        rig.sequencer.repeat(1_000, PAD, start(1_000));
+        rig.steps(7_000);
+        assert_eq!(since(&rig), Some(1_000));
+
+        rig.sequencer.set_tempo(6_000);
+
+        assert_eq!(since(&rig), Some(7_000));
+        rig.sequencer.play(
+            Run {
+                anchor: 10_000,
+                ..RUN
+            },
+            false,
+            &rig.notes,
+        );
+        // Steps at 10,000 and 16,000.
+        rig.steps(20_000);
+        assert_eq!(since(&rig), Some(7_000));
+        rig.sequencer.stop(|_| {});
+        assert_eq!(since(&rig), Some(16_000));
     }
 
     #[test]

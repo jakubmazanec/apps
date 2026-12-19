@@ -95,8 +95,9 @@ impl Audio {
     /// the repeats' steps due by the chunk start: a note of a sound the audio part does not hold
     /// starts nothing (S22), and the others play their sound's engine, a repeat's on a muted track
     /// too; a beat starts the click while the metronome is on, and a count-in's beat whatever it
-    /// says (S4). The repeats take each `Repeat` at its sample; a `Silence` ends the kept ones, a
-    /// `ClearSounds` all and a `DeleteSound` its sound's (S15).
+    /// says (S4). The repeats take each `Repeat` at its sample, once what is due before it has
+    /// sounded; a `Silence` ends the kept ones, a `ClearSounds` all and a `DeleteSound` its sound's
+    /// (S15).
     /// It then adds up each track's voices and the last chunk of each voice a new note took or
     /// choked or a `ForgetSample`, `DeleteSound`, `ClearSounds` or `Silence` faded into its bus,
     /// sends each bus through its track's effect slots and multiplies it by its track's level,
@@ -353,6 +354,14 @@ impl Audio {
                     } => self.sequencer.erase(track, sound, pitch),
                     MessageKind::EndErase { of, until } => self.sequencer.end_erase(of, until),
                     MessageKind::Repeat { repeat, change } => {
+                        // The steps before the change sound as they were, so the control part,
+                        // which advances to each input first, gives the same ones.
+                        // shortcut: GRID, SWING, the tempo and STOP still take hold at the chunk
+                        // start, so the repeat steps in the chunk before their sample follow them
+                        // as pattern notes do, advance to their sample first too if that is heard
+                        if let Some(before) = message.at.checked_sub(1) {
+                            self.advance(before, notes, reader, &mut fades);
+                        }
                         self.sequencer.repeat(message.at, repeat, change);
                     }
                     // Another device or project value is not the audio part's.
@@ -383,30 +392,7 @@ impl Audio {
             }
 
             let reader = &readers[usize::from(self.table)];
-            self.sequencer
-                .advance(self.position, notes, |event| match event {
-                    Event::Start { id, track, note }
-                    | Event::Repeated {
-                        id, track, note, ..
-                    } if self.sounds.holds(note.sound) => {
-                        self.voices.note_on(
-                            id,
-                            track,
-                            note.sound,
-                            note.pitch,
-                            note.velocity,
-                            self.sounds.engine(note.sound),
-                            &self.sounds,
-                            reader,
-                            &mut fades,
-                        );
-                    }
-                    Event::Beat { first, count_in } if self.metronome || count_in => {
-                        self.click.start(first);
-                    }
-                    Event::Start { .. } | Event::Beat { .. } | Event::Repeated { .. } => {}
-                    Event::End(sounding) => self.voices.note_off(sounding.id, &self.sounds, reader),
-                });
+            self.advance(self.position, notes, reader, &mut fades);
             let mut mix: Buses = [[[0.0; CHUNK]; 2]; 4];
             self.voices.render(reader, &mut mix);
             for (track, (bus, fades)) in (0..).zip(mix.iter_mut().zip(&fades)) {
@@ -448,6 +434,41 @@ impl Audio {
             }
             self.position += CHUNK as u64;
         }
+    }
+
+    /// Advances the sequencer to `until`: a pattern note or a repeat's step of a sound it holds
+    /// starts a voice that plays its sound's engine, an end releases its voice, and a beat starts
+    /// the click while the metronome is on, a count-in's whatever it says (S4, S22).
+    fn advance(
+        &mut self,
+        until: u64,
+        notes: &NoteReader<'_>,
+        reader: &Reader<'_>,
+        fades: &mut Buses,
+    ) {
+        self.sequencer.advance(until, notes, |event| match event {
+            Event::Start { id, track, note }
+            | Event::Repeated {
+                id, track, note, ..
+            } if self.sounds.holds(note.sound) => {
+                self.voices.note_on(
+                    id,
+                    track,
+                    note.sound,
+                    note.pitch,
+                    note.velocity,
+                    self.sounds.engine(note.sound),
+                    &self.sounds,
+                    reader,
+                    fades,
+                );
+            }
+            Event::Beat { first, count_in } if self.metronome || count_in => {
+                self.click.start(first);
+            }
+            Event::Start { .. } | Event::Beat { .. } | Event::Repeated { .. } => {}
+            Event::End(sounding) => self.voices.note_off(sounding.id, &self.sounds, reader),
+        });
     }
 }
 
@@ -3016,14 +3037,17 @@ mod tests {
             }
             bits(&rig.render(30_016))
         };
-        let (messages, reports) = (Queue::new(), Queue::new());
-        let mut rig = Rig::new(&messages, &reports);
-        rig.send(0, 0, new_sound(1));
-        rig.send(1, 0, play(0));
-        rig.send(2, 6_500, repeat(0, repeat_start(1, false, 6_500)));
-        rig.send(3, 20_000, repeat(0, RepeatChange::End));
+        // Or ended 5 samples after the step at 18,000, in the chunk that starts at 18,016.
+        for end in [20_000, 18_005] {
+            let (messages, reports) = (Queue::new(), Queue::new());
+            let mut rig = Rig::new(&messages, &reports);
+            rig.send(0, 0, new_sound(1));
+            rig.send(1, 0, play(0));
+            rig.send(2, 6_500, repeat(0, repeat_start(1, false, 6_500)));
+            rig.send(3, end, repeat(0, RepeatChange::End));
 
-        assert_eq!(bits(&rig.render(30_016)), by_messages);
+            assert_eq!(bits(&rig.render(30_016)), by_messages, "{end}");
+        }
 
         // Stopped, at 60 BPM: 25 samples a tick.
         let (messages, reports) = (Queue::new(), Queue::new());
