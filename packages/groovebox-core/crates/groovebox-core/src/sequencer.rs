@@ -1,10 +1,11 @@
+use crate::dsp::osc::seed;
 use crate::input::PADS;
 use crate::keys::Chord;
 use crate::message::NoteId;
 use crate::param::{ARP_MODE, RANGE, REPEAT_LENGTH, TEMPO};
 use crate::project::pool::SoundNumber;
 use crate::project::{FOUR_FOUR, Signature};
-use crate::repeat::{ARP_KEYS, REPEATS, RepeatChange, RepeatId, RepeatSettings};
+use crate::repeat::{ARP_KEYS, REPEATS, RepeatChange, RepeatId, RepeatSettings, arp_step};
 use crate::store::note::{Key, Note};
 use crate::store::tree::Cursor;
 use crate::store::{NoteReader, Tree};
@@ -135,6 +136,11 @@ struct Repeat {
     run: Run,
     /// The first step while it waits: its straight tick and the sample of its end.
     first: Option<(u64, u64)>,
+    /// The low 32 bits of its first step's sample and the steps played so far, which STOP and a
+    /// tempo change leave as they are, as they fix an arpeggio's order and Random's picks (S11,
+    /// S12).
+    begun: u32,
+    steps: u32,
 }
 
 /// An erase of the notes of `sound` on `track`, of `pitch` or of every pitch: running, or ended and
@@ -424,6 +430,8 @@ impl Sequencer {
                 last: Some((heard, straight)),
                 run,
                 first: Some((straight, self.step_end(timing, at, straight, track))),
+                begun: sample as u32,
+                steps: 0,
             });
             if let Some(arp) = index.checked_sub(PAD_REPEATS) {
                 self.arps[arp].0[0] = key;
@@ -803,13 +811,20 @@ impl Sequencer {
                                 )
                             }
                         };
+                        let step = repeat.steps;
+                        repeat.steps = step.wrapping_add(1);
                         self.repeats[index] = Some(repeat);
                         let pitches: u128 = match index.checked_sub(PAD_REPEATS) {
                             None => repeat
                                 .key
                                 .pitches()
                                 .fold(0, |pitches, pitch| pitches | 1 << pitch),
-                            Some(arp) => 1 << self.arps[arp].0[0].pitch,
+                            Some(_) => arp_step(
+                                self.repeat_keys(repeat.id),
+                                self.settings[usize::from(track)],
+                                step,
+                                seed(repeat.begun.wrapping_add(step)),
+                            ),
                         };
                         let (bar, place) = self.place(straight).unwrap_or((0, 0));
                         for pitch in (0..128).filter(|&pitch| pitches >> pitch & 1 == 1) {
@@ -1397,16 +1412,32 @@ mod tests {
         /// The repeat steps by `until`, each advanced to at its own sample (`next_repeat`): each
         /// one's sample, place, length and velocity.
         fn steps(&mut self, until: u64) -> Vec<(u64, u16, u32, u8)> {
-            let mut steps = Vec::new();
+            self.repeated(until)
+                .into_iter()
+                .map(|(sample, note)| (sample, note.place, note.length, note.velocity))
+                .collect()
+        }
+
+        /// The notes of the repeat steps by `until`, each with the sample it sounds at.
+        fn repeated(&mut self, until: u64) -> Vec<(u64, Note)> {
+            let mut repeated = Vec::new();
             while let Some(sample) = self.sequencer.next_repeat().filter(|&next| next <= until) {
                 for event in self.events(sample) {
                     if let Event::Repeated { note, .. } = event {
-                        steps.push((sample, note.place, note.length, note.velocity));
+                        repeated.push((sample, note));
                     }
                 }
             }
             self.events(until);
-            steps
+            repeated
+        }
+
+        /// The pitches of the repeat steps by `until`, each with the sample it sounds at.
+        fn pitches(&mut self, until: u64) -> Vec<(u64, u8)> {
+            self.repeated(until)
+                .into_iter()
+                .map(|(sample, note)| (sample, note.pitch))
+                .collect()
         }
     }
 
@@ -3404,6 +3435,118 @@ mod tests {
         rig.sequencer.repeat(0, arp, key(64, false));
         assert_eq!(rig.sequencer.repeating(arp), None);
         assert_eq!(rig.sequencer.repeat_keys(arp), []);
+    }
+
+    const ARP: RepeatId = RepeatId::Arp {
+        track: 0,
+        kept: false,
+    };
+
+    fn press(pitch: u8, down: bool) -> RepeatChange {
+        RepeatChange::Key {
+            key: Chord::note(pitch),
+            down,
+        }
+    }
+
+    fn mode(mode: u8) -> RepeatSettings {
+        RepeatSettings {
+            mode,
+            range: 1,
+            length: 50,
+        }
+    }
+
+    #[test]
+    fn an_arpeggio_plays_its_keys_by_mode_and_takes_keys_from_the_next_step() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, []);
+        rig.sequencer.set_repeat(0, mode(1));
+        rig.sequencer.repeat(0, ARP, start(0));
+        assert_eq!(rig.pitches(1_000), [(0, 60)]);
+
+        rig.sequencer.repeat(1_000, ARP, press(64, true));
+        assert_eq!(rig.pitches(12_000), [(6_000, 64), (12_000, 60)]);
+
+        rig.sequencer.repeat(13_000, ARP, press(60, false));
+        assert_eq!(rig.pitches(18_000), [(18_000, 64)]);
+
+        rig.sequencer.repeat(19_000, ARP, press(64, false));
+        assert_eq!(rig.pitches(40_000), []);
+    }
+
+    #[test]
+    fn chord_mode_plays_each_pitch_of_a_step_as_a_note_of_its_own() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, []);
+        rig.sequencer.set_repeat(0, mode(5));
+        rig.sequencer.repeat(0, ARP, start(0));
+        rig.sequencer.repeat(0, ARP, press(64, true));
+        rig.sequencer.repeat(0, ARP, press(67, true));
+
+        let (ids, pitches): (Vec<NoteId>, Vec<u8>) = rig
+            .events(0)
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Repeated { id, note, .. } => Some((id, note.pitch)),
+                _ => None,
+            })
+            .unzip();
+
+        assert_eq!(pitches, [60, 64, 67]);
+        assert!(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
+        assert_eq!(rig.sequencer.sounding().count(), 3);
+    }
+
+    /// The pitches of an arpeggio of 7 keys on mode Random that starts at `first`, for 16 steps.
+    fn random_arpeggio(first: u64) -> Vec<u8> {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, []);
+        rig.sequencer.set_repeat(0, mode(4));
+        rig.events(first);
+        rig.sequencer.repeat(first, ARP, start(first));
+        for pitch in 61..67 {
+            rig.sequencer.repeat(first, ARP, press(pitch, true));
+        }
+        let pitches = rig.pitches(first + 90_000);
+        pitches.into_iter().map(|(_, pitch)| pitch).collect()
+    }
+
+    #[test]
+    fn a_random_arpeggio_plays_the_same_on_every_run() {
+        assert_eq!(random_arpeggio(0), random_arpeggio(0));
+        assert_eq!(random_arpeggio(6_000).len(), 16);
+        // Two arpeggios started apart pick differently.
+        assert_ne!(random_arpeggio(0), random_arpeggio(6_000));
+    }
+
+    #[test]
+    fn stop_and_a_tempo_change_do_not_restart_the_arpeggios_order() {
+        for settings in [mode(1), mode(4)] {
+            let played = |interrupted: bool| {
+                let ram = NoteRam::boxed();
+                let mut rig = Rig::new(&ram, []);
+                rig.sequencer.set_repeat(0, settings);
+                rig.sequencer.repeat(0, ARP, start(0));
+                for pitch in [64, 67, 69] {
+                    rig.sequencer.repeat(0, ARP, press(pitch, true));
+                }
+                let mut played = rig.pitches(7_000);
+                if interrupted {
+                    rig.sequencer.stop(|_| {});
+                    rig.sequencer.set_tempo(6_000);
+                }
+                played.extend(rig.pitches(120_000));
+                played
+                    .into_iter()
+                    .map(|(_, pitch)| pitch)
+                    .collect::<Vec<_>>()
+            };
+            let (steady, stopped) = (played(false), played(true));
+
+            assert_eq!(stopped.len(), 11, "{settings:?}");
+            assert_eq!(stopped, steady[..11], "{settings:?}");
+        }
     }
 
     #[test]
