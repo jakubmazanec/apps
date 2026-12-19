@@ -524,7 +524,7 @@ input 928800 turn encoder-3 127
 input 930400 turn encoder-3 1
 input 932000 turn encoder-4 127
 input 933600 turn encoder-4 1
-# MENU + step 10 shows SAMPLES on kick.wav, and down onto pad.wav previews it through to the end.
+# MENU + step 10 shows SAMPLES on kick.wav, and down onto pad.wav previews it until SOUND stops it.
 input 935200 press menu
 input 936800 press step-10
 input 938400 release step-10
@@ -655,7 +655,7 @@ input 1137472 release page
 # up before the next track, as one pad cannot go down twice. T3 goes into KEYS mode only now, as
 # its hit on pad 12 above played pad's own pitch. Its 12 pads then keep one arpeggio of 12 keys in
 # Chord mode, which plays all 12 notes of an octave at each step. T1 comes back for the chord. Each
-# repeat's first step, from 1,137,544 to 1,137,686, counts for the grid position at 1,137,700, so
+# repeat's first step, from 1,137,544 to 1,137,698, counts for the grid position at 1,137,700, so
 # the next falls on the next one, 1,139,200: the chord's batch, where the 24 steps start their
 # notes too.
 input 1137536 press t2

@@ -21,7 +21,7 @@ input 20800 release step-4
 input 22400 release page
 frame 24064
 # REPEAT held with encoder 3 turned up 1 click sets Range 2. Pads 1, 5 and 8 then go down one after
-# another and are held for a bar, 96,000 samples, and let go; encoder 2 turned up 1 click moves the
+# another and are each held for 99,200 samples and let go; encoder 2 turned up 1 click moves the
 # Mode on, and the next block follows: As played, Up, Down, Up and down, Random and Chord. A turn
 # and a hit use REPEAT, so letting go of it is no tap. Each block is 104,000 samples long.
 input 25600 press repeat
@@ -70,7 +70,7 @@ input 651200 pad-release 7
 input 652800 release repeat
 # Down to Keep and OK, which waits for hits to keep: it shows "Play to keep". Pads 1, 5 and 8 go
 # down one after another and play C4, E4 and G4 as one kept arpeggio, in Chord mode over 2 octaves,
-# and are held for a bar and let go, which takes nothing out. OK again ends the wait.
+# and are each held for 99,200 samples and let go, which takes nothing out. OK again ends the wait.
 # Frame: the Repeat page at Keep "1 running".
 input 654400 press down
 input 656000 release down

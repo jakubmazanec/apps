@@ -212,7 +212,7 @@ pub struct Sequencer {
     settings: [RepeatSettings; 4],
     /// The latest tempo given, which times the repeats while stopped (S8).
     tempo: u32,
-    /// The sample of the last advance.
+    /// The latest sample advanced to: an earlier advance leaves it.
     advanced: u64,
 }
 
@@ -453,8 +453,8 @@ impl Sequencer {
                 };
                 let count = usize::from(*held);
                 if down {
-                    // A kept arpeggio's key pressed again joins again, so they can pass room for
-                    // every source.
+                    // A kept arpeggio's key pressed again joins again, so its keys can outnumber
+                    // the sources, which `ARP_KEYS` has room for: a key past that is left out.
                     if let Some(free) = keys.get_mut(count) {
                         *free = key;
                         *held += 1;
