@@ -64,7 +64,14 @@ pub fn arp_step(keys: &[Chord], settings: RepeatSettings, step: u32, random: u32
     let played = || (0..range).flat_map(|shift| octave(keys, shift));
     match settings.mode {
         0 => bits(played().nth(step as usize % played().count())),
-        5 => bits(octave(keys, step % range)),
+        // The turn runs over the octaves that hold a note, as the other modes' lists leave out
+        // the pitches above 127.
+        5 => bits(octave(
+            keys,
+            step % (0..range)
+                .take_while(|&shift| octave(keys, shift).next().is_some())
+                .count() as u32,
+        )),
         mode => {
             let up = bits(played());
             let count = up.count_ones();
@@ -198,6 +205,11 @@ mod tests {
     #[test]
     fn notes_above_127_are_left_out() {
         assert_eq!(single(steps(&[Chord::note(120)], 1, 2, 2)), [120, 120]);
+    }
+
+    #[test]
+    fn a_chord_octave_with_no_note_left_is_no_step() {
+        assert_eq!(single(steps(&[Chord::note(120)], 5, 2, 3)), [120, 120, 120]);
     }
 
     #[test]

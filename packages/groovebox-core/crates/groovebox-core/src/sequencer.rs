@@ -3518,6 +3518,13 @@ mod tests {
         assert_eq!(random_arpeggio(6_000).len(), 16);
         // Two arpeggios started apart pick differently.
         assert_ne!(random_arpeggio(0), random_arpeggio(6_000));
+        // Step k picks Up's item `seed(first + k) % 7`, the keys being 60 to 66.
+        for first in [0, 6_000] {
+            let picks: Vec<u8> = (0..16)
+                .map(|step| 60 + (seed(first + step) % 7) as u8)
+                .collect();
+            assert_eq!(random_arpeggio(first.into()), picks, "{first}");
+        }
     }
 
     #[test]
