@@ -1350,7 +1350,7 @@ fn a_fresh_factory_project_sends_nothing() {
 fn the_sending_waits_for_room() {
     let source_queue = Queue::new();
     let mut source = Rig::new(&source_queue);
-    let sounds: Vec<_> = (0..198)
+    let sounds: Vec<_> = (0..160)
         .map(|index| {
             let pool = &mut source.control.project.pool;
             let sound = pool.new_synth().unwrap();

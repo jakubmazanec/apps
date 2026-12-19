@@ -4,11 +4,12 @@ use crate::message::{
     MESSAGE_QUEUE, Message, MessageKind, REPORT_QUEUE, Report, Target, VERSION_QUEUE, Version,
 };
 use crate::param::{
-    self, Entry, GRID, MASTER_LEVEL, METRONOME, METRONOME_LEVEL, MUTE, OUTPUT_VOLUME, SWING, TEMPO,
-    TRACK_LEVEL,
+    self, ARP_MODE, Entry, GRID, MASTER_LEVEL, METRONOME, METRONOME_LEVEL, MUTE, OUTPUT_VOLUME,
+    RANGE, REPEAT_LENGTH, SWING, TEMPO, TRACK_LEVEL,
 };
 use crate::project::pool::SOUND_DEFAULTS;
 use crate::queue::{Consumer, Producer};
+use crate::repeat::RepeatSettings;
 use crate::sample_ram::Reader;
 use crate::sequencer::{Event, Sequencer};
 use crate::store::NoteReader;
@@ -90,10 +91,12 @@ impl Audio {
 
     /// Renders `left.len()` samples, which must be a multiple of `CHUNK`. At each chunk start it
     /// applies every message that is due, then every version whose moment is due, and reports the
-    /// sample at which it applied each. Then the sequencer starts and ends the pattern's notes due
-    /// by the chunk start: a note of a sound the audio part does not hold starts nothing (S22),
-    /// and the others play their sound's engine; a beat starts the click while the metronome is on,
-    /// and a count-in's beat whatever it says (S4).
+    /// sample at which it applied each. Then the sequencer starts and ends the pattern's notes and
+    /// the repeats' steps due by the chunk start: a note of a sound the audio part does not hold
+    /// starts nothing (S22), and the others play their sound's engine, a repeat's on a muted track
+    /// too; a beat starts the click while the metronome is on, and a count-in's beat whatever it
+    /// says (S4). The repeats take each `Repeat` at its sample; a `Silence` ends the kept ones, a
+    /// `ClearSounds` all and a `DeleteSound` its sound's (S15).
     /// It then adds up each track's voices and the last chunk of each voice a new note took or
     /// choked or a `ForgetSample`, `DeleteSound`, `ClearSounds` or `Silence` faded into its bus,
     /// sends each bus through its track's effect slots and multiplies it by its track's level,
@@ -159,10 +162,12 @@ impl Audio {
                     MessageKind::DeleteSound { sound } => {
                         self.voices.delete(sound, &mut fades);
                         self.sounds.remove(sound);
+                        self.sequencer.forget_sound(sound);
                     }
                     MessageKind::ClearSounds => {
                         self.voices.silence(&mut fades);
                         self.sounds.clear();
+                        self.sequencer.end_repeats(true);
                     }
                     MessageKind::SetParam {
                         target: Target::Sound(sound),
@@ -232,6 +237,7 @@ impl Audio {
                         self.preview.stop();
                         self.click.silence();
                         self.slots.clear();
+                        self.sequencer.end_repeats(false);
                         silenced = true;
                     }
                     MessageKind::SoundEngine { sound, engine } => {
@@ -271,6 +277,41 @@ impl Audio {
                             ..self.sequencer.swing(track)
                         },
                     ),
+                    // ARP_MODE is at most 5, RANGE at most 4 and REPEAT_LENGTH at most 100, so they
+                    // fit.
+                    MessageKind::SetParam {
+                        target: Target::Track(track),
+                        id,
+                        value,
+                    } if id == ARP_MODE.id => self.sequencer.set_repeat(
+                        track,
+                        RepeatSettings {
+                            mode: value as u8,
+                            ..self.sequencer.repeat_settings(track)
+                        },
+                    ),
+                    MessageKind::SetParam {
+                        target: Target::Track(track),
+                        id,
+                        value,
+                    } if id == RANGE.id => self.sequencer.set_repeat(
+                        track,
+                        RepeatSettings {
+                            range: value as u8,
+                            ..self.sequencer.repeat_settings(track)
+                        },
+                    ),
+                    MessageKind::SetParam {
+                        target: Target::Track(track),
+                        id,
+                        value,
+                    } if id == REPEAT_LENGTH.id => self.sequencer.set_repeat(
+                        track,
+                        RepeatSettings {
+                            length: value as u8,
+                            ..self.sequencer.repeat_settings(track)
+                        },
+                    ),
                     MessageKind::SetParam {
                         target: Target::Track(track),
                         id,
@@ -290,6 +331,7 @@ impl Audio {
                     } if id == TEMPO.id => {
                         // At least 3,000, so it fits.
                         self.slots.set_tempo(value as u32);
+                        self.sequencer.set_tempo(value as u32);
                     }
                     MessageKind::SetParam {
                         target: Target::Slot { track, slot },
@@ -310,6 +352,9 @@ impl Audio {
                         pitch,
                     } => self.sequencer.erase(track, sound, pitch),
                     MessageKind::EndErase { of, until } => self.sequencer.end_erase(of, until),
+                    MessageKind::Repeat { repeat, change } => {
+                        self.sequencer.repeat(message.at, repeat, change);
+                    }
                     // Another device or project value is not the audio part's.
                     MessageKind::SetParam { .. } => {}
                 }
@@ -340,7 +385,10 @@ impl Audio {
             let reader = &readers[usize::from(self.table)];
             self.sequencer
                 .advance(self.position, notes, |event| match event {
-                    Event::Start { id, track, note } if self.sounds.holds(note.sound) => {
+                    Event::Start { id, track, note }
+                    | Event::Repeated {
+                        id, track, note, ..
+                    } if self.sounds.holds(note.sound) => {
                         self.voices.note_on(
                             id,
                             track,
@@ -356,7 +404,7 @@ impl Audio {
                     Event::Beat { first, count_in } if self.metronome || count_in => {
                         self.click.start(first);
                     }
-                    Event::Start { .. } | Event::Beat { .. } => {}
+                    Event::Start { .. } | Event::Beat { .. } | Event::Repeated { .. } => {}
                     Event::End(sounding) => self.voices.note_off(sounding.id, &self.sounds, reader),
                 });
             let mut mix: Buses = [[[0.0; CHUNK]; 2]; 4];
@@ -423,6 +471,7 @@ mod tests {
     use super::*;
     use crate::budget::POOL_SOUNDS;
     use crate::effect_ram::EffectRam;
+    use crate::keys::Chord;
     use crate::library::FileId;
     use crate::message::{
         MESSAGE_QUEUE, Message, MessageKind, NoteEngine, NoteId, REPORT_QUEUE, Report, SampleFile,
@@ -438,6 +487,7 @@ mod tests {
     use crate::project::track::Effect;
     use crate::project::{FOUR_FOUR, Project, Signature};
     use crate::queue::{Consumer, Producer, Queue};
+    use crate::repeat::{RepeatChange, RepeatId};
     use crate::sample_ram::{
         BLOCK, BLOCKS, Blocks, Listed, Listing, SampleRam, Tables, blocks_for,
     };
@@ -476,10 +526,11 @@ mod tests {
             // SAFETY: each rig takes one producer and one consumer from its own queues.
             unsafe {
                 Self {
-                    audio: Box::new(Audio {
-                        sounds: Sounds::new(),
-                        ..Audio::new()
-                    }),
+                    audio: {
+                        let mut audio = Box::new(Audio::new());
+                        audio.sounds = Sounds::new();
+                        audio
+                    },
                     to_audio: messages.producer(),
                     inbox: messages.consumer(),
                     outbox: reports.producer(),
@@ -2929,6 +2980,77 @@ mod tests {
             bits(&rig.render(216_032)),
             played_at(&[0, 216_000], 216_032)
         );
+    }
+
+    /// A change of pad `pad`'s repeat on track 0.
+    fn repeat(pad: u8, change: RepeatChange) -> MessageKind {
+        MessageKind::Repeat {
+            repeat: RepeatId::Pad { track: 0, pad },
+            change,
+        }
+    }
+
+    /// Starts `sound`'s middle C at velocity 127, kept or held, heard at `heard`.
+    fn repeat_start(sound: u32, kept: bool, heard: u64) -> RepeatChange {
+        RepeatChange::Start {
+            sound: SoundNumber(sound),
+            key: Chord::note(60),
+            velocity: 127,
+            kept,
+            heard,
+        }
+    }
+
+    #[test]
+    fn a_repeat_message_plays_its_steps_as_voices() {
+        // Each step from the pad, held 240 ticks from its grid position: the first from tick 480.
+        let by_messages = {
+            let (messages, reports) = (Queue::new(), Queue::new());
+            let mut rig = Rig::new(&messages, &reports);
+            rig.send(0, 0, new_sound(1));
+            for (note, (start, end)) in
+                (0..).zip([(6_500, 9_000), (12_000, 15_000), (18_000, 21_000)])
+            {
+                rig.send(2 * note + 1, start, note_on(note));
+                rig.send(2 * note + 2, end, note_off(note));
+            }
+            bits(&rig.render(30_016))
+        };
+        let (messages, reports) = (Queue::new(), Queue::new());
+        let mut rig = Rig::new(&messages, &reports);
+        rig.send(0, 0, new_sound(1));
+        rig.send(1, 0, play(0));
+        rig.send(2, 6_500, repeat(0, repeat_start(1, false, 6_500)));
+        rig.send(3, 20_000, repeat(0, RepeatChange::End));
+
+        assert_eq!(bits(&rig.render(30_016)), by_messages);
+
+        // Stopped, at 60 BPM: 25 samples a tick.
+        let (messages, reports) = (Queue::new(), Queue::new());
+        let mut rig = Rig::new(&messages, &reports);
+        rig.send(0, 0, new_sound(1));
+        rig.send(1, 0, new_sound(2));
+        rig.send(2, 0, set_level(Target::Project, &TEMPO, 6_000));
+        rig.send(3, 0, repeat(0, repeat_start(1, false, 0)));
+        rig.send(4, 0, repeat(1, repeat_start(1, true, 0)));
+        rig.send(5, 0, repeat(2, repeat_start(2, false, 0)));
+        rig.render(32);
+        assert_eq!(rig.audio.sequencer.next_repeat(), Some(12_000));
+        rig.send(6, 32, MessageKind::Silence);
+        rig.send(7, 32, delete_sound(2));
+        rig.render(32);
+        let running = |rig: &Rig<'_>| {
+            [0, 1, 2].map(|pad| {
+                rig.audio
+                    .sequencer
+                    .repeating(RepeatId::Pad { track: 0, pad })
+                    .is_some()
+            })
+        };
+        assert_eq!(running(&rig), [true, false, false]);
+        rig.send(8, 64, MessageKind::ClearSounds);
+        rig.render(32);
+        assert_eq!(running(&rig), [false; 3]);
     }
 
     fn set_slot(track: u8, slot: u8, entry: &Entry, value: i32) -> MessageKind {
