@@ -385,7 +385,11 @@ const HELD_ARP: RepeatId = RepeatId::Arp {
 fn repeats(sent: &[Message]) -> Vec<(u64, RepeatId, RepeatChange)> {
     sent.iter()
         .filter_map(|sent| match sent.kind {
-            MessageKind::Repeat { repeat, change } => Some((sent.at, repeat, change)),
+            MessageKind::Repeat {
+                repeat,
+                change,
+                sample,
+            } => Some((sample, repeat, change)),
             _ => None,
         })
         .collect()
@@ -467,7 +471,8 @@ fn the_repeat_switch_makes_hits_repeat_and_off_they_play_plain() {
                 6_500,
                 MessageKind::Repeat {
                     repeat: PAD_1,
-                    change: start(sound, Chord::note(60), 100, 6_500)
+                    change: start(sound, Chord::note(60), 100, 6_500),
+                    sample: 6_500
                 }
             ),
             message(
@@ -475,7 +480,8 @@ fn the_repeat_switch_makes_hits_repeat_and_off_they_play_plain() {
                 7_000,
                 MessageKind::Repeat {
                     repeat: PAD_1,
-                    change: RepeatChange::End
+                    change: RepeatChange::End,
+                    sample: 7_000
                 }
             ),
             message(4, 10_001, set_value(0, REPEAT.id, 0)),

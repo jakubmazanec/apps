@@ -1898,7 +1898,15 @@ impl Control {
         messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
     ) {
         self.player.repeat(sample, id, change);
-        self.send(sample, MessageKind::Repeat { repeat: id, change }, messages);
+        self.send(
+            sample,
+            MessageKind::Repeat {
+                repeat: id,
+                change,
+                sample,
+            },
+            messages,
+        );
     }
 
     /// On each track where hits no longer repeat (`repeating`), every source holding a repeat that

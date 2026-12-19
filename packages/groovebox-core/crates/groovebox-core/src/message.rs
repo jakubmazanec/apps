@@ -195,11 +195,13 @@ pub enum MessageKind {
         of: Option<(u8, SoundNumber, Option<Chord>)>,
         until: u64,
     },
-    /// Repeat `repeat` takes `change` at the message's sample, as the control part's own
-    /// sequencer took it (S5 to S9, S14, S15).
+    /// Repeat `repeat` takes `change` at `sample`, as the control part's own sequencer took it
+    /// (S5 to S9, S14, S15). A replay stamps the message with a later sample, the chunk start it
+    /// applied at, so the change carries its own.
     Repeat {
         repeat: RepeatId,
         change: RepeatChange,
+        sample: u64,
     },
 }
 

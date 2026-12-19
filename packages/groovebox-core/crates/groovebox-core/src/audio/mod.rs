@@ -353,14 +353,20 @@ impl Audio {
                         pitch,
                     } => self.sequencer.erase(track, sound, pitch),
                     MessageKind::EndErase { of, until } => self.sequencer.end_erase(of, until),
-                    MessageKind::Repeat { repeat, change } => {
+                    MessageKind::Repeat {
+                        repeat,
+                        change,
+                        sample,
+                    } => {
                         // The steps up to the change's sample sound as they were, so the control
                         // part, which advances to each input's sample first, gives the same ones.
                         // shortcut: GRID, SWING, the tempo and STOP still take hold at the chunk
                         // start, so the repeat steps in the chunk before their sample follow them
-                        // as pattern notes do, advance to their sample first too if that is heard
-                        self.advance(message.at, notes, reader, &mut fades);
-                        self.sequencer.repeat(message.at, repeat, change);
+                        // as pattern notes do, and a version taken at this chunk start holds only
+                        // after the pattern notes up to the change's sample, advance to each
+                        // one's sample first too if that is heard
+                        self.advance(sample, notes, reader, &mut fades);
+                        self.sequencer.repeat(sample, repeat, change);
                     }
                     // Another device or project value is not the audio part's.
                     MessageKind::SetParam { .. } => {}
@@ -3001,11 +3007,12 @@ mod tests {
         );
     }
 
-    /// A change of pad `pad`'s repeat on track 0.
-    fn repeat(pad: u8, change: RepeatChange) -> MessageKind {
+    /// A change of pad `pad`'s repeat on track 0 at `sample`.
+    fn repeat(pad: u8, sample: u64, change: RepeatChange) -> MessageKind {
         MessageKind::Repeat {
             repeat: RepeatId::Pad { track: 0, pad },
             change,
+            sample,
         }
     }
 
@@ -3041,8 +3048,8 @@ mod tests {
             let mut rig = Rig::new(&messages, &reports);
             rig.send(0, 0, new_sound(1));
             rig.send(1, 0, play(0));
-            rig.send(2, 6_500, repeat(0, repeat_start(1, false, 6_500)));
-            rig.send(3, end, repeat(0, RepeatChange::End));
+            rig.send(2, 6_500, repeat(0, 6_500, repeat_start(1, false, 6_500)));
+            rig.send(3, end, repeat(0, end, RepeatChange::End));
 
             assert_eq!(bits(&rig.render(30_016)), by_messages, "{end}");
         }
@@ -3053,9 +3060,9 @@ mod tests {
         rig.send(0, 0, new_sound(1));
         rig.send(1, 0, new_sound(2));
         rig.send(2, 0, set_level(Target::Project, &TEMPO, 6_000));
-        rig.send(3, 0, repeat(0, repeat_start(1, false, 0)));
-        rig.send(4, 0, repeat(1, repeat_start(1, true, 0)));
-        rig.send(5, 0, repeat(2, repeat_start(2, false, 0)));
+        rig.send(3, 0, repeat(0, 0, repeat_start(1, false, 0)));
+        rig.send(4, 0, repeat(1, 0, repeat_start(1, true, 0)));
+        rig.send(5, 0, repeat(2, 0, repeat_start(2, false, 0)));
         rig.render(32);
         assert_eq!(rig.audio.sequencer.next_repeat(), Some(12_000));
         rig.send(6, 32, MessageKind::Silence);
@@ -3073,6 +3080,50 @@ mod tests {
         rig.send(8, 64, MessageKind::ClearSounds);
         rig.render(32);
         assert_eq!(running(&rig), [false; 3]);
+    }
+
+    #[test]
+    fn a_replayed_repeat_plays_the_same_steps_and_random_picks() {
+        let played = |replayed: bool| {
+            let (messages, reports) = (Queue::new(), Queue::new());
+            let mut rig = Rig::new(&messages, &reports);
+            rig.send(0, 0, new_sound(1));
+            rig.send(1, 0, set_level(Target::Track(0), &ARP_MODE, 4));
+            rig.send(2, 0, play(0));
+            let key = |pitch| RepeatChange::Key {
+                key: Chord::note(pitch),
+                down: true,
+            };
+            for (number, (sample, change)) in (3..).zip([
+                (6_500, repeat_start(1, false, 6_500)),
+                (8_010, key(64)),
+                (9_020, key(67)),
+                (20_005, RepeatChange::Velocity(60)),
+                (35_990, RepeatChange::End),
+            ]) {
+                // A replay stamps each message with the chunk start it applied at.
+                let at = if replayed {
+                    u64::next_multiple_of(sample, CHUNK as u64)
+                } else {
+                    sample
+                };
+                rig.send(
+                    number,
+                    at,
+                    MessageKind::Repeat {
+                        repeat: RepeatId::Arp {
+                            track: 0,
+                            kept: false,
+                        },
+                        change,
+                        sample,
+                    },
+                );
+            }
+            bits(&rig.render(48_000))
+        };
+
+        assert_eq!(played(true), played(false));
     }
 
     fn set_slot(track: u8, slot: u8, entry: &Entry, value: i32) -> MessageKind {
