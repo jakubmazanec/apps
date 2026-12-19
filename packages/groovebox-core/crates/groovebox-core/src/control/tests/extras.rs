@@ -546,6 +546,65 @@ fn position_after_a_nudge_keeps_the_notes_inside_the_pattern() {
 }
 
 #[test]
+fn a_nudge_leaves_position_at_plus_0_for_steps_pressed_later() {
+    let queue = Queue::new();
+    let mut rig = nudging(&queue, &[(1_920, 60), (3_840, 60)], 4);
+    let at = taps(&mut rig, 300, Button::Minus, false, 1);
+
+    // Step 9 joins, so the next edit starts from the nudged place.
+    rig.press(at, Button::Step(8));
+    rig.step(at + 10);
+    assert!(strip_shows(&rig.control, &nudged("\u{2212}10–+0")));
+    taps(&mut rig, at + 20, Button::Page, false, 1);
+    assert!(strip_shows(&rig.control, &first_page()));
+}
+
+#[test]
+fn notes_past_a_shortened_end_under_a_held_step_stay_where_they_are() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let syn_1 = rig.synth_on(0);
+    put(
+        &mut rig,
+        0,
+        0,
+        &[
+            entered(15, syn_1, 60),
+            Note {
+                bar: 1,
+                place: 5,
+                ..entered(0, syn_1, 60)
+            },
+        ],
+    );
+    rig.control.project.patterns[0].bars = 2;
+    rig.press(100, Button::Step(15));
+    rig.tap(150, Button::Page);
+    let at = taps(&mut rig, 200, Button::Plus, false, 1);
+    assert_eq!(starts(&rig), [7_210, 7_685]);
+
+    // A shorter length whose removal has not reached the track yet, and a new edit whose step's
+    // ticks reach the note past the end.
+    rig.control.project.patterns[0].bars = 1;
+    rig.press(at, Button::Step(0));
+    rig.step(at + 10);
+    let at = taps(&mut rig, at + 20, Button::Plus, false, 1);
+    assert_eq!(starts(&rig), [7_210, 7_685]);
+
+    // It does not stop PITCH, which moves no note in time.
+    let at = taps(&mut rig, at, Button::Page, false, 1);
+    rig.turn(at, 0, 1);
+    rig.step(at + 10);
+    assert_eq!(
+        notes(&rig)
+            .iter()
+            .map(|note| note.pitch)
+            .collect::<Vec<_>>(),
+        [61, 61]
+    );
+}
+
+#[test]
 fn extras_travel_with_copy_paste_and_undo() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);

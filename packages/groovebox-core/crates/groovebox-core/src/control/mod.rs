@@ -374,7 +374,9 @@ pub struct Control {
     /// Where the notes of each step button lie while it is held: the place it showed at its press,
     /// which POSITION moves by as many grid steps as the notes, with notes there or not (S14).
     held: [StepCursor; 16],
-    /// The ticks NUDGE moved each held step's notes since its press (Groove S13).
+    /// The grid steps POSITION and the ticks NUDGE moved each held step's notes since its press
+    /// (Groove S13).
+    positioned: [i32; STEPS as usize],
     nudged: [i32; STEPS as usize],
     /// The held steps' notes, or the NOTE panel's, as the latest step that asked for a redraw left
     /// them, none while there are none (S13, `summary`).
@@ -504,6 +506,7 @@ impl Control {
             shown_notes: ShownNotes::Step([[None; GRID_CELLS]; LANES_SHOWN], [None; LANES_SHOWN]),
             pressed: [StepCursor { bar: 0, place: 0 }; 16],
             held: [StepCursor { bar: 0, place: 0 }; 16],
+            positioned: [0; STEPS as usize],
             nudged: [0; STEPS as usize],
             held_values: None,
             grab: None,
@@ -2633,6 +2636,7 @@ impl Control {
                 };
                 self.pressed[usize::from(step)] = place;
                 self.held[usize::from(step)] = place;
+                self.positioned[usize::from(step)] = 0;
                 self.nudged[usize::from(step)] = 0;
             }
             Button::Cancel => self.cancel_at = (self.project.pattern, self.cursor_at(sample)),
