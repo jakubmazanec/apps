@@ -2,7 +2,7 @@
 
 use super::keys::{NEW_KEYS, ask_for_a_shape, keys_cells};
 use super::opening::{holding, saved, settings_at};
-use super::pattern::{count, fill_until, notes_in, put};
+use super::pattern::{count, fill_until, notes_in, put, versions};
 use super::record::moments;
 use super::timing::{strip_shows, timing_cells};
 use super::*;
@@ -1038,6 +1038,60 @@ fn a_step_before_the_patterns_start_is_dropped_and_one_on_its_first_tick_goes_in
     rig.step(110_000);
     assert_eq!(on_t1(&rig), [stepped(0, sound)]);
     assert_eq!(count(&rig, sound), 1);
+}
+
+#[test]
+fn a_step_snapped_back_before_a_tempo_change_records_after_it() {
+    let queue = Queue::new();
+    let (mut rig, sound) = recording(&queue);
+    // One click, which starts a new run at tick 969.
+    rig.press(12_000, Button::Tempo);
+    rig.turn(12_100, 0, 1);
+    rig.let_go(12_200, Button::Tempo);
+
+    // Tick 1,000 is nearest tick 960, which lies before the run's first tick.
+    rig.press(12_300, Button::Repeat);
+    rig.hit(12_500, 0, 100);
+    rig.release(12_600, 0);
+    rig.step(13_000);
+
+    assert_eq!(on_t1(&rig), [stepped(960, sound)]);
+    assert_eq!(moments(&mut rig), [(0, 12_500 + 1_024)]);
+}
+
+#[test]
+#[allow(unsafe_code)]
+fn the_event_after_a_recorded_step_waits_for_room_for_its_versions() {
+    let queue = Queue::new();
+    let (mut rig, sound) = recording(&queue);
+    rig.press(100, Button::Repeat);
+    rig.hit(6_500, 0, 100);
+    rig.release(12_000, 0);
+    rig.step(7_000);
+    versions(&mut rig);
+    // SAFETY: the producer lives while no step runs, and the rig takes its own only for a step.
+    let mut producer = unsafe { rig.versions.producer() };
+    while producer.free() > MAX_VERSIONS_PER_EVENT {
+        producer
+            .push(Version {
+                number: u32::MAX,
+                moment: 0,
+                track: 0,
+                tree: Tree(None),
+                queued: false,
+            })
+            .unwrap();
+    }
+
+    // The step at the release's sample comes first, and its version leaves too little room for
+    // the release.
+    rig.step(12_100);
+    assert_eq!(on_t1(&rig), [480, 960].map(|place| stepped(place, sound)));
+    assert!(rig.control.player.repeating(PAD_1).is_some());
+
+    versions(&mut rig);
+    rig.step(12_200);
+    assert_eq!(rig.control.player.repeating(PAD_1), None);
 }
 
 #[test]

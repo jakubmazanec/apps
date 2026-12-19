@@ -401,14 +401,15 @@ impl Control {
     /// dropped, so only one armed in the count-in that counts for the pattern's first tick waits
     /// for the count-in's end (`count_in_over`). One whose sound left the pool is dropped, and so
     /// are all once the pass is full (`is_full`), which shows "Full". Each raises `moment` past
-    /// the later of its sample and its position's as heard (`insert`), so the pattern does not
-    /// play it again.
+    /// the later of its position as heard and the tick it was heard at (`insert`), so the pattern
+    /// does not play it again: a position snapped back can lie before the run's first tick, which
+    /// a tempo change moves. It gives whether it edited, as the event after it waits for room.
     pub(super) fn put_repeats(
         &mut self,
         sample: u64,
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
-    ) {
+    ) -> bool {
         // Each step is popped once and pushed back to stay, which the room it left allows.
         for _ in 0..self.repeated.iter().count() {
             if let Some(step) = self.repeated.pop()
@@ -419,8 +420,9 @@ impl Control {
             }
         }
         if self.rec != Rec::On {
-            return;
+            return false;
         }
+        let mut edited = false;
         while let Some((track, pattern)) = self
             .repeated
             .iter()
@@ -436,26 +438,26 @@ impl Control {
                 if (on, self.pattern_at(tick)) != (track, pattern) {
                     let _ = self.repeated.push(step);
                 } else if self.project.pool.get(note.sound).is_some() && !self.is_full(store) {
-                    tree =
-                        self.insert(
-                            tree,
-                            pattern,
-                            track,
-                            note,
+                    tree = self.insert(
+                        tree,
+                        pattern,
+                        track,
+                        note,
+                        self.player.sample_at(
                             self.player
-                                .sample_at(self.player.swung_tick(
-                                    tick,
-                                    self.project.tracks[usize::from(track)].swing(),
-                                ))
-                                .max(heard),
-                            store,
-                        );
+                                .swung_tick(tick, self.project.tracks[usize::from(track)].swing())
+                                .max(self.player.tick_at(heard)),
+                        ),
+                        store,
+                    );
                 }
             }
             if tree != old {
                 self.edit(pattern, track, tree, sample, versions, store);
                 store.release(tree, None);
+                edited = true;
             }
         }
+        edited
     }
 }

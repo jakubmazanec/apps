@@ -607,8 +607,9 @@ impl Control {
     /// advance a waiting pattern that took over becomes the playing one (`switched`, S1), then an
     /// armed REC whose count-in is over turns on (`count_in_over`, S5) and the takes let go of in
     /// the count-in go in. Each goes in as an event of its own: the event after it waits for room
-    /// again. Then the repeat steps heard go in as notes (`put_repeats`, S13) before any later
-    /// event, and the running erases reach the straight tick due there (`reach_erases`).
+    /// again. Then the repeat steps heard go in as notes before any later event (`put_repeats`,
+    /// S13), also as an event of its own, and the running erases reach the straight tick due there
+    /// (`reach_erases`).
     ///
     /// The first step starts the start-up's job, and a reply goes to it with `io`, the I/O buffer,
     /// as its request left it. When the job ends the opening's job starts, and the replies go to it
@@ -800,18 +801,20 @@ impl Control {
                 if self.switched(until, messages, versions, store) {
                     continue;
                 }
-                self.count_in_over(until, versions, store);
-                self.put_repeats(until, versions, store);
+                // No event waits for room here: only the takes that went in hold the steps back.
+                if !self.count_in_over(until, versions, store) {
+                    self.put_repeats(until, versions, store);
+                }
                 self.reach_erases(until);
                 break;
             };
             self.advance_player(sample, store);
             if self.switched(sample, messages, versions, store)
                 || self.count_in_over(sample, versions, store)
+                || self.put_repeats(sample, versions, store)
             {
                 continue;
             }
-            self.put_repeats(sample, versions, store);
             self.reach_erases(sample);
             match event {
                 Event::Reply(reply) => {
