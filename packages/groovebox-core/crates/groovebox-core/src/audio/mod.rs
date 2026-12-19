@@ -13,6 +13,7 @@ use crate::repeat::RepeatSettings;
 use crate::sample_ram::Reader;
 use crate::sequencer::{Event, Sequencer};
 use crate::store::NoteReader;
+use crate::store::note::Note;
 use crate::swing::Swing;
 use click::Click;
 use preview::Preview;
@@ -440,9 +441,10 @@ impl Audio {
         }
     }
 
-    /// Advances the sequencer to `until`: a pattern note or a repeat's step of a sound it holds
-    /// starts a voice that plays its sound's engine, an end releases its voice, and a beat starts
-    /// the click while the metronome is on, a count-in's whatever it says (S4, S22).
+    /// Advances the sequencer to `until`: a pattern note, a later hit of a ratcheted one or a
+    /// repeat's step of a sound it holds starts a voice that plays its sound's engine, an end
+    /// releases its voice, and a beat starts the click while the metronome is on, a count-in's
+    /// whatever it says (S4, S22).
     fn advance(
         &mut self,
         until: u64,
@@ -451,17 +453,43 @@ impl Audio {
         fades: &mut Buses,
     ) {
         self.sequencer.advance(until, notes, |event| match event {
-            Event::Start { id, track, note }
+            Event::Start {
+                id,
+                track,
+                note:
+                    Note {
+                        sound,
+                        pitch,
+                        velocity,
+                        ..
+                    },
+            }
             | Event::Repeated {
-                id, track, note, ..
-            } if self.sounds.holds(note.sound) => {
+                id,
+                track,
+                note:
+                    Note {
+                        sound,
+                        pitch,
+                        velocity,
+                        ..
+                    },
+                ..
+            }
+            | Event::Hit {
+                id,
+                track,
+                sound,
+                pitch,
+                velocity,
+            } if self.sounds.holds(sound) => {
                 self.voices.note_on(
                     id,
                     track,
-                    note.sound,
-                    note.pitch,
-                    note.velocity,
-                    self.sounds.engine(note.sound),
+                    sound,
+                    pitch,
+                    velocity,
+                    self.sounds.engine(sound),
                     &self.sounds,
                     reader,
                     fades,
@@ -470,7 +498,10 @@ impl Audio {
             Event::Beat { first, count_in } if self.metronome || count_in => {
                 self.click.start(first);
             }
-            Event::Start { .. } | Event::Beat { .. } | Event::Repeated { .. } => {}
+            Event::Start { .. }
+            | Event::Hit { .. }
+            | Event::Beat { .. }
+            | Event::Repeated { .. } => {}
             Event::End(sounding) => self.voices.note_off(sounding.id, &self.sounds, reader),
         });
     }
@@ -2549,6 +2580,50 @@ mod tests {
         assert_eq!(bits(&out), by_messages);
         assert_eq!(rig.audio.voices.sounding(), 1);
         assert_eq!(rig.audio.sequencer.run(), None);
+    }
+
+    #[test]
+    fn a_ratchet_starts_a_voice_for_each_hit() {
+        // Each hit from the pad at its velocity, let go of as the next starts.
+        let by_messages = {
+            let (messages, reports) = (Queue::new(), Queue::new());
+            let mut rig = Rig::new(&messages, &reports);
+            rig.send(0, 0, new_sound(1));
+            for (hit, (start, velocity)) in
+                (0..).zip([(0, 25), (1_500, 50), (3_000, 75), (4_500, 100)])
+            {
+                rig.send(
+                    2 * hit + 1,
+                    start,
+                    MessageKind::NoteOn {
+                        note: NoteId(hit),
+                        track: 0,
+                        sound: SoundNumber(1),
+                        pitch: 60,
+                        velocity,
+                        engine: NoteEngine::Synth,
+                    },
+                );
+                rig.send(2 * hit + 2, start + 1_500, note_off(hit));
+            }
+            bits(&rig.render(12_000))
+        };
+        let (messages, reports) = (Queue::new(), Queue::new());
+        let mut rig = Rig::new(&messages, &reports);
+        rig.send(0, 0, new_sound(1));
+        rig.send(1, 0, play(0));
+        let ratchet = Note {
+            velocity: 100,
+            extras: Extras {
+                hits: 4,
+                shape: 1,
+                ..Extras::NEW
+            },
+            ..step(0)
+        };
+        rig.version(2, 0, 0, &[ratchet], false);
+
+        assert_eq!(bits(&rig.render(12_000)), by_messages);
     }
 
     #[test]
