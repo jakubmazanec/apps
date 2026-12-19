@@ -12,8 +12,10 @@ voices = 32
 # is a deliberate edit. Raised on 2026-11-22 to the worst case with every voice fading, 8,278,061,
 # plus 10 % and rounded up. Raised on 2026-11-23 to the worst case with every effect slot ringing,
 # 11,654,242, plus 10 % and rounded up. Raised on 2026-12-19 to the worst case with twelve kept pads
-# and a kept arpeggio of twelve keys at 1/64, 14,258,644, plus 10 % and rounded up.
-worst_batch_operations = 15_684_509
+# and a kept arpeggio of twelve keys at 1/64, 14,258,644, plus 10 % and rounded up. Raised on
+# 2026-12-19 to the worst case with every pad of every track kept repeating at 1/64 and three kept
+# arpeggios of 140 keys at Range 4, 20,117,869, plus 10 % and rounded up.
+worst_batch_operations = 22_129_656
 sample_ram = 64_000_000
 library_files = 4_096
 library_folders = 1_024

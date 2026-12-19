@@ -14,6 +14,11 @@ file samples/pad.wav ours 220 10 2
 # sample and OK open the sample picker on kick.wav, and down onto pad.wav and OK choose it. A tap of
 # PADS/KEYS then makes the pads keys that play pad. The 24 repeat steps that the busiest batch also
 # starts add 1,889,871 to its count: 14,258,644, where 12,368,773 was measured without them.
+# With 36 more kept pads, so that every pad of every track keeps one, and kept arpeggios of 140
+# keys at Range 4 on T1, T2 and T4, the batch starts 63 repeat notes and counts 20,117,869. From
+# the 14,255,512 that the scene without them counts once an arpeggio's octaves are listed in one
+# pass, the pads add 4,423,140 and the arpeggios 1,275,046, 937,678 of it for their keys after the
+# first.
 input 3200 press menu
 input 4800 press step-3
 input 6400 release step-3
@@ -621,6 +626,1179 @@ input 1096000 press repeat
 input 1097600 turn encoder-1 -4
 input 1099200 turn encoder-2 5
 input 1100800 release repeat
+# Every pad of every track keeps a repeat, and T1, T2 and T4 each keep an arpeggio of 140 keys.
+# T1, in PADS mode, T3 and T4 give their empty pads pad as T2 did. REPEAT held with encoder 1 down
+# 4 clicks sets T1's and T4's Grid to 1/64, and with encoder 3 up 3 clicks Range 4 on T1, T2 and
+# T4, in As played. Then on T2, T4, T3 and T1 in turn SHIFT + REPEAT with the 12 pads hit one after
+# another keeps 12 repeats (T2's come below), and in KEYS mode SHIFT + REPEAT with MIDI note 12
+# held and notes 13 to 119 and again 13 to 44 tapped keeps an arpeggio of 140 keys, the most one
+# holds: a key let go of takes nothing out, and the held note keeps the next from stopping it. T2
+# goes back to PADS mode for its pads below, T3 keeps its arpeggio below and T1 stays in KEYS mode
+# for the chord. The 1,163 inputs come 2 samples apart, 64 a batch, which the input queue holds.
+# All of these step on the 1/64 grid with the repeats below, so each steps in the chord's batch.
+input 1100802 press t1
+input 1100804 release t1
+input 1100806 press pads-keys
+input 1100808 release pads-keys
+input 1100810 pad-hit 6 100
+input 1100812 pad-release 6
+input 1100814 press ok
+input 1100816 release ok
+input 1100818 press right
+input 1100820 release right
+input 1100822 press ok
+input 1100824 release ok
+input 1100826 pad-hit 7 100
+input 1100828 pad-release 7
+input 1100830 press ok
+input 1100832 release ok
+input 1100834 press right
+input 1100836 release right
+input 1100838 press ok
+input 1100840 release ok
+input 1100842 pad-hit 8 100
+input 1100844 pad-release 8
+input 1100846 press ok
+input 1100848 release ok
+input 1100850 press right
+input 1100852 release right
+input 1100854 press ok
+input 1100856 release ok
+input 1100858 pad-hit 9 100
+input 1100860 pad-release 9
+input 1100862 press ok
+input 1100864 release ok
+input 1100866 press right
+input 1100868 release right
+input 1100870 press ok
+input 1100872 release ok
+input 1100874 pad-hit 10 100
+input 1100876 pad-release 10
+input 1100878 press ok
+input 1100880 release ok
+input 1100882 press right
+input 1100884 release right
+input 1100886 press ok
+input 1100888 release ok
+input 1100890 pad-hit 11 100
+input 1100892 pad-release 11
+input 1100894 press ok
+input 1100896 release ok
+input 1100898 press right
+input 1100900 release right
+input 1100902 press ok
+input 1100904 release ok
+input 1100906 press repeat
+input 1100908 turn encoder-1 -4
+input 1100910 turn encoder-3 3
+input 1100912 release repeat
+input 1100914 press t3
+input 1100916 release t3
+input 1100918 pad-hit 4 100
+input 1100920 pad-release 4
+input 1100922 press ok
+input 1100924 release ok
+input 1100926 press right
+input 1100928 release right
+input 1100930 press ok
+input 1100932 release ok
+input 1100934 pad-hit 5 100
+input 1100936 pad-release 5
+input 1100938 press ok
+input 1100940 release ok
+input 1100942 press right
+input 1100944 release right
+input 1100946 press ok
+input 1100948 release ok
+input 1100950 pad-hit 6 100
+input 1100952 pad-release 6
+input 1100954 press ok
+input 1100956 release ok
+input 1100958 press right
+input 1100960 release right
+input 1100962 press ok
+input 1100964 release ok
+input 1100966 pad-hit 7 100
+input 1100968 pad-release 7
+input 1100970 press ok
+input 1100972 release ok
+input 1100974 press right
+input 1100976 release right
+input 1100978 press ok
+input 1100980 release ok
+input 1100982 pad-hit 8 100
+input 1100984 pad-release 8
+input 1100986 press ok
+input 1100988 release ok
+input 1100990 press right
+input 1100992 release right
+input 1100994 press ok
+input 1100996 release ok
+input 1100998 pad-hit 9 100
+input 1101000 pad-release 9
+input 1101002 press ok
+input 1101004 release ok
+input 1101006 press right
+input 1101008 release right
+input 1101010 press ok
+input 1101012 release ok
+input 1101014 pad-hit 10 100
+input 1101016 pad-release 10
+input 1101018 press ok
+input 1101020 release ok
+input 1101022 press right
+input 1101024 release right
+input 1101026 press ok
+input 1101028 release ok
+input 1101030 press t4
+input 1101032 release t4
+input 1101034 pad-hit 0 100
+input 1101036 pad-release 0
+input 1101038 press ok
+input 1101040 release ok
+input 1101042 press right
+input 1101044 release right
+input 1101046 press ok
+input 1101048 release ok
+input 1101050 pad-hit 1 100
+input 1101052 pad-release 1
+input 1101054 press ok
+input 1101056 release ok
+input 1101058 press right
+input 1101060 release right
+input 1101062 press ok
+input 1101064 release ok
+input 1101066 pad-hit 2 100
+input 1101068 pad-release 2
+input 1101070 press ok
+input 1101072 release ok
+input 1101074 press right
+input 1101076 release right
+input 1101078 press ok
+input 1101080 release ok
+input 1101082 pad-hit 3 100
+input 1101084 pad-release 3
+input 1101086 press ok
+input 1101088 release ok
+input 1101090 press right
+input 1101092 release right
+input 1101094 press ok
+input 1101096 release ok
+input 1101098 pad-hit 4 100
+input 1101100 pad-release 4
+input 1101102 press ok
+input 1101104 release ok
+input 1101106 press right
+input 1101108 release right
+input 1101110 press ok
+input 1101112 release ok
+input 1101114 pad-hit 5 100
+input 1101116 pad-release 5
+input 1101118 press ok
+input 1101120 release ok
+input 1101122 press right
+input 1101124 release right
+input 1101126 press ok
+input 1101128 release ok
+input 1101130 pad-hit 6 100
+input 1101132 pad-release 6
+input 1101134 press ok
+input 1101136 release ok
+input 1101138 press right
+input 1101140 release right
+input 1101142 press ok
+input 1101144 release ok
+input 1101146 pad-hit 7 100
+input 1101148 pad-release 7
+input 1101150 press ok
+input 1101152 release ok
+input 1101154 press right
+input 1101156 release right
+input 1101158 press ok
+input 1101160 release ok
+input 1101162 pad-hit 8 100
+input 1101164 pad-release 8
+input 1101166 press ok
+input 1101168 release ok
+input 1101170 press right
+input 1101172 release right
+input 1101174 press ok
+input 1101176 release ok
+input 1101178 pad-hit 9 100
+input 1101180 pad-release 9
+input 1101182 press ok
+input 1101184 release ok
+input 1101186 press right
+input 1101188 release right
+input 1101190 press ok
+input 1101192 release ok
+input 1101194 pad-hit 10 100
+input 1101196 pad-release 10
+input 1101198 press ok
+input 1101200 release ok
+input 1101202 press right
+input 1101204 release right
+input 1101206 press ok
+input 1101208 release ok
+input 1101210 press repeat
+input 1101212 turn encoder-1 -4
+input 1101214 turn encoder-3 3
+input 1101216 release repeat
+input 1101218 press t2
+input 1101220 release t2
+input 1101222 press repeat
+input 1101224 turn encoder-3 3
+input 1101226 release repeat
+input 1101228 press pads-keys
+input 1101230 release pads-keys
+input 1101232 press shift
+input 1101234 press repeat
+input 1101236 note-on 12 127
+input 1101238 note-on 13 127
+input 1101240 note-off 13
+input 1101242 note-on 14 127
+input 1101244 note-off 14
+input 1101246 note-on 15 127
+input 1101248 note-off 15
+input 1101250 note-on 16 127
+input 1101252 note-off 16
+input 1101254 note-on 17 127
+input 1101256 note-off 17
+input 1101258 note-on 18 127
+input 1101260 note-off 18
+input 1101262 note-on 19 127
+input 1101264 note-off 19
+input 1101266 note-on 20 127
+input 1101268 note-off 20
+input 1101270 note-on 21 127
+input 1101272 note-off 21
+input 1101274 note-on 22 127
+input 1101276 note-off 22
+input 1101278 note-on 23 127
+input 1101280 note-off 23
+input 1101282 note-on 24 127
+input 1101284 note-off 24
+input 1101286 note-on 25 127
+input 1101288 note-off 25
+input 1101290 note-on 26 127
+input 1101292 note-off 26
+input 1101294 note-on 27 127
+input 1101296 note-off 27
+input 1101298 note-on 28 127
+input 1101300 note-off 28
+input 1101302 note-on 29 127
+input 1101304 note-off 29
+input 1101306 note-on 30 127
+input 1101308 note-off 30
+input 1101310 note-on 31 127
+input 1101312 note-off 31
+input 1101314 note-on 32 127
+input 1101316 note-off 32
+input 1101318 note-on 33 127
+input 1101320 note-off 33
+input 1101322 note-on 34 127
+input 1101324 note-off 34
+input 1101326 note-on 35 127
+input 1101328 note-off 35
+input 1101330 note-on 36 127
+input 1101332 note-off 36
+input 1101334 note-on 37 127
+input 1101336 note-off 37
+input 1101338 note-on 38 127
+input 1101340 note-off 38
+input 1101342 note-on 39 127
+input 1101344 note-off 39
+input 1101346 note-on 40 127
+input 1101348 note-off 40
+input 1101350 note-on 41 127
+input 1101352 note-off 41
+input 1101354 note-on 42 127
+input 1101356 note-off 42
+input 1101358 note-on 43 127
+input 1101360 note-off 43
+input 1101362 note-on 44 127
+input 1101364 note-off 44
+input 1101366 note-on 45 127
+input 1101368 note-off 45
+input 1101370 note-on 46 127
+input 1101372 note-off 46
+input 1101374 note-on 47 127
+input 1101376 note-off 47
+input 1101378 note-on 48 127
+input 1101380 note-off 48
+input 1101382 note-on 49 127
+input 1101384 note-off 49
+input 1101386 note-on 50 127
+input 1101388 note-off 50
+input 1101390 note-on 51 127
+input 1101392 note-off 51
+input 1101394 note-on 52 127
+input 1101396 note-off 52
+input 1101398 note-on 53 127
+input 1101400 note-off 53
+input 1101402 note-on 54 127
+input 1101404 note-off 54
+input 1101406 note-on 55 127
+input 1101408 note-off 55
+input 1101410 note-on 56 127
+input 1101412 note-off 56
+input 1101414 note-on 57 127
+input 1101416 note-off 57
+input 1101418 note-on 58 127
+input 1101420 note-off 58
+input 1101422 note-on 59 127
+input 1101424 note-off 59
+input 1101426 note-on 60 127
+input 1101428 note-off 60
+input 1101430 note-on 61 127
+input 1101432 note-off 61
+input 1101434 note-on 62 127
+input 1101436 note-off 62
+input 1101438 note-on 63 127
+input 1101440 note-off 63
+input 1101442 note-on 64 127
+input 1101444 note-off 64
+input 1101446 note-on 65 127
+input 1101448 note-off 65
+input 1101450 note-on 66 127
+input 1101452 note-off 66
+input 1101454 note-on 67 127
+input 1101456 note-off 67
+input 1101458 note-on 68 127
+input 1101460 note-off 68
+input 1101462 note-on 69 127
+input 1101464 note-off 69
+input 1101466 note-on 70 127
+input 1101468 note-off 70
+input 1101470 note-on 71 127
+input 1101472 note-off 71
+input 1101474 note-on 72 127
+input 1101476 note-off 72
+input 1101478 note-on 73 127
+input 1101480 note-off 73
+input 1101482 note-on 74 127
+input 1101484 note-off 74
+input 1101486 note-on 75 127
+input 1101488 note-off 75
+input 1101490 note-on 76 127
+input 1101492 note-off 76
+input 1101494 note-on 77 127
+input 1101496 note-off 77
+input 1101498 note-on 78 127
+input 1101500 note-off 78
+input 1101502 note-on 79 127
+input 1101504 note-off 79
+input 1101506 note-on 80 127
+input 1101508 note-off 80
+input 1101510 note-on 81 127
+input 1101512 note-off 81
+input 1101514 note-on 82 127
+input 1101516 note-off 82
+input 1101518 note-on 83 127
+input 1101520 note-off 83
+input 1101522 note-on 84 127
+input 1101524 note-off 84
+input 1101526 note-on 85 127
+input 1101528 note-off 85
+input 1101530 note-on 86 127
+input 1101532 note-off 86
+input 1101534 note-on 87 127
+input 1101536 note-off 87
+input 1101538 note-on 88 127
+input 1101540 note-off 88
+input 1101542 note-on 89 127
+input 1101544 note-off 89
+input 1101546 note-on 90 127
+input 1101548 note-off 90
+input 1101550 note-on 91 127
+input 1101552 note-off 91
+input 1101554 note-on 92 127
+input 1101556 note-off 92
+input 1101558 note-on 93 127
+input 1101560 note-off 93
+input 1101562 note-on 94 127
+input 1101564 note-off 94
+input 1101566 note-on 95 127
+input 1101568 note-off 95
+input 1101570 note-on 96 127
+input 1101572 note-off 96
+input 1101574 note-on 97 127
+input 1101576 note-off 97
+input 1101578 note-on 98 127
+input 1101580 note-off 98
+input 1101582 note-on 99 127
+input 1101584 note-off 99
+input 1101586 note-on 100 127
+input 1101588 note-off 100
+input 1101590 note-on 101 127
+input 1101592 note-off 101
+input 1101594 note-on 102 127
+input 1101596 note-off 102
+input 1101598 note-on 103 127
+input 1101600 note-off 103
+input 1101602 note-on 104 127
+input 1101604 note-off 104
+input 1101606 note-on 105 127
+input 1101608 note-off 105
+input 1101610 note-on 106 127
+input 1101612 note-off 106
+input 1101614 note-on 107 127
+input 1101616 note-off 107
+input 1101618 note-on 108 127
+input 1101620 note-off 108
+input 1101622 note-on 109 127
+input 1101624 note-off 109
+input 1101626 note-on 110 127
+input 1101628 note-off 110
+input 1101630 note-on 111 127
+input 1101632 note-off 111
+input 1101634 note-on 112 127
+input 1101636 note-off 112
+input 1101638 note-on 113 127
+input 1101640 note-off 113
+input 1101642 note-on 114 127
+input 1101644 note-off 114
+input 1101646 note-on 115 127
+input 1101648 note-off 115
+input 1101650 note-on 116 127
+input 1101652 note-off 116
+input 1101654 note-on 117 127
+input 1101656 note-off 117
+input 1101658 note-on 118 127
+input 1101660 note-off 118
+input 1101662 note-on 119 127
+input 1101664 note-off 119
+input 1101666 note-on 13 127
+input 1101668 note-off 13
+input 1101670 note-on 14 127
+input 1101672 note-off 14
+input 1101674 note-on 15 127
+input 1101676 note-off 15
+input 1101678 note-on 16 127
+input 1101680 note-off 16
+input 1101682 note-on 17 127
+input 1101684 note-off 17
+input 1101686 note-on 18 127
+input 1101688 note-off 18
+input 1101690 note-on 19 127
+input 1101692 note-off 19
+input 1101694 note-on 20 127
+input 1101696 note-off 20
+input 1101698 note-on 21 127
+input 1101700 note-off 21
+input 1101702 note-on 22 127
+input 1101704 note-off 22
+input 1101706 note-on 23 127
+input 1101708 note-off 23
+input 1101710 note-on 24 127
+input 1101712 note-off 24
+input 1101714 note-on 25 127
+input 1101716 note-off 25
+input 1101718 note-on 26 127
+input 1101720 note-off 26
+input 1101722 note-on 27 127
+input 1101724 note-off 27
+input 1101726 note-on 28 127
+input 1101728 note-off 28
+input 1101730 note-on 29 127
+input 1101732 note-off 29
+input 1101734 note-on 30 127
+input 1101736 note-off 30
+input 1101738 note-on 31 127
+input 1101740 note-off 31
+input 1101742 note-on 32 127
+input 1101744 note-off 32
+input 1101746 note-on 33 127
+input 1101748 note-off 33
+input 1101750 note-on 34 127
+input 1101752 note-off 34
+input 1101754 note-on 35 127
+input 1101756 note-off 35
+input 1101758 note-on 36 127
+input 1101760 note-off 36
+input 1101762 note-on 37 127
+input 1101764 note-off 37
+input 1101766 note-on 38 127
+input 1101768 note-off 38
+input 1101770 note-on 39 127
+input 1101772 note-off 39
+input 1101774 note-on 40 127
+input 1101776 note-off 40
+input 1101778 note-on 41 127
+input 1101780 note-off 41
+input 1101782 note-on 42 127
+input 1101784 note-off 42
+input 1101786 note-on 43 127
+input 1101788 note-off 43
+input 1101790 note-on 44 127
+input 1101792 note-off 44
+input 1101794 note-off 12
+input 1101796 release repeat
+input 1101798 release shift
+input 1101800 press pads-keys
+input 1101802 release pads-keys
+input 1101804 press t4
+input 1101806 release t4
+input 1101808 press shift
+input 1101810 press repeat
+input 1101812 pad-hit 0 127
+input 1101814 pad-hit 1 127
+input 1101816 pad-hit 2 127
+input 1101818 pad-hit 3 127
+input 1101820 pad-hit 4 127
+input 1101822 pad-hit 5 127
+input 1101824 pad-hit 6 127
+input 1101826 pad-hit 7 127
+input 1101828 pad-hit 8 127
+input 1101830 pad-hit 9 127
+input 1101832 pad-hit 10 127
+input 1101834 pad-hit 11 127
+input 1101836 pad-release 0
+input 1101838 pad-release 1
+input 1101840 pad-release 2
+input 1101842 pad-release 3
+input 1101844 pad-release 4
+input 1101846 pad-release 5
+input 1101848 pad-release 6
+input 1101850 pad-release 7
+input 1101852 pad-release 8
+input 1101854 pad-release 9
+input 1101856 pad-release 10
+input 1101858 pad-release 11
+input 1101860 release repeat
+input 1101862 release shift
+input 1101864 press pads-keys
+input 1101866 release pads-keys
+input 1101868 press shift
+input 1101870 press repeat
+input 1101872 note-on 12 127
+input 1101874 note-on 13 127
+input 1101876 note-off 13
+input 1101878 note-on 14 127
+input 1101880 note-off 14
+input 1101882 note-on 15 127
+input 1101884 note-off 15
+input 1101886 note-on 16 127
+input 1101888 note-off 16
+input 1101890 note-on 17 127
+input 1101892 note-off 17
+input 1101894 note-on 18 127
+input 1101896 note-off 18
+input 1101898 note-on 19 127
+input 1101900 note-off 19
+input 1101902 note-on 20 127
+input 1101904 note-off 20
+input 1101906 note-on 21 127
+input 1101908 note-off 21
+input 1101910 note-on 22 127
+input 1101912 note-off 22
+input 1101914 note-on 23 127
+input 1101916 note-off 23
+input 1101918 note-on 24 127
+input 1101920 note-off 24
+input 1101922 note-on 25 127
+input 1101924 note-off 25
+input 1101926 note-on 26 127
+input 1101928 note-off 26
+input 1101930 note-on 27 127
+input 1101932 note-off 27
+input 1101934 note-on 28 127
+input 1101936 note-off 28
+input 1101938 note-on 29 127
+input 1101940 note-off 29
+input 1101942 note-on 30 127
+input 1101944 note-off 30
+input 1101946 note-on 31 127
+input 1101948 note-off 31
+input 1101950 note-on 32 127
+input 1101952 note-off 32
+input 1101954 note-on 33 127
+input 1101956 note-off 33
+input 1101958 note-on 34 127
+input 1101960 note-off 34
+input 1101962 note-on 35 127
+input 1101964 note-off 35
+input 1101966 note-on 36 127
+input 1101968 note-off 36
+input 1101970 note-on 37 127
+input 1101972 note-off 37
+input 1101974 note-on 38 127
+input 1101976 note-off 38
+input 1101978 note-on 39 127
+input 1101980 note-off 39
+input 1101982 note-on 40 127
+input 1101984 note-off 40
+input 1101986 note-on 41 127
+input 1101988 note-off 41
+input 1101990 note-on 42 127
+input 1101992 note-off 42
+input 1101994 note-on 43 127
+input 1101996 note-off 43
+input 1101998 note-on 44 127
+input 1102000 note-off 44
+input 1102002 note-on 45 127
+input 1102004 note-off 45
+input 1102006 note-on 46 127
+input 1102008 note-off 46
+input 1102010 note-on 47 127
+input 1102012 note-off 47
+input 1102014 note-on 48 127
+input 1102016 note-off 48
+input 1102018 note-on 49 127
+input 1102020 note-off 49
+input 1102022 note-on 50 127
+input 1102024 note-off 50
+input 1102026 note-on 51 127
+input 1102028 note-off 51
+input 1102030 note-on 52 127
+input 1102032 note-off 52
+input 1102034 note-on 53 127
+input 1102036 note-off 53
+input 1102038 note-on 54 127
+input 1102040 note-off 54
+input 1102042 note-on 55 127
+input 1102044 note-off 55
+input 1102046 note-on 56 127
+input 1102048 note-off 56
+input 1102050 note-on 57 127
+input 1102052 note-off 57
+input 1102054 note-on 58 127
+input 1102056 note-off 58
+input 1102058 note-on 59 127
+input 1102060 note-off 59
+input 1102062 note-on 60 127
+input 1102064 note-off 60
+input 1102066 note-on 61 127
+input 1102068 note-off 61
+input 1102070 note-on 62 127
+input 1102072 note-off 62
+input 1102074 note-on 63 127
+input 1102076 note-off 63
+input 1102078 note-on 64 127
+input 1102080 note-off 64
+input 1102082 note-on 65 127
+input 1102084 note-off 65
+input 1102086 note-on 66 127
+input 1102088 note-off 66
+input 1102090 note-on 67 127
+input 1102092 note-off 67
+input 1102094 note-on 68 127
+input 1102096 note-off 68
+input 1102098 note-on 69 127
+input 1102100 note-off 69
+input 1102102 note-on 70 127
+input 1102104 note-off 70
+input 1102106 note-on 71 127
+input 1102108 note-off 71
+input 1102110 note-on 72 127
+input 1102112 note-off 72
+input 1102114 note-on 73 127
+input 1102116 note-off 73
+input 1102118 note-on 74 127
+input 1102120 note-off 74
+input 1102122 note-on 75 127
+input 1102124 note-off 75
+input 1102126 note-on 76 127
+input 1102128 note-off 76
+input 1102130 note-on 77 127
+input 1102132 note-off 77
+input 1102134 note-on 78 127
+input 1102136 note-off 78
+input 1102138 note-on 79 127
+input 1102140 note-off 79
+input 1102142 note-on 80 127
+input 1102144 note-off 80
+input 1102146 note-on 81 127
+input 1102148 note-off 81
+input 1102150 note-on 82 127
+input 1102152 note-off 82
+input 1102154 note-on 83 127
+input 1102156 note-off 83
+input 1102158 note-on 84 127
+input 1102160 note-off 84
+input 1102162 note-on 85 127
+input 1102164 note-off 85
+input 1102166 note-on 86 127
+input 1102168 note-off 86
+input 1102170 note-on 87 127
+input 1102172 note-off 87
+input 1102174 note-on 88 127
+input 1102176 note-off 88
+input 1102178 note-on 89 127
+input 1102180 note-off 89
+input 1102182 note-on 90 127
+input 1102184 note-off 90
+input 1102186 note-on 91 127
+input 1102188 note-off 91
+input 1102190 note-on 92 127
+input 1102192 note-off 92
+input 1102194 note-on 93 127
+input 1102196 note-off 93
+input 1102198 note-on 94 127
+input 1102200 note-off 94
+input 1102202 note-on 95 127
+input 1102204 note-off 95
+input 1102206 note-on 96 127
+input 1102208 note-off 96
+input 1102210 note-on 97 127
+input 1102212 note-off 97
+input 1102214 note-on 98 127
+input 1102216 note-off 98
+input 1102218 note-on 99 127
+input 1102220 note-off 99
+input 1102222 note-on 100 127
+input 1102224 note-off 100
+input 1102226 note-on 101 127
+input 1102228 note-off 101
+input 1102230 note-on 102 127
+input 1102232 note-off 102
+input 1102234 note-on 103 127
+input 1102236 note-off 103
+input 1102238 note-on 104 127
+input 1102240 note-off 104
+input 1102242 note-on 105 127
+input 1102244 note-off 105
+input 1102246 note-on 106 127
+input 1102248 note-off 106
+input 1102250 note-on 107 127
+input 1102252 note-off 107
+input 1102254 note-on 108 127
+input 1102256 note-off 108
+input 1102258 note-on 109 127
+input 1102260 note-off 109
+input 1102262 note-on 110 127
+input 1102264 note-off 110
+input 1102266 note-on 111 127
+input 1102268 note-off 111
+input 1102270 note-on 112 127
+input 1102272 note-off 112
+input 1102274 note-on 113 127
+input 1102276 note-off 113
+input 1102278 note-on 114 127
+input 1102280 note-off 114
+input 1102282 note-on 115 127
+input 1102284 note-off 115
+input 1102286 note-on 116 127
+input 1102288 note-off 116
+input 1102290 note-on 117 127
+input 1102292 note-off 117
+input 1102294 note-on 118 127
+input 1102296 note-off 118
+input 1102298 note-on 119 127
+input 1102300 note-off 119
+input 1102302 note-on 13 127
+input 1102304 note-off 13
+input 1102306 note-on 14 127
+input 1102308 note-off 14
+input 1102310 note-on 15 127
+input 1102312 note-off 15
+input 1102314 note-on 16 127
+input 1102316 note-off 16
+input 1102318 note-on 17 127
+input 1102320 note-off 17
+input 1102322 note-on 18 127
+input 1102324 note-off 18
+input 1102326 note-on 19 127
+input 1102328 note-off 19
+input 1102330 note-on 20 127
+input 1102332 note-off 20
+input 1102334 note-on 21 127
+input 1102336 note-off 21
+input 1102338 note-on 22 127
+input 1102340 note-off 22
+input 1102342 note-on 23 127
+input 1102344 note-off 23
+input 1102346 note-on 24 127
+input 1102348 note-off 24
+input 1102350 note-on 25 127
+input 1102352 note-off 25
+input 1102354 note-on 26 127
+input 1102356 note-off 26
+input 1102358 note-on 27 127
+input 1102360 note-off 27
+input 1102362 note-on 28 127
+input 1102364 note-off 28
+input 1102366 note-on 29 127
+input 1102368 note-off 29
+input 1102370 note-on 30 127
+input 1102372 note-off 30
+input 1102374 note-on 31 127
+input 1102376 note-off 31
+input 1102378 note-on 32 127
+input 1102380 note-off 32
+input 1102382 note-on 33 127
+input 1102384 note-off 33
+input 1102386 note-on 34 127
+input 1102388 note-off 34
+input 1102390 note-on 35 127
+input 1102392 note-off 35
+input 1102394 note-on 36 127
+input 1102396 note-off 36
+input 1102398 note-on 37 127
+input 1102400 note-off 37
+input 1102402 note-on 38 127
+input 1102404 note-off 38
+input 1102406 note-on 39 127
+input 1102408 note-off 39
+input 1102410 note-on 40 127
+input 1102412 note-off 40
+input 1102414 note-on 41 127
+input 1102416 note-off 41
+input 1102418 note-on 42 127
+input 1102420 note-off 42
+input 1102422 note-on 43 127
+input 1102424 note-off 43
+input 1102426 note-on 44 127
+input 1102428 note-off 44
+input 1102430 note-off 12
+input 1102432 release repeat
+input 1102434 release shift
+input 1102436 press t3
+input 1102438 release t3
+input 1102440 press shift
+input 1102442 press repeat
+input 1102444 pad-hit 0 127
+input 1102446 pad-hit 1 127
+input 1102448 pad-hit 2 127
+input 1102450 pad-hit 3 127
+input 1102452 pad-hit 4 127
+input 1102454 pad-hit 5 127
+input 1102456 pad-hit 6 127
+input 1102458 pad-hit 7 127
+input 1102460 pad-hit 8 127
+input 1102462 pad-hit 9 127
+input 1102464 pad-hit 10 127
+input 1102466 pad-hit 11 127
+input 1102468 pad-release 0
+input 1102470 pad-release 1
+input 1102472 pad-release 2
+input 1102474 pad-release 3
+input 1102476 pad-release 4
+input 1102478 pad-release 5
+input 1102480 pad-release 6
+input 1102482 pad-release 7
+input 1102484 pad-release 8
+input 1102486 pad-release 9
+input 1102488 pad-release 10
+input 1102490 pad-release 11
+input 1102492 release repeat
+input 1102494 release shift
+input 1102496 press t1
+input 1102498 release t1
+input 1102500 press shift
+input 1102502 press repeat
+input 1102504 pad-hit 0 127
+input 1102506 pad-hit 1 127
+input 1102508 pad-hit 2 127
+input 1102510 pad-hit 3 127
+input 1102512 pad-hit 4 127
+input 1102514 pad-hit 5 127
+input 1102516 pad-hit 6 127
+input 1102518 pad-hit 7 127
+input 1102520 pad-hit 8 127
+input 1102522 pad-hit 9 127
+input 1102524 pad-hit 10 127
+input 1102526 pad-hit 11 127
+input 1102528 pad-release 0
+input 1102530 pad-release 1
+input 1102532 pad-release 2
+input 1102534 pad-release 3
+input 1102536 pad-release 4
+input 1102538 pad-release 5
+input 1102540 pad-release 6
+input 1102542 pad-release 7
+input 1102544 pad-release 8
+input 1102546 pad-release 9
+input 1102548 pad-release 10
+input 1102550 pad-release 11
+input 1102552 release repeat
+input 1102554 release shift
+input 1102556 press pads-keys
+input 1102558 release pads-keys
+input 1102560 press shift
+input 1102562 press repeat
+input 1102564 note-on 12 127
+input 1102566 note-on 13 127
+input 1102568 note-off 13
+input 1102570 note-on 14 127
+input 1102572 note-off 14
+input 1102574 note-on 15 127
+input 1102576 note-off 15
+input 1102578 note-on 16 127
+input 1102580 note-off 16
+input 1102582 note-on 17 127
+input 1102584 note-off 17
+input 1102586 note-on 18 127
+input 1102588 note-off 18
+input 1102590 note-on 19 127
+input 1102592 note-off 19
+input 1102594 note-on 20 127
+input 1102596 note-off 20
+input 1102598 note-on 21 127
+input 1102600 note-off 21
+input 1102602 note-on 22 127
+input 1102604 note-off 22
+input 1102606 note-on 23 127
+input 1102608 note-off 23
+input 1102610 note-on 24 127
+input 1102612 note-off 24
+input 1102614 note-on 25 127
+input 1102616 note-off 25
+input 1102618 note-on 26 127
+input 1102620 note-off 26
+input 1102622 note-on 27 127
+input 1102624 note-off 27
+input 1102626 note-on 28 127
+input 1102628 note-off 28
+input 1102630 note-on 29 127
+input 1102632 note-off 29
+input 1102634 note-on 30 127
+input 1102636 note-off 30
+input 1102638 note-on 31 127
+input 1102640 note-off 31
+input 1102642 note-on 32 127
+input 1102644 note-off 32
+input 1102646 note-on 33 127
+input 1102648 note-off 33
+input 1102650 note-on 34 127
+input 1102652 note-off 34
+input 1102654 note-on 35 127
+input 1102656 note-off 35
+input 1102658 note-on 36 127
+input 1102660 note-off 36
+input 1102662 note-on 37 127
+input 1102664 note-off 37
+input 1102666 note-on 38 127
+input 1102668 note-off 38
+input 1102670 note-on 39 127
+input 1102672 note-off 39
+input 1102674 note-on 40 127
+input 1102676 note-off 40
+input 1102678 note-on 41 127
+input 1102680 note-off 41
+input 1102682 note-on 42 127
+input 1102684 note-off 42
+input 1102686 note-on 43 127
+input 1102688 note-off 43
+input 1102690 note-on 44 127
+input 1102692 note-off 44
+input 1102694 note-on 45 127
+input 1102696 note-off 45
+input 1102698 note-on 46 127
+input 1102700 note-off 46
+input 1102702 note-on 47 127
+input 1102704 note-off 47
+input 1102706 note-on 48 127
+input 1102708 note-off 48
+input 1102710 note-on 49 127
+input 1102712 note-off 49
+input 1102714 note-on 50 127
+input 1102716 note-off 50
+input 1102718 note-on 51 127
+input 1102720 note-off 51
+input 1102722 note-on 52 127
+input 1102724 note-off 52
+input 1102726 note-on 53 127
+input 1102728 note-off 53
+input 1102730 note-on 54 127
+input 1102732 note-off 54
+input 1102734 note-on 55 127
+input 1102736 note-off 55
+input 1102738 note-on 56 127
+input 1102740 note-off 56
+input 1102742 note-on 57 127
+input 1102744 note-off 57
+input 1102746 note-on 58 127
+input 1102748 note-off 58
+input 1102750 note-on 59 127
+input 1102752 note-off 59
+input 1102754 note-on 60 127
+input 1102756 note-off 60
+input 1102758 note-on 61 127
+input 1102760 note-off 61
+input 1102762 note-on 62 127
+input 1102764 note-off 62
+input 1102766 note-on 63 127
+input 1102768 note-off 63
+input 1102770 note-on 64 127
+input 1102772 note-off 64
+input 1102774 note-on 65 127
+input 1102776 note-off 65
+input 1102778 note-on 66 127
+input 1102780 note-off 66
+input 1102782 note-on 67 127
+input 1102784 note-off 67
+input 1102786 note-on 68 127
+input 1102788 note-off 68
+input 1102790 note-on 69 127
+input 1102792 note-off 69
+input 1102794 note-on 70 127
+input 1102796 note-off 70
+input 1102798 note-on 71 127
+input 1102800 note-off 71
+input 1102802 note-on 72 127
+input 1102804 note-off 72
+input 1102806 note-on 73 127
+input 1102808 note-off 73
+input 1102810 note-on 74 127
+input 1102812 note-off 74
+input 1102814 note-on 75 127
+input 1102816 note-off 75
+input 1102818 note-on 76 127
+input 1102820 note-off 76
+input 1102822 note-on 77 127
+input 1102824 note-off 77
+input 1102826 note-on 78 127
+input 1102828 note-off 78
+input 1102830 note-on 79 127
+input 1102832 note-off 79
+input 1102834 note-on 80 127
+input 1102836 note-off 80
+input 1102838 note-on 81 127
+input 1102840 note-off 81
+input 1102842 note-on 82 127
+input 1102844 note-off 82
+input 1102846 note-on 83 127
+input 1102848 note-off 83
+input 1102850 note-on 84 127
+input 1102852 note-off 84
+input 1102854 note-on 85 127
+input 1102856 note-off 85
+input 1102858 note-on 86 127
+input 1102860 note-off 86
+input 1102862 note-on 87 127
+input 1102864 note-off 87
+input 1102866 note-on 88 127
+input 1102868 note-off 88
+input 1102870 note-on 89 127
+input 1102872 note-off 89
+input 1102874 note-on 90 127
+input 1102876 note-off 90
+input 1102878 note-on 91 127
+input 1102880 note-off 91
+input 1102882 note-on 92 127
+input 1102884 note-off 92
+input 1102886 note-on 93 127
+input 1102888 note-off 93
+input 1102890 note-on 94 127
+input 1102892 note-off 94
+input 1102894 note-on 95 127
+input 1102896 note-off 95
+input 1102898 note-on 96 127
+input 1102900 note-off 96
+input 1102902 note-on 97 127
+input 1102904 note-off 97
+input 1102906 note-on 98 127
+input 1102908 note-off 98
+input 1102910 note-on 99 127
+input 1102912 note-off 99
+input 1102914 note-on 100 127
+input 1102916 note-off 100
+input 1102918 note-on 101 127
+input 1102920 note-off 101
+input 1102922 note-on 102 127
+input 1102924 note-off 102
+input 1102926 note-on 103 127
+input 1102928 note-off 103
+input 1102930 note-on 104 127
+input 1102932 note-off 104
+input 1102934 note-on 105 127
+input 1102936 note-off 105
+input 1102938 note-on 106 127
+input 1102940 note-off 106
+input 1102942 note-on 107 127
+input 1102944 note-off 107
+input 1102946 note-on 108 127
+input 1102948 note-off 108
+input 1102950 note-on 109 127
+input 1102952 note-off 109
+input 1102954 note-on 110 127
+input 1102956 note-off 110
+input 1102958 note-on 111 127
+input 1102960 note-off 111
+input 1102962 note-on 112 127
+input 1102964 note-off 112
+input 1102966 note-on 113 127
+input 1102968 note-off 113
+input 1102970 note-on 114 127
+input 1102972 note-off 114
+input 1102974 note-on 115 127
+input 1102976 note-off 115
+input 1102978 note-on 116 127
+input 1102980 note-off 116
+input 1102982 note-on 117 127
+input 1102984 note-off 117
+input 1102986 note-on 118 127
+input 1102988 note-off 118
+input 1102990 note-on 119 127
+input 1102992 note-off 119
+input 1102994 note-on 13 127
+input 1102996 note-off 13
+input 1102998 note-on 14 127
+input 1103000 note-off 14
+input 1103002 note-on 15 127
+input 1103004 note-off 15
+input 1103006 note-on 16 127
+input 1103008 note-off 16
+input 1103010 note-on 17 127
+input 1103012 note-off 17
+input 1103014 note-on 18 127
+input 1103016 note-off 18
+input 1103018 note-on 19 127
+input 1103020 note-off 19
+input 1103022 note-on 20 127
+input 1103024 note-off 20
+input 1103026 note-on 21 127
+input 1103028 note-off 21
+input 1103030 note-on 22 127
+input 1103032 note-off 22
+input 1103034 note-on 23 127
+input 1103036 note-off 23
+input 1103038 note-on 24 127
+input 1103040 note-off 24
+input 1103042 note-on 25 127
+input 1103044 note-off 25
+input 1103046 note-on 26 127
+input 1103048 note-off 26
+input 1103050 note-on 27 127
+input 1103052 note-off 27
+input 1103054 note-on 28 127
+input 1103056 note-off 28
+input 1103058 note-on 29 127
+input 1103060 note-off 29
+input 1103062 note-on 30 127
+input 1103064 note-off 30
+input 1103066 note-on 31 127
+input 1103068 note-off 31
+input 1103070 note-on 32 127
+input 1103072 note-off 32
+input 1103074 note-on 33 127
+input 1103076 note-off 33
+input 1103078 note-on 34 127
+input 1103080 note-off 34
+input 1103082 note-on 35 127
+input 1103084 note-off 35
+input 1103086 note-on 36 127
+input 1103088 note-off 36
+input 1103090 note-on 37 127
+input 1103092 note-off 37
+input 1103094 note-on 38 127
+input 1103096 note-off 38
+input 1103098 note-on 39 127
+input 1103100 note-off 39
+input 1103102 note-on 40 127
+input 1103104 note-off 40
+input 1103106 note-on 41 127
+input 1103108 note-off 41
+input 1103110 note-on 42 127
+input 1103112 note-off 42
+input 1103114 note-on 43 127
+input 1103116 note-off 43
+input 1103118 note-on 44 127
+input 1103120 note-off 44
+input 1103122 note-off 12
+input 1103124 release repeat
+input 1103126 release shift
 # Shortly before the chord a hit on pad 12 of T2, T3 and T4 sends pad through each track's slots, so
 # all 24 reverbs ring at it, and T1 comes back for the chord.
 input 1103872 press t2
@@ -656,8 +1834,8 @@ input 1137472 release page
 # its hit on pad 12 above played pad's own pitch. Its 12 pads then keep one arpeggio of 12 keys in
 # Chord mode, which plays all 12 notes of an octave at each step. T1 comes back for the chord. Each
 # repeat's first step, from 1,137,544 to 1,137,698, counts for the grid position at 1,137,700, so
-# the next falls on the next one, 1,139,200: the chord's batch, where the 24 steps start their
-# notes too.
+# the next falls on the next one, 1,139,200: the chord's batch, where these 24 steps and the 39
+# kept above start their notes too.
 input 1137536 press t2
 input 1137538 release t2
 input 1137540 press shift
