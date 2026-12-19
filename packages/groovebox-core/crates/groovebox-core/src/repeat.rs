@@ -97,14 +97,17 @@ pub fn arp_step(keys: &[Chord], settings: RepeatSettings, step: u32, random: u32
 /// One octave's notes, `shift` octaves up: each key's chord from its lowest pitch, keys in the
 /// order pressed, a pitch listed already left out, those above 127 too.
 fn octave(keys: &[Chord], shift: u32) -> impl Iterator<Item = u32> {
+    let mut listed: u128 = 0;
     keys.iter()
-        .enumerate()
-        .flat_map(move |(at, key)| {
-            key.pitches()
-                .filter(move |&pitch| !keys[..at].iter().any(|earlier| earlier.contains(pitch)))
-        })
+        .flat_map(|key| key.pitches())
         .map(move |pitch| u32::from(pitch) + 12 * shift)
-        .filter(|&pitch| pitch <= 127)
+        .filter(move |&pitch| {
+            let new = pitch <= 127 && listed >> pitch & 1 == 0;
+            if new {
+                listed |= 1 << pitch;
+            }
+            new
+        })
 }
 
 fn bits(pitches: impl IntoIterator<Item = u32>) -> u128 {
