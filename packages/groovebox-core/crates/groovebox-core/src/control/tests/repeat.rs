@@ -8,7 +8,7 @@ use super::record::moments;
 use super::timing::{strip_shows, timing_cells};
 use super::*;
 use crate::param::{ARP_MODE, RANGE, REPEAT, REPEAT_LENGTH};
-use crate::repeat::{RepeatChange, RepeatId};
+use crate::repeat::{REPEATS, RepeatChange, RepeatId};
 use crate::store::note::Note;
 
 /// The values and bars of the repeat strip on a new project: Grid 1/16, Mode As played, Range 1 and
@@ -654,6 +654,48 @@ fn a_midi_note_repeats_the_pad_it_plays() {
             (9_000, pad_3, RepeatChange::Velocity(30)),
             (10_000, pad_3, RepeatChange::End),
         ]
+    );
+}
+
+#[test]
+fn channel_pressure_changes_every_repeat_in_one_event() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let sound = rig.synth_on(0);
+    for track in &mut rig.control.project.tracks {
+        track.pads = [Some(sound); 12];
+    }
+    // On each track MIDI notes hold every pad's repeat, the held arpeggio and the kept one formed.
+    for (track, button) in (0..4).zip([Button::T1, Button::T2, Button::T3, Button::T4]) {
+        let at = 1_000 * u64::from(track);
+        rig.tap(at, button);
+        rig.tap(at + 10, Button::Repeat);
+        for pad in 0..12 {
+            rig.note_on(at + 20 + u64::from(pad), 12 * track + pad, 100);
+        }
+        rig.tap(at + 40, Button::PadsKeys);
+        rig.note_on(at + 50, 100 + 2 * track, 100);
+        keep(&mut rig, at + 60);
+        rig.note_on(at + 70, 101 + 2 * track, 100);
+        stop_keeping(&mut rig, at + 80);
+        rig.step(at + 100);
+    }
+    rig.sent();
+    while rig.producer.free() > MAX_MESSAGES_PER_EVENT {
+        rig.producer
+            .push(message(u32::MAX, 0, MessageKind::StopPreview))
+            .unwrap();
+    }
+
+    rig.queue(5_000, Input::ChannelPressure { pressure: 30 });
+    rig.step(5_100);
+
+    assert_eq!(
+        repeats(&rig.sent())
+            .into_iter()
+            .map(|(_, _, change)| change)
+            .collect::<Vec<_>>(),
+        [RepeatChange::Velocity(30); REPEATS]
     );
 }
 

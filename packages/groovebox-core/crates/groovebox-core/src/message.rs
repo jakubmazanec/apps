@@ -3,7 +3,7 @@ use crate::library::FileId;
 use crate::param::ParamId;
 use crate::project::pool::SoundNumber;
 use crate::project::track::Effect;
-use crate::repeat::{RepeatChange, RepeatId};
+use crate::repeat::{REPEATS, RepeatChange, RepeatId};
 use crate::sequencer::{Meter, Run};
 use crate::store::Tree;
 
@@ -16,19 +16,20 @@ pub const REPORT_QUEUE: usize = (MESSAGE_QUEUE + VERSION_QUEUE).next_power_of_tw
 /// yet taken. The note memory's waiting blocks are grouped by version in a ring this long, plus
 /// `REPORT_QUEUE` for the versions taken whose reports the control part has not read.
 pub const VERSION_QUEUE: usize = 64;
-/// The most messages the control part sends for one event, an input or a repeat. The worst events
-/// are channel pressure and REPEAT's release, which can change every repeat a source holds: 12
-/// pads on each of the 4 tracks and each track's held arpeggio (S19). A release sends at most one
-/// `Repeat`, and a hit two: a key joining an arpeggio and its velocity. A pad's release sends a
-/// `NoteOff` for each note of a 12-note chord, then
-/// either an `EndErase` or the shape and CHORD (S15), never both. The `EndErase` ends the erase
-/// that a second hit of the pad, with no release between, started under CANCEL. The shape and
-/// CHORD are stored when the release leaves no pad held while OK on Shape waits. The two never
-/// meet: no key joins a shape while CANCEL decides what the pads do, and CANCEL's release ends
-/// every erase. A chord hit sends 12 `NoteOn`s. ENGINE to Sample sends `StopPreview`, up to seven
-/// values and `SoundEngine`. ENGINE to Synth sends up to eight values and `SoundEngine`. The
-/// control part handles an event only while the message queue has room for this many.
-pub const MAX_MESSAGES_PER_EVENT: usize = 52;
+/// The most messages the control part sends for one event, an input or a repeat. The worst event
+/// is channel pressure, which can change every repeat MIDI notes hold: 12 pads on each of the 4
+/// tracks and each track's held arpeggio and kept one while its keys are down (S19). REPEAT's
+/// release can change every one but the kept ones. A release sends at most one `Repeat`, and a hit
+/// two: a key joining an arpeggio and its velocity. A pad's release sends a `NoteOff` for each note
+/// of a 12-note chord, then either an `EndErase` or the shape and CHORD (S15), never both. The
+/// `EndErase` ends the erase that a second hit of the pad, with no release between, started under
+/// CANCEL. The shape and CHORD are stored when the release leaves no pad held while OK on Shape
+/// waits. The two never meet: no key joins a shape while CANCEL decides what the pads do, and
+/// CANCEL's release ends every erase. A chord hit sends 12 `NoteOn`s. ENGINE to Sample sends
+/// `StopPreview`, up to seven values and `SoundEngine`. ENGINE to Synth sends up to eight values
+/// and `SoundEngine`. The control part handles an event only while the message queue has room for
+/// this many.
+pub const MAX_MESSAGES_PER_EVENT: usize = REPEATS;
 /// The most versions one event sends: one for each track of the playing and the waiting pattern,
 /// and four that drop or change the waiting pattern after an undo (`settle`).
 pub const MAX_VERSIONS_PER_EVENT: usize = 12;
