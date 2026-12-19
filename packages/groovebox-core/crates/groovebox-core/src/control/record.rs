@@ -324,11 +324,7 @@ impl Control {
         {
             store.give_back(block);
         }
-        if fits && (self.full || !self.room(RESERVE, store)) {
-            self.full = true;
-            self.say("Full", RECORD);
-        }
-        if !fits || self.full {
+        if !fits || self.is_full(store) {
             if let Some(block) = curve {
                 store.give_back(block);
             }
@@ -339,8 +335,10 @@ impl Control {
         let swing = self.project.tracks[usize::from(note.track)].swing();
         for pitch in note.chord.pitches() {
             // Each leaf entry holds the shared curve, so it goes with the last note (S8).
-            let (made, replaced) = store.insert(
+            tree = self.insert(
                 tree,
+                take.pattern,
+                note.track,
                 Note {
                     bar: take.bar,
                     place: take.place,
@@ -356,20 +354,108 @@ impl Control {
                     velocity: take.velocity,
                     curve,
                 },
+                take.due,
+                store,
             );
-            store.hold(made);
-            if tree != pattern.tracks[usize::from(note.track)] {
+        }
+        tree
+    }
+
+    /// Whether the pass is full (S14): it was, or fewer than `RESERVE` blocks are free once undo
+    /// gave way (`room`), which makes it full and shows "Full" (S13).
+    fn is_full(&mut self, store: &mut Store<'_>) -> bool {
+        if self.full || !self.room(RESERVE, store) {
+            self.full = true;
+            self.say("Full", RECORD);
+        }
+        self.full
+    }
+
+    /// `tree`, the tree of track `track` and pattern `pattern` or one made from it, with `note`
+    /// put in: it holds the tree it makes before it lets go of `tree`, unless that is the track's,
+    /// replaces a note of the same sound, pitch and start (counting each only when it replaced
+    /// none) and raises `moment` past `due`, the sample of the note's start in its pass (S12).
+    fn insert(
+        &mut self,
+        tree: Tree,
+        pattern: u16,
+        track: u8,
+        note: Note,
+        due: u64,
+        store: &mut Store<'_>,
+    ) -> Tree {
+        let (made, replaced) = store.insert(tree, note);
+        store.hold(made);
+        if tree != self.project.patterns[usize::from(pattern)].tracks[usize::from(track)] {
+            store.release(tree, None);
+        }
+        self.counted(pattern, track, note.sound, i32::from(replaced.is_none()));
+        self.moment = self.moment.max(due + 1);
+        made
+    }
+
+    /// At `sample`, the steps heard while REC is on or armed (`repeated`) go in (S13): each as an
+    /// ordinary note at its grid position without a curve, in the pattern that position lands in
+    /// (`pattern_at`), and each track takes all of its steps in one pattern at once (`edit`), in
+    /// track order, as `go_in` does. A step that counts for a tick before the pattern's start is
+    /// dropped, so only one armed in the count-in that counts for the pattern's first tick waits
+    /// for the count-in's end (`count_in_over`). One whose sound left the pool is dropped, and so
+    /// are all once the pass is full (`is_full`), which shows "Full". Each raises `moment` past
+    /// the later of its sample and its position's as heard (`insert`), so the pattern does not
+    /// play it again.
+    pub(super) fn put_repeats(
+        &mut self,
+        sample: u64,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        // Each step is popped once and pushed back to stay, which the room it left allows.
+        for _ in 0..self.repeated.iter().count() {
+            if let Some(step) = self.repeated.pop()
+                && self.rec != Rec::Off
+                && self.player.place(step.2).is_some()
+            {
+                let _ = self.repeated.push(step);
+            }
+        }
+        if self.rec != Rec::On {
+            return;
+        }
+        while let Some((track, pattern)) = self
+            .repeated
+            .iter()
+            .map(|(track, _, tick, _)| (track, self.pattern_at(tick)))
+            .min()
+        {
+            let old = self.project.patterns[usize::from(pattern)].tracks[usize::from(track)];
+            let mut tree = old;
+            for _ in 0..self.repeated.iter().count() {
+                let Some(step @ (on, note, tick, heard)) = self.repeated.pop() else {
+                    break;
+                };
+                if (on, self.pattern_at(tick)) != (track, pattern) {
+                    let _ = self.repeated.push(step);
+                } else if self.project.pool.get(note.sound).is_some() && !self.is_full(store) {
+                    tree =
+                        self.insert(
+                            tree,
+                            pattern,
+                            track,
+                            note,
+                            self.player
+                                .sample_at(self.player.swung_tick(
+                                    tick,
+                                    self.project.tracks[usize::from(track)].swing(),
+                                ))
+                                .max(heard),
+                            store,
+                        );
+                }
+            }
+            if tree != old {
+                self.edit(pattern, track, tree, sample, versions, store);
                 store.release(tree, None);
             }
-            self.counted(
-                take.pattern,
-                note.track,
-                take.sound,
-                i32::from(replaced.is_none()),
-            );
-            tree = made;
         }
-        self.moment = self.moment.max(take.due + 1);
-        tree
     }
 }

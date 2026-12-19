@@ -602,12 +602,13 @@ impl Control {
     /// gave way for it, the step stops there. The
     /// control part's own sequencer (`player`) advances to each event's sample before the event,
     /// and to `until` once no event is left before it; a step that stops early leaves it at the
-    /// last event it handled. Its events go nowhere but its repeat steps while REC is on
-    /// (`advance_player`), and it keeps the notes that sound. After each
+    /// last event it handled. Its events go nowhere but its repeat steps while REC is on or armed
+    /// and the player plays (`advance_player`), and it keeps the notes that sound. After each
     /// advance a waiting pattern that took over becomes the playing one (`switched`, S1), then an
     /// armed REC whose count-in is over turns on (`count_in_over`, S5) and the takes let go of in
     /// the count-in go in. Each goes in as an event of its own: the event after it waits for room
-    /// again. Then the running erases reach the straight tick due there (`reach_erases`).
+    /// again. Then the repeat steps heard go in as notes (`put_repeats`, S13) before any later
+    /// event, and the running erases reach the straight tick due there (`reach_erases`).
     ///
     /// The first step starts the start-up's job, and a reply goes to it with `io`, the I/O buffer,
     /// as its request left it. When the job ends the opening's job starts, and the replies go to it
@@ -800,6 +801,7 @@ impl Control {
                     continue;
                 }
                 self.count_in_over(until, versions, store);
+                self.put_repeats(until, versions, store);
                 self.reach_erases(until);
                 break;
             };
@@ -809,6 +811,7 @@ impl Control {
             {
                 continue;
             }
+            self.put_repeats(sample, versions, store);
             self.reach_erases(sample);
             match event {
                 Event::Reply(reply) => {
@@ -1805,17 +1808,20 @@ impl Control {
         }
     }
 
-    /// Advances the player to `until`. While REC is on each repeat step it gives waits in
-    /// `repeated` to be recorded, heard at `until`, as each step's sample is an event of `step`;
-    /// a full ring drops it (S13).
+    /// Advances the player to `until`. While REC is on or armed and the player plays, each repeat
+    /// step it gives waits in `repeated` to be recorded, heard at `until`, as each step's sample is
+    /// an event of `step`; a full ring drops it (S13).
     fn advance_player(&mut self, until: u64, store: &Store<'_>) {
-        let (rec, repeated) = (self.rec, &mut self.repeated);
+        let recording = self.rec != Rec::Off && self.player.run().is_some();
+        let repeated = &mut self.repeated;
         self.player.advance(until, &store.reader(), |event| {
             if let crate::sequencer::Event::Repeated {
                 track, note, tick, ..
             } = event
-                && rec == Rec::On
+                && recording
             {
+                // shortcut: more than `SOUNDING` notes heard at one sample drop here, as the
+                // sounding table holds no more at once; size the ring for them if one is missed
                 let _ = repeated.push((track, note, tick, until));
             }
         });

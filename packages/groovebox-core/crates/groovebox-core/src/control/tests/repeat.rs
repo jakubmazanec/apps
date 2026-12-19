@@ -2,6 +2,8 @@
 
 use super::keys::{NEW_KEYS, ask_for_a_shape, keys_cells};
 use super::opening::{holding, saved, settings_at};
+use super::pattern::{count, fill_until, notes_in, put};
+use super::record::moments;
 use super::timing::{strip_shows, timing_cells};
 use super::*;
 use crate::param::{ARP_MODE, RANGE, REPEAT, REPEAT_LENGTH};
@@ -837,20 +839,23 @@ fn a_length_turn_reaches_the_player() {
     assert_eq!(first_step_ends(&mut rig, false), [6_010]);
 }
 
-#[test]
-fn while_rec_is_on_each_step_waits_to_be_recorded() {
-    let queue = Queue::new();
-    let mut rig = Rig::new(&queue);
+/// A rig playing from 0 with a synth on pad 1 of T1 and REC on.
+fn recording(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber) {
+    let mut rig = Rig::new(queue);
     let sound = synth_playing(&mut rig);
+    rig.tap(10, Button::Rec);
+    (rig, sound)
+}
 
-    rig.press(100, Button::Repeat);
-    rig.hit(6_500, 0, 100);
-    rig.step(12_500);
-    assert_eq!(rig.control.repeated.iter().count(), 0);
-    rig.tap(13_000, Button::Rec);
-    rig.step(18_500);
+/// The notes of T1.
+fn on_t1(rig: &Rig<'_>) -> Vec<Note> {
+    notes_in(rig, rig.control.project.patterns[0].tracks[0])
+}
 
-    let step = |place| Note {
+/// A note of `sound` at C4 that a step at velocity 100 puts at `place` of bar 1, 50% of a
+/// sixteenth long.
+fn stepped(place: u16, sound: SoundNumber) -> Note {
+    Note {
         bar: 0,
         place,
         length: 240,
@@ -858,9 +863,230 @@ fn while_rec_is_on_each_step_waits_to_be_recorded() {
         pitch: 60,
         velocity: 100,
         curve: None,
+    }
+}
+
+#[test]
+fn each_step_records_a_note_at_its_grid_position_length_long() {
+    let queue = Queue::new();
+    let (mut rig, sound) = recording(&queue);
+
+    rig.press(100, Button::Repeat);
+    rig.hit(6_500, 0, 100);
+    rig.release(19_000, 0);
+    rig.step(20_000);
+
+    assert_eq!(
+        on_t1(&rig),
+        [480, 960, 1_440].map(|place| stepped(place, sound))
+    );
+    assert_eq!(count(&rig, sound), 3);
+}
+
+#[test]
+fn a_step_records_the_velocity_it_played_at() {
+    let queue = Queue::new();
+    let (mut rig, sound) = recording(&queue);
+
+    rig.press(100, Button::Repeat);
+    rig.hit(6_500, 0, 100);
+    rig.queue(
+        8_000,
+        Input::PadPressure {
+            pad: 0,
+            pressure: 40,
+        },
+    );
+    rig.release(19_000, 0);
+    rig.step(20_000);
+
+    assert_eq!(
+        on_t1(&rig),
+        [
+            stepped(480, sound),
+            Note {
+                velocity: 40,
+                ..stepped(960, sound)
+            },
+            Note {
+                velocity: 40,
+                ..stepped(1_440, sound)
+            },
+        ]
+    );
+}
+
+#[test]
+fn steps_record_with_the_swing_taken_out() {
+    let queue = Queue::new();
+    let (mut rig, sound) = recording(&queue);
+    // Swing 75%.
+    rig.press(20, Button::Tempo);
+    rig.turn(21, 2, 25);
+    rig.let_go(22, Button::Tempo);
+
+    // Tick 720 is where a pair's second step is heard, which stands for tick 480.
+    rig.press(100, Button::Repeat);
+    rig.hit(9_000, 0, 100);
+    rig.release(9_500, 0);
+    rig.step(10_000);
+
+    assert_eq!(on_t1(&rig), [stepped(480, sound)]);
+}
+
+#[test]
+fn an_arpeggio_records_what_it_plays() {
+    let queue = Queue::new();
+    let (mut rig, sound) = recording(&queue);
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+
+    rig.press(100, Button::Repeat);
+    // Chord.
+    rig.turn(110, 1, 5);
+    rig.hit(6_500, 0, 100);
+    // A second key joins from the next step.
+    rig.hit(6_600, 4, 100);
+    rig.release(29_000, 0);
+    rig.release(29_000, 4);
+    rig.step(30_000);
+
+    let key = |place, pitch| Note {
+        pitch,
+        ..stepped(place, sound)
     };
     assert_eq!(
-        rig.control.repeated.iter().collect::<Vec<_>>(),
-        [(0, step(1_440), 1_440, 18_000)]
+        on_t1(&rig),
+        [
+            key(480, 60),
+            key(960, 60),
+            key(960, 64),
+            key(1_440, 60),
+            key(1_440, 64),
+            key(1_920, 60),
+            key(1_920, 64),
+        ]
     );
+    assert_eq!(count(&rig, sound), 7);
+}
+
+#[test]
+fn a_step_replaces_a_note_at_its_start() {
+    let queue = Queue::new();
+    let (mut rig, sound) = recording(&queue);
+    let old = Note {
+        length: 100,
+        velocity: 50,
+        ..stepped(960, sound)
+    };
+    put(&mut rig, 0, 0, &[old]);
+
+    rig.press(100, Button::Repeat);
+    rig.hit(6_500, 0, 100);
+    rig.release(13_000, 0);
+    rig.step(14_000);
+
+    assert_eq!(on_t1(&rig), [480, 960].map(|place| stepped(place, sound)));
+    // The second step took the old note's place, so it counts one more only.
+    assert_eq!(count(&rig, sound), 2);
+}
+
+#[test]
+fn an_early_first_step_is_recorded_for_after_its_grid_position() {
+    let queue = Queue::new();
+    let (mut rig, sound) = recording(&queue);
+
+    // Tick 320 is nearest tick 480, at sample 6,000.
+    rig.press(100, Button::Repeat);
+    rig.hit(4_000, 0, 100);
+    rig.release(4_500, 0);
+    rig.step(5_000);
+
+    assert_eq!(on_t1(&rig), [stepped(480, sound)]);
+    // The pattern would play the note at 6,000, though the step sounded already.
+    assert_eq!(moments(&mut rig), [(0, 6_001)]);
+}
+
+#[test]
+fn a_step_before_the_patterns_start_is_dropped_and_one_on_its_first_tick_goes_in_at_the_beat() {
+    /// A rig whose count-in has four beats from 1,000, so the pattern starts at 97,000, with steps
+    /// in it that count for ticks before the pattern's start.
+    fn count_in(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumber) {
+        let mut rig = Rig::new(queue);
+        let sound = rig.synth_on(0);
+        rig.tap(0, Button::Rec);
+        rig.tap(1_000, Button::Play);
+        rig.press(2_000, Button::Repeat);
+        rig.hit(3_000, 0, 100);
+        rig.release(30_000, 0);
+        (rig, sound)
+    }
+
+    let queue = Queue::new();
+    let (mut rig, sound) = count_in(&queue);
+    rig.step(110_000);
+    assert_eq!(on_t1(&rig), []);
+    assert_eq!(count(&rig, sound), 0);
+
+    let queue = Queue::new();
+    let (mut rig, sound) = count_in(&queue);
+    // Tick 7,640 of the run is nearest the pattern's first, 7,680.
+    rig.hit(96_500, 0, 100);
+    rig.release(97_500, 0);
+    rig.step(96_900);
+    assert_eq!(on_t1(&rig), []);
+
+    rig.step(110_000);
+    assert_eq!(on_t1(&rig), [stepped(0, sound)]);
+    assert_eq!(count(&rig, sound), 1);
+}
+
+#[test]
+#[allow(unsafe_code)]
+fn steps_stop_recording_once_full() {
+    let queue = Queue::new();
+    let (mut rig, sound) = recording(&queue);
+    fill_until(&rig, RESERVE);
+    // SAFETY: the store lives while no step runs.
+    let block = unsafe { rig.notes.store() }.take();
+
+    rig.press(100, Button::Repeat);
+    rig.hit(6_500, 0, 100);
+    rig.step(7_000);
+    assert_eq!(said(&rig), Some(("Full", RECORD)));
+    assert_eq!(on_t1(&rig), []);
+
+    // With room again the pass stays full.
+    // SAFETY: as above.
+    unsafe { rig.notes.store() }.give_back(block);
+    rig.step(13_000);
+    assert_eq!(said(&rig), Some(("Full", RECORD)));
+    assert_eq!(on_t1(&rig), []);
+    assert_eq!(count(&rig, sound), 0);
+}
+
+#[test]
+fn stopped_repeats_record_nothing() {
+    let queue = Queue::new();
+    let (mut rig, sound) = recording(&queue);
+
+    rig.press(100, Button::Repeat);
+    rig.hit(6_500, 0, 100);
+    rig.tap(13_000, Button::Stop);
+    rig.step(14_000);
+    assert_eq!(on_t1(&rig), [480, 960].map(|place| stepped(place, sound)));
+
+    // The held repeat runs on while stopped, with REC armed too.
+    rig.tap(15_000, Button::Rec);
+    rig.step(50_000);
+    assert!(rig.control.player.repeating(PAD_1).is_some());
+    assert!(matches!(rig.control.rec, Rec::Armed(_)));
+
+    // REC turns on with PLAY, which records none of the steps heard before.
+    rig.release(55_000, 0);
+    rig.control.settings.set(COUNT_IN.id, 0);
+    rig.tap(60_000, Button::Play);
+    rig.step(61_000);
+    assert_eq!(rig.control.rec, Rec::On);
+    assert_eq!(on_t1(&rig), [480, 960].map(|place| stepped(place, sound)));
+    assert_eq!(count(&rig, sound), 2);
 }
