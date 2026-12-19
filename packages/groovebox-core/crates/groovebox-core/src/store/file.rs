@@ -266,6 +266,7 @@ impl Default for PatternReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::extras::Extras;
     use crate::format::{HEADER, dump, put_chunk, take_chunk, write_header};
     use crate::project::pool::SoundNumber;
     use crate::store::curve::{self, Curve, POINTS};
@@ -288,6 +289,7 @@ mod tests {
             pitch,
             velocity: 100,
             curve: None,
+            extras: Extras::NEW,
         }
     }
 
@@ -571,7 +573,7 @@ mod tests {
 
         assert_eq!(
             dump(&file),
-            "GBOX 1, 4 chunks\nNOTE 20\nNOTE 4\nNOTE 20\nNOTE 4\n"
+            "GBOX 2, 4 chunks\nNOTE 20\nNOTE 4\nNOTE 20\nNOTE 4\n"
         );
         let second = HEADER + take_chunk(&file[HEADER..]).unwrap().unwrap().2;
         assert_eq!(
@@ -649,7 +651,7 @@ mod tests {
             assert_eq!(bad(file), Err(Bad::Damaged), "case {n}");
         }
         let mut old = valid;
-        old[4] = 2;
+        old[4] = 3;
         assert_eq!(bad(&old), Err(Bad::Old));
     }
 }

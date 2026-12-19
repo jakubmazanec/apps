@@ -5,6 +5,7 @@
 use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
 use super::timing::{choose, on_bars};
 use super::*;
+use crate::extras::Extras;
 use crate::param::CHORD;
 use crate::sequencer::Run;
 use crate::store::note::Note;
@@ -488,6 +489,7 @@ fn played(place: u16, length: u32, sound: SoundNumber) -> Note {
         pitch: 60,
         velocity: 100,
         curve: None,
+        extras: Extras::NEW,
     }
 }
 

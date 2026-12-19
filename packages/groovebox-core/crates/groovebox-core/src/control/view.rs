@@ -952,7 +952,7 @@ mod tests {
         let mut wrong_magic = file.clone();
         wrong_magic[0] = b'X';
         let mut old = file.clone();
-        old[4] = 2;
+        old[4] = 3;
 
         for damaged in [
             flipped,

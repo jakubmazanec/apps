@@ -496,6 +496,7 @@ mod tests {
     use super::*;
     use crate::budget::POOL_SOUNDS;
     use crate::effect_ram::EffectRam;
+    use crate::extras::Extras;
     use crate::keys::Chord;
     use crate::library::FileId;
     use crate::message::{
@@ -2436,6 +2437,7 @@ mod tests {
             pitch: 60,
             velocity: 127,
             curve: None,
+            extras: Extras::NEW,
         }
     }
 

@@ -14,6 +14,7 @@ pub mod control;
 pub mod device;
 pub mod dsp;
 pub mod effect_ram;
+pub mod extras;
 pub mod fingerprint;
 pub mod font;
 pub mod format;

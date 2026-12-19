@@ -7,6 +7,7 @@ use super::projects::{pick_open, two_projects};
 use super::record::moments;
 use super::timing::{strip_shows, timing_cells};
 use super::*;
+use crate::extras::Extras;
 use crate::param::{ARP_MODE, RANGE, REPEAT, REPEAT_LENGTH};
 use crate::repeat::{REPEATS, RepeatChange, RepeatId};
 use crate::store::note::Note;
@@ -924,6 +925,7 @@ fn stepped(place: u16, sound: SoundNumber) -> Note {
         pitch: 60,
         velocity: 100,
         curve: None,
+        extras: Extras::NEW,
     }
 }
 

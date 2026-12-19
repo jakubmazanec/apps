@@ -2,6 +2,7 @@
 
 use super::Control;
 use super::notes::{self, Plays, Source, Take};
+use crate::extras::Extras;
 use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
 use crate::palette::RECORD;
 use crate::param::VELOCITY;
@@ -353,6 +354,7 @@ impl Control {
                     pitch,
                     velocity: take.velocity,
                     curve,
+                    extras: Extras::NEW,
                 },
                 take.due,
                 store,

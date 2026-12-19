@@ -1,4 +1,4 @@
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 pub const HEADER: usize = 16;
 const MAGIC: [u8; 4] = *b"GBOX";
 /// A chunk's tag and length.
@@ -440,7 +440,7 @@ mod tests {
 
         assert_eq!(
             dump(&file[..end]),
-            "GBOX 1, 3 chunks\nPROJ 6\nSOUN 0\nTRAK 5 damaged\n"
+            "GBOX 2, 3 chunks\nPROJ 6\nSOUN 0\nTRAK 5 damaged\n"
         );
     }
 }

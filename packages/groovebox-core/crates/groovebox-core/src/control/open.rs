@@ -5,6 +5,7 @@
 use super::Control;
 use super::problems::{Problems, SettingsProblem};
 use super::view::View;
+use crate::extras::{CONDITIONS, SHAPES};
 use crate::fingerprint::Fingerprint;
 use crate::format::{Bad, HEADER, read_chunks, read_header, take_chunk};
 use crate::library::name;
@@ -371,7 +372,8 @@ impl Control {
                     reader.take(page, |track, note, points| {
                         // A note the note memory cannot hold makes the file damaged.
                         unfit |= note.place >= 1 << 15
-                            || note.length >= 1 << 31
+                            || note.extras.condition >= CONDITIONS
+                            || usize::from(note.extras.shape) >= SHAPES.len()
                             || note.pitch > 127
                             || !(1..=127).contains(&note.velocity);
                         if unfit {

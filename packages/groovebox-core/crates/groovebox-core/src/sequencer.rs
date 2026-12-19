@@ -1,4 +1,5 @@
 use crate::dsp::osc::seed;
+use crate::extras::Extras;
 use crate::input::PADS;
 use crate::keys::Chord;
 use crate::message::NoteId;
@@ -840,6 +841,7 @@ impl Sequencer {
                                     pitch,
                                     velocity: repeat.velocity,
                                     curve: None,
+                                    extras: Extras::NEW,
                                 },
                                 tick: straight,
                             });
@@ -1462,6 +1464,7 @@ mod tests {
             pitch: 60,
             velocity: 127,
             curve: None,
+            extras: Extras::NEW,
         }
     }
 

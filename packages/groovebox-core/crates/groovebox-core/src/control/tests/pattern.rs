@@ -3,6 +3,7 @@
 use super::library::{converted_with, meter};
 use super::sample_sounds::{KICK, library, sample_on};
 use super::*;
+use crate::extras::Extras;
 use crate::project::{FOUR_FOUR, Pattern, Signature};
 use crate::sequencer::{Run, Sounding};
 use crate::store::note::{Key, Note};
@@ -40,6 +41,7 @@ fn two_notes(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
             pitch: 60,
             velocity: 127,
             curve: None,
+            extras: Extras::NEW,
         };
         store.insert(tree, note).0
     });
@@ -89,6 +91,7 @@ pub(super) fn entered(sixteenth: u16, sound: SoundNumber, pitch: u8) -> Note {
         pitch,
         velocity: 127,
         curve: None,
+        extras: Extras::NEW,
     }
 }
 

@@ -6,6 +6,7 @@ use super::clipboard::key_at;
 use super::step_view::grid_step;
 use super::view::{NotePanel, Screen, StepCursor};
 use crate::budget;
+use crate::extras::Extras;
 use crate::keys::Chord;
 use crate::message::{VERSION_QUEUE, Version};
 use crate::palette::RECORD;
@@ -226,6 +227,7 @@ impl Control {
                 pitch,
                 velocity: 127,
                 curve: None,
+                extras: Extras::NEW,
             };
             let added = store.insert(tree, note).0;
             self.hold_over(self.project.pattern, tree, added, store);

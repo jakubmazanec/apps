@@ -37,7 +37,7 @@ const PROJECT_HEADER: [(&str, Color); 4] =
 fn three_projects(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
     let mut old = [0; HEADER];
     write_header(&mut old, 0);
-    old[4] = 2;
+    old[4] = 3;
     let (settings, bytes) = settings_at("settings", 1, 5);
     let mut rig = Rig::with_files(
         queue,
@@ -1055,7 +1055,7 @@ fn a_switch_that_can_open_neither_project_opens_a_fresh_one() {
 fn open_does_nothing_on_the_open_or_an_old_project() {
     let mut old = [0; HEADER];
     write_header(&mut old, 0);
-    old[4] = 2;
+    old[4] = 3;
     let mut files = two_projects_files();
     files.push((String::from("projects/4/project"), old.to_vec()));
     let queue = Queue::new();

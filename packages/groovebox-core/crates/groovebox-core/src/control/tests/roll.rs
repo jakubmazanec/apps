@@ -4,6 +4,7 @@ use super::library::converted_with;
 use super::pattern::{count, entered, fill_until, notes_in, put, versions};
 use super::timing::{choose, on_bars, playing_4_bars};
 use super::*;
+use crate::extras::Extras;
 use crate::palette::{SHOWN_BAR, sound_color};
 use crate::param::ROOT_NOTE;
 use crate::project::pool::{Engine, Sample};
@@ -1014,6 +1015,7 @@ fn ok_on_an_empty_roll_cell_adds_a_note_at_its_pitch() {
         pitch: 43,
         velocity: 127,
         curve: None,
+        extras: Extras::NEW,
     };
     let notes = notes_in(&rig, rig.control.track_tree());
     assert_eq!(notes.len(), 3);

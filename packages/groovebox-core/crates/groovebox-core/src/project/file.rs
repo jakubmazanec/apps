@@ -729,7 +729,7 @@ mod tests {
 
         let size = write_settings(&settings, &mut out);
 
-        assert_eq!(dump(&out[..size]), "GBOX 1, 1 chunks\nSETS 48\n");
+        assert_eq!(dump(&out[..size]), "GBOX 2, 1 chunks\nSETS 48\n");
         assert_eq!(read_settings(&out[..size]), Ok(settings));
         assert_eq!(DeviceSettings::new().last_project, 0);
         assert_eq!(DeviceSettings::new().next_project, 1);
@@ -746,7 +746,7 @@ mod tests {
         assert_eq!(read_settings(&good[..size - 1]), Err(Bad::Damaged));
         assert_eq!(read_settings(&[]), Err(Bad::Damaged));
         out = good;
-        out[4] = 2;
+        out[4] = 3;
         assert_eq!(read_settings(&out[..size]), Err(Bad::Old));
     }
 
@@ -756,7 +756,7 @@ mod tests {
 
         assert_eq!(
             dump(&pages.concat()),
-            std::string::String::from("GBOX 1, 30 chunks\nPROJ 52\n")
+            std::string::String::from("GBOX 2, 30 chunks\nPROJ 52\n")
                 + &"TRAK 129\n".repeat(4)
                 + &"SLOT 76\n".repeat(24)
                 + "PATS 144\n"

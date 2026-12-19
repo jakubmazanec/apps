@@ -6,6 +6,7 @@ use super::pattern::{count, entered, notes_in, put, ready, versions};
 use super::sample_sounds::{KICK, library, sample_on};
 use super::step_view::on_tracks;
 use super::*;
+use crate::extras::Extras;
 use crate::format::HEADER;
 use crate::library::wav::{self, Encoding};
 use crate::param::{DELAY_TIME, END, MASTER_LEVEL, SWING};
@@ -313,7 +314,7 @@ fn the_opening_lists_every_project() {
 fn an_old_project_is_marked() {
     let queue = Queue::new();
     let mut files = saved(&two_patterns(&queue), 3);
-    file(&mut files, "projects/3/project")[4] = 2;
+    file(&mut files, "projects/3/project")[4] = 3;
     let queue = Queue::new();
     let mut rig = holding(&queue, &files);
 
@@ -321,6 +322,19 @@ fn an_old_project_is_marked() {
 
     assert_eq!(rig.control.projects.get(1), (3, true));
     assert_eq!(listed_projects(&rig), [(1, false), (3, true)]);
+}
+
+#[test]
+fn a_project_saved_in_format_1_shows_as_old() {
+    let queue = Queue::new();
+    let mut files = saved(&two_patterns(&queue), 3);
+    file(&mut files, "projects/3/project")[4] = 1;
+    let queue = Queue::new();
+    let mut rig = holding(&queue, &files);
+
+    rig.open();
+
+    assert_eq!(rig.control.projects.get(1), (3, true));
 }
 
 #[test]
@@ -685,7 +699,7 @@ fn an_old_project_cannot_be_opened() {
     let good = file(&mut files, "projects/3/project").clone();
     // Its `.prev` is not opened over a file a newer version wrote.
     files.push((String::from("projects/3/project.prev"), good));
-    file(&mut files, "projects/3/project")[4] = 2;
+    file(&mut files, "projects/3/project")[4] = 3;
     let queue = Queue::new();
     let mut rig = holding(&queue, &files);
 
@@ -839,6 +853,51 @@ fn a_note_the_note_memory_cannot_hold_damages_its_file() {
     assert!(stored_in(&rig, "projects/3/").contains(&"projects/3/pattern-1.damaged"));
     assert_eq!(rig.control.project.patterns[0].tracks, [Tree(None); 4]);
     assert_eq!(ready(&rig), NOTE_BLOCKS);
+}
+
+#[test]
+fn a_note_with_an_unknown_condition_or_shape_makes_its_pattern_file_damaged() {
+    for extras in [
+        Extras {
+            condition: 41,
+            ..Extras::NEW
+        },
+        Extras {
+            shape: 3,
+            ..Extras::NEW
+        },
+    ] {
+        let queue = Queue::new();
+        let mut source = Rig::new(&queue);
+        let synth = source.synth_on(0);
+        put(
+            &mut source,
+            0,
+            0,
+            &[
+                entered(0, synth, 60),
+                Note {
+                    extras,
+                    ..entered(4, synth, 60)
+                },
+            ],
+        );
+        let mut files = saved(&source, 3);
+        files.push(settings_at("settings", 3, 4));
+        let queue = Queue::new();
+        let mut rig = holding(&queue, &files);
+
+        rig.open();
+
+        assert_eq!(
+            said(&rig),
+            Some(("Pattern 1 damaged", RECORD)),
+            "{extras:?}"
+        );
+        assert!(stored_in(&rig, "projects/3/").contains(&"projects/3/pattern-1.damaged"));
+        assert_eq!(rig.control.project.patterns[0].tracks, [Tree(None); 4]);
+        assert_eq!(ready(&rig), NOTE_BLOCKS);
+    }
 }
 
 #[test]

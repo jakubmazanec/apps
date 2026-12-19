@@ -307,6 +307,7 @@ impl NoteReader<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::extras::Extras;
 
     /// Makes `block` an index block of `children`, each held by it.
     fn index(store: &mut Store<'_>, block: Block, children: &[Block]) {
@@ -480,6 +481,7 @@ mod tests {
             pitch: 60,
             velocity: 127,
             curve: Some(c),
+            extras: Extras::NEW,
         };
         assert_eq!(store.children(c).count(), 0);
 

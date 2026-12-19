@@ -421,6 +421,7 @@ fn splice(work: &mut [u8], at: usize, gone: usize, new: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::extras::Extras;
     use crate::store::curve::Curve;
     use crate::store::{NOTE_BLOCKS, NoteRam};
     use std::vec::Vec;
@@ -446,6 +447,7 @@ mod tests {
             pitch,
             velocity: 127,
             curve: None,
+            extras: Extras::NEW,
         }
     }
 

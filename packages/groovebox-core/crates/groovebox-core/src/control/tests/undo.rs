@@ -8,6 +8,7 @@ use super::pool::asking;
 use super::sample_sounds::library;
 use super::timing::{SYN_1, THREE_FOUR, bar_at, bars_page, choose, meter, on_bars, playing_4_bars};
 use super::*;
+use crate::extras::Extras;
 use crate::project::FOUR_FOUR;
 use crate::store::Tree;
 use crate::store::note::Note;
@@ -69,6 +70,7 @@ fn played(place: u16, length: u32, sound: SoundNumber) -> Note {
         pitch: 60,
         velocity: 100,
         curve: None,
+        extras: Extras::NEW,
     }
 }
 
