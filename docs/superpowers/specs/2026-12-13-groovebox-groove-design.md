@@ -310,9 +310,17 @@ My proposals, approved:
 - **A percentage** gives each note a fresh random choice every time through.
 - **A note with several hits and a Condition** plays all of its hits or none.
 
+My calls: time 1 is the pass PLAY starts, from whatever bar, and the first pass after a switch; the
+count goes up each time the music plays on from the pattern's end into bar 1, a shorter length
+wrapping at a bar line included; a jump leaves it, wherever it lands.
+
+**A chord with a chance (owner's choice, 2026-12-19):** each note tosses its own coin, so a chord at
+50% sometimes plays only some of its notes.
+
 **How it looks (owner's choice):** on STEP and ROLL a note whose CONDITION is not Always has a block
 7 px tall instead of 11, centred in its row, in its usual grey. A chord's digit still fits on it,
-and the ratchet comb gets shorter teeth.
+and the ratchet comb gets shorter teeth. My call: a STEP cell is 7 px tall only when every note it
+shows has a condition.
 
 Rejected: a chance alone or pass conditions alone; a checkered block (the chord digit would not
 read), a dotted line under the block (easy to miss) or no mark.
@@ -328,6 +336,11 @@ read), a dotted line under the block (easy to miss) or no mark.
   equal steps from a quarter of the note's velocity up to all of it; Falling, the other way
   (approved proposal for the steps). With 1 hit SHAPE shows "–" and does nothing.
 - **Swing moves only the first hit (approved proposal);** the others keep even spacing after it.
+
+My calls: the hits split the note as heard, from its swung start to its swung end, so notes that
+touched still touch; each lasts a sample at the least. They are fixed when the note starts, as its
+end is. Rising rounds half up and gives at least 1. A muted track or an erase stops the hits still
+to come; the one sounding plays to its end.
 
 **How it looks (owner's choice):** on STEP the note's block becomes a comb: 1 px gaps split it into
 2 teeth for 2 hits and 3 teeth for 3 or more. On ROLL, where a note is drawn at its real length, the
@@ -351,6 +364,10 @@ the grid would change every ratchet); no SHAPE.
 - My call: a nudge stops at the pattern's first and last tick and hops over a taken tick, as
   POSITION hops over a taken spot (Workflow B).
 
+My calls: a click hops over taken ticks, counting only free ones; NUDGE and POSITION each count only
+their own moves, so a nudge leaves POSITION at "+0"; the panel's cell keeps its grid step and the
+cursor stays.
+
 Rejected: a note belonging to its nearest step (it would change how STEP, the step lights, taps,
 erasing and copying find notes, and draw notes left of their cell).
 
@@ -364,6 +381,13 @@ erasing and copying find notes, and draw notes left of their cell).
 - **The NOTE panel** (OK on a cell) gets the same two pages, flipped with PAGE.
 - **New notes,** step-entered or recorded, start at Always, 1 hit and Flat (approved proposal).
   Copying, pasting and undo carry these settings with the notes.
+
+**Differing values (owner's choice, 2026-12-19):** CONDITION, RATCHET and SHAPE move every held note
+by the same number of places, each stopping at its list's ends, as VELOCITY does.
+
+My calls: PAGE flips the strip at its press; the page used last is shared by the strip and the
+panel; SHAPE shows "–" while every held note has 1 hit; − and + nudge on every screen while the
+strip shows for held steps, whichever page it shows.
 
 Rejected: each encoder's push swapping its cell between two values (pairs nobody can guess); a
 gesture per extra, such as hold step + REPEAT taps for hits (CONDITION would end up in the panel
@@ -430,6 +454,9 @@ This reverses Workflow B's rejection of tap tempo, as the version 2 overview dec
   has 6 spare: the place's bit 15, the length's bit 31, the curve's bits 14 and 15, and the top bits
   of pitch and velocity. The plans try to keep a note at 16 bytes by narrowing fields wider than
   needed, and ask the owner before a note grows, since bigger notes mean fewer fit in note memory.
+  Built in plan 5: the length keeps 21 bits, as a pattern note never reaches 2^21 ticks, and its
+  word's other 11 bits hold CONDITION, the hits less 1 and SHAPE; a note stays 16 bytes. The format
+  became version 2 (owner's choice, 2026-12-19).
 - **Working memory** may need raising; the owner is asked with real numbers once the plans know
   them.
 

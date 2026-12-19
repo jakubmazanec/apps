@@ -51,24 +51,24 @@ others.
 
 The sections below mark which points the owner chose.
 
-| Topic          | Decision                                                                                                 |
-| -------------- | -------------------------------------------------------------------------------------------------------- |
-| Version 1      | One shared length and a fixed loop; many features come later (see "Scope")                               |
-| Pattern        | Its notes and its length; everything else belongs to the project                                         |
-| Patterns       | Up to 999; 1–16 always exist and switch with SHIFT + step; a switch waits for the end of the pattern     |
-| Time signature | 1 to 16 over 4 or 8, per project; a pattern is a whole number of bars                                    |
-| Step buttons   | One bar of sixteenths for the selected sound; a long bar continues on a short second page                |
-| Grid           | Each track's: step entry, quantize and later note repeat and the arpeggiator; a new track is at 1/16     |
-| Tempo          | Per project, 30 to 300 BPM; holding TEMPO shows the timing strip, a tap turns the metronome on or off    |
-| STEP and ROLL  | One scrolling view at a fixed scale for each grid; rows are sounds on STEP and pitches on ROLL           |
-| Cursor         | A cell; OK adds a note or opens the NOTE panel, CANCEL removes                                           |
-| Editing        | Hold a step for the NOTE strip: pitch, velocity, length and position                                     |
-| Recording      | REC drops in and out while playing and arms when stopped; overdub; quantize to the nearest grid position |
-| Undo           | One level of undo and redo with SHIFT + CANCEL                                                           |
-| Erasing        | CANCEL held with a pad or a track button                                                                 |
-| Copying        | A new COPY button copies notes, never sounds; SHIFT + COPY pastes; whole patterns only on PATTERN        |
-| PATTERN screen | MENU + 9: timing, bars and the pattern list                                                              |
-| Buttons        | A button with a hold function acts when you let go; the others when pressed                              |
+| Topic          | Decision                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Version 1      | One shared length and a fixed loop; many features come later (see "Scope")                                                     |
+| Pattern        | Its notes and its length; everything else belongs to the project                                                               |
+| Patterns       | Up to 999; 1–16 always exist and switch with SHIFT + step; a switch waits for the end of the pattern                           |
+| Time signature | 1 to 16 over 4 or 8, per project; a pattern is a whole number of bars                                                          |
+| Step buttons   | One bar of sixteenths for the selected sound; a long bar continues on a short second page                                      |
+| Grid           | Each track's: step entry, quantize and later note repeat and the arpeggiator; a new track is at 1/16                           |
+| Tempo          | Per project, 30 to 300 BPM; holding TEMPO shows the timing strip, a tap turns the metronome on or off                          |
+| STEP and ROLL  | One scrolling view at a fixed scale for each grid; rows are sounds on STEP and pitches on ROLL                                 |
+| Cursor         | A cell; OK adds a note or opens the NOTE panel, CANCEL removes                                                                 |
+| Editing        | Hold a step for the NOTE strip: pitch, velocity, length and position, and on PAGE condition, ratchet, shape and nudge (Groove) |
+| Recording      | REC drops in and out while playing and arms when stopped; overdub; quantize to the nearest grid position                       |
+| Undo           | One level of undo and redo with SHIFT + CANCEL                                                                                 |
+| Erasing        | CANCEL held with a pad or a track button                                                                                       |
+| Copying        | A new COPY button copies notes, never sounds; SHIFT + COPY pastes; whole patterns only on PATTERN                              |
+| PATTERN screen | MENU + 9: timing, bars and the pattern list                                                                                    |
+| Buttons        | A button with a hold function acts when you let go; the others when pressed                                                    |
 
 ## Scope
 
@@ -86,7 +86,6 @@ in it may get in their way.
 - **Per-track lengths** (polymeter), as a setting.
 - **Growing while recording,** as a setting that chooses between growing and a fixed loop. When a
   pattern grows and how growing ends is designed with it.
-- **Step extras:** probability or conditions, ratchets and micro-timing.
 - **When a pattern switch happens:** at once or at the end of the pattern, as a choice.
 - **Scales and chords** in KEYS mode.
 - **Note repeat and an arpeggiator,** at the grid's rate.
@@ -643,9 +642,7 @@ go brings back what the strip showed before.
   beat at 1/16, turning step 1's kick right takes it to steps 2, 3, 4, then 6, and POSITION reads
   "+5". The clicks left once no free position is left before the pattern's first or last grid step
   do nothing **(owner's choice, 2026-12-15)**. Held steps whose ticks overlap edit a shared note
-  once **(my call)**. Finer positions belong to micro-timing, which comes later, so in version 1 a
-  note's time is set by hand only on the grid. Times off the grid come only from recording with
-  quantize off.
+  once **(my call)**. Finer positions come from NUDGE (Groove) and from recording with quantize off.
 - **Several notes,** such as a chord, several notes in one sixteenth or several held steps, change
   by the same amount. Values that differ show as a range, as on Push and Maschine: the lowest and
   the highest joined by an en dash, such as "C3–E3", "60–100", "1/16–1/8" and "−1–+2" **(my call)**.
@@ -660,6 +657,28 @@ go brings back what the strip showed before.
   and pitch at the same start. Putting new notes in (recording, paste) overwrites the place you put
   them; changing a note you hold never deletes another note **(owner's choice, 2026-12-15)**. A turn
   that does not fit in memory changes nothing and shows NOT ENOUGH MEMORY (Project model).
+
+**The second page (Groove).** While the strip shows for held steps, a tap of PAGE flips it from
+PITCH, VELOCITY, LENGTH and POSITION to CONDITION, RATCHET, SHAPE and NUDGE, or back. The press is
+taken: no page tiles show, and steps pressed meanwhile join the held ones. The page used last is
+shared with the NOTE panel and is not saved, so the next held step or panel opens on it. CONDITION,
+RATCHET and SHAPE move every held note by the same number of places, one place a click, SHIFT too,
+each note stopping at its own end of its list **(owner's choice, 2026-12-19)**: held notes at Always
+and 1:2 turned one click right become 1:2 and 2:2, and making them equal takes a turn to an end
+first, as for VELOCITY. A turn that changes nothing does nothing. Values that differ show as a range
+from the lowest to the highest in the list, joined by an en dash: "Always–1:2", "2–4",
+"Flat–Rising". SHAPE shows "–" while every held note has 1 hit, and a turn of it then does nothing;
+otherwise it shows the shapes of the notes with more than 1 hit, and a turn moves every held note's.
+NUDGE moves the held notes 10 ticks a click and 1 with SHIFT, and so do − and + while the strip
+shows for held steps, whichever page it shows and on every screen, repeating while held. The notes
+move together through the pattern's ticks, across bar lines too, and stop where the earliest reaches
+the pattern's first tick or the latest its last. A click hops over every tick where a held note
+would land on another note of its sound and pitch, counting only free ticks. A held step's place
+moves by the same ticks, never before tick 0, so its 480 ticks keep holding its notes. As the edit
+follows the note, NUDGE reads the ticks it moved the notes since the step went down and POSITION the
+grid steps it moved them, so a nudge alone leaves POSITION "+0"; several held steps pressed apart
+show a range, and each turn counts from where the notes lay before the edit's first turn, as for
+POSITION.
 
 Rejected: holding a step and pressing a later one to set the length (OP-XY, Deluge, Hapax). It
 clashes with holding several steps, and LENGTH covers it.
@@ -689,31 +708,35 @@ clashes with holding several steps, and LENGTH covers it.
 ### The NOTE panel
 
 - A second level like a picker, drawn over the main area of STEP or ROLL. It lists PITCH, VELOCITY,
-  LENGTH and POSITION for the cell's notes, and opens on PITCH. Arrows, − and + held when it opens
-  stop repeating.
+  LENGTH and POSITION, and on its second page CONDITION, RATCHET, SHAPE and NUDGE (Groove), for the
+  cell's notes. It opens on the page used last, its cursor on that page's first item. Arrows, −
+  and + held when it opens stop repeating.
 - **Opening it stops following (owner's choice),** as moving the cursor into another bar does. The
   cursor takes the cell as it showed, and the cell, the view and the step buttons stay on that bar
   while the music plays on. While the panel is open the bar shown ignores following, so PLAY or
   SHIFT + PLAY act on the music as usual and the following they turn on takes the view once the
   panel is closed.
-- Up and down move between the items and stop at PITCH and POSITION; SHIFT + up or down, left and
-  right do nothing, since the panel is a page of one column. − and + change the item by one click, a
-  fine one while SHIFT is held, and repeat while held. While the panel is open the encoders hold its
-  four items, so a turn changes its item and puts the panel's cursor on it, and the strip shows
-  them. The panel is a page of four, not a picker, which is why the encoders work here and not in a
-  picker. OK and an encoder's push do nothing, as on the NOTE strip's items.
+- Up and down move between the items and stop at the page's first and last item; SHIFT + up or down,
+  left and right do nothing, since the panel is a page of one column. PAGE flips the panel's page
+  and the cursor keeps its row. − and + change the item by one click, a fine one while SHIFT is
+  held, and repeat while held. While the panel is open the encoders hold its four items, so a turn
+  changes its item and puts the panel's cursor on it, and the strip shows them. The panel is a page
+  of four, not a picker, which is why the encoders work here and not in a picker. OK and an
+  encoder's push do nothing, as on the NOTE strip's items.
 - A tap of CANCEL closes it and the cursor stays on the cell. SHIFT + CANCEL does nothing.
 - Apart from the controls described here, the panel follows the rule for an open picker (Workflow
   A): the music carries on; PLAY, STOP, REC, SHIFT + T1–T4 and the volume act; pads and keys sound
-  and are recorded but do not select or move anything; and T1–T4, MENU, PAGE, ROLL, PADS/KEYS,
-  TEMPO, COPY and the step buttons do nothing until the panel is closed.
+  and are recorded but do not select or move anything; and T1–T4, MENU, ROLL, PADS/KEYS, TEMPO, COPY
+  and the step buttons do nothing until the panel is closed.
 - Its values are the NOTE strip's, with the same ranges, clicks and stops, and POSITION counts in
-  grid steps from the cell the panel opened on, "+0" at first. The panel stands for the cell its
-  notes moved to, as the edit follows the note: POSITION moves the cursor with them, the view
-  scrolling to keep it in sight, and on ROLL PITCH moves the row with them, so every turn edits the
-  same notes. As on the NOTE strip, those are the notes the cell holds at the first turn, and notes
-  they pass never join, until the panel closes **(owner's choice, 2026-12-15)**. While the panel is
-  open the held steps do not count, and a pad hit does not edit the notes.
+  grid steps from the cell the panel opened on, "+0" at first; NUDGE counts ticks the same way
+  (Groove). The panel stands for the cell its notes moved to, as the edit follows the note: POSITION
+  moves the cursor with them, the view scrolling to keep it in sight, on ROLL PITCH moves the row
+  with them, and NUDGE leaves the cursor, the panel's cell keeping its grid step and adding its
+  nudge to it (Groove), so every turn edits the same notes. As on the NOTE strip, those are the
+  notes the cell holds at the first turn, and notes they pass never join, until the panel closes
+  **(owner's choice, 2026-12-15)**. While the panel is open the held steps do not count, and a pad
+  hit does not edit the notes.
 - On ROLL a cell is one pitch, so this is how a single note of a chord is edited.
 - It is the screen route for a note's values; a held step is the fast route.
 
@@ -1184,6 +1207,8 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | PAGE held + step n        | Show page n of the current screen                                                                                                                                                                                            |
 | SHIFT + step n            | Switch to pattern n, 1 to 16                                                                                                                                                                                                 |
 | Step buttons              | The selected sound's sixteenths in the cursor's bar: a tap on an unlit step adds a note, a short tap on a lit step removes its notes, a hold shows the NOTE strip, a hold + pads or keys adds or removes that sound or chord |
+| Held step + − or +        | Nudge its notes 10 ticks, 1 with SHIFT (Groove)                                                                                                                                                                              |
+| Held step + PAGE          | Flip the NOTE strip to Condition, Ratchet, Shape and Nudge (Groove)                                                                                                                                                          |
 | Arrows                    | Move the cursor; on STEP and ROLL one grid step left or right, one lane or semitone up or down, and the view scrolls                                                                                                         |
 | SHIFT + left, right       | Jump the cursor a page; into another bar, that stops following                                                                                                                                                               |
 | SHIFT + up, down          | Jump the cursor 12 rows                                                                                                                                                                                                      |

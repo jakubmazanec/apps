@@ -111,10 +111,11 @@ undo keep it), its note count and the notes of the four tracks. A project lists 
 
 **A note:** its bar, its place in the bar in ticks, its length in ticks, its pitch (0 to 127, MIDI's
 range, with KEYS mode's C0 to B8 inside it; C4 is 60), its velocity (0 to 127, what pads and MIDI
-deliver **(my call)**), its sound's number, and its pressure curve or none. A few spare bits are
-reserved for the features that come later (hidden notes, conditions, micro-timing), so adding them
-changes no note's size. Storing bar and place rather than a tick from the pattern's start is what
-Workflow B asks for hidden notes, and it means a signature change moves no note.
+deliver **(my call)**), its sound's number, its pressure curve or none, and its CONDITION, RATCHET
+and SHAPE (Groove). A few spare bits are reserved for the features that come later (hidden notes),
+so adding them changes no note's size: the place's bit 15, the curve's bits 14 and 15 and the top
+bits of pitch and velocity are left. Storing bar and place rather than a tick from the pattern's
+start is what Workflow B asks for hidden notes, and it means a signature change moves no note.
 
 **Samples** belong to the library, never to a project. A project only points at them, and a copy of
 a project points at the same files. The library is in RAM whichever project is open, so a project
@@ -645,17 +646,19 @@ A file is a header (a magic word, the format version, the chunk count) and chunk
 the content padded to four bytes and a CRC-32 of its own, which covers the tag, the length and the
 content. An unknown tag is skipped. A file of another version is OLD; a wrong magic word, a file too
 short or a wrong CRC is damaged. A damaged chunk fails a project, settings or pattern file as a
-whole; in the view file it takes its defaults, so a broken view chunk never empties a pattern.
+whole; in the view file it takes its defaults, so a broken view chunk never empties a pattern. The
+format is version 2 since Groove, so a project saved before it is OLD (owner's choice, 2026-12-19).
 
 Records are fixed-size and little-endian: a note is 16 bytes, bar and place 16-bit (a place runs to
-65,535 ticks; a 16/4 bar needs 30,720), length 32-bit; a note's curve points follow the note in its
-track's chunk, as the reader needs them before it inserts the note; strings are capped at 255 bytes
-for paths and 64 for names. Parameters are "ID = number" pairs nested in a chunk per sound and per
-effect slot, so every pair's owner is unambiguous; list choices are saved by a permanent key, never
-by the label, which stays free to change (a Foundation clarification). Notes are written in key
-order, so a file depends on the notes alone and the drift tests can fingerprint it. A sound's
-fingerprint is not written in part 1: only part 2's search for moved files reads it, and part 2
-changes the format anyway (see "Later, with the companion").
+65,535 ticks; a 16/4 bar needs 30,720), length in a 32-bit word's low 21 bits, CONDITION, the hits
+less 1 and SHAPE in its top 11; a note's curve points follow the note in its track's chunk, as the
+reader needs them before it inserts the note; strings are capped at 255 bytes for paths and 64 for
+names. Parameters are "ID = number" pairs nested in a chunk per sound and per effect slot, so every
+pair's owner is unambiguous; list choices are saved by a permanent key, never by the label, which
+stays free to change (a Foundation clarification). Notes are written in key order, so a file depends
+on the notes alone and the drift tests can fingerprint it. A sound's fingerprint is not written in
+part 1: only part 2's search for moved files reads it, and part 2 changes the format anyway (see
+"Later, with the companion").
 
 One binary format for everything **(my call)**; the test build, which has a standard library, gets a
 dump tool that prints any file as text for inspection and diffing. A text format for the small files

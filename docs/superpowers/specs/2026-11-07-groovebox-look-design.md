@@ -257,7 +257,13 @@ REPEAT is held are the same cells with other items. Where the held notes differ,
 is a range: the lowest and the highest joined by an en dash, such as "C3–E3", "60–100", "1/16–1/8"
 and "−1–+2", the minus being the signed values' minus sign. The bar under a single Pitch or Velocity
 fills by its value out of 127; under a range, under Length and under Position it is the bare track
-(`note-strip.png`).
+(`note-strip.png`). The NOTE strip's second page (Groove) holds Condition, Ratchet, Shape and Nudge.
+Condition reads "Always", "3:4" or "50%", Ratchet the number of hits, Shape "Flat", "Rising" or
+"Falling" and Nudge a signed count of ticks, as Position reads grid steps: "+0", "+30", "−10". Where
+the held notes differ, the range runs from the lowest to the highest in the list: "Always–1:2",
+"2–4", "Flat–Rising". Shape reads "–" while every held note has 1 hit, and otherwise shows the
+shapes of the notes with more than 1 hit. The bar under Ratchet fills by its hits out of 8 when the
+held notes agree; under the others it is the bare track.
 
 ![STEP while a step is held](./2026-11-07-groovebox-look/note-strip.png)
 ![STEP while TEMPO is held](./2026-11-07-groovebox-look/timing-strip.png)
@@ -316,6 +322,12 @@ lights the step before the one aimed at, though it is drawn where it was played,
 drawn left of centre. `step-playing.png`'s left-shifted note is older than this choice, which the
 text overrules.
 
+**Conditions and ratchets (Groove).** A note with a condition has a block 7 px tall on rows 3 to 9;
+a cell of several notes only when all have one. A single note with hits is a comb: column 2 left out
+for 2 hits, columns 1 and 3 for 3 or more, counted from the left of the block's 5 px. The teeth are
+as tall as the block and the tails are unchanged. A cell of several notes shows its digit instead of
+a comb.
+
 **The music** is a 1 px white line. **The cursor** is the orange outline around the cursor's whole
 cell, 1 px outside it. **A region being copied** (COPY held with the arrows, Workflow B) takes the
 cursor's place: the same outline drawn around all its cells, 1 px outside them, on STEP and on ROLL
@@ -350,7 +362,12 @@ right of the line at its start and its last 2 px left of the line at its end, ne
 wide; 11 px tall in the 13 px row, with no tail and no count. It ends just after its last tick, at
 the grid's scale, so a note that runs on into the next bar ends where that bar shows it while one
 that ends with its bar ends there. A note that starts before the first shown cell runs in from the
-grid's left line, and nothing is drawn past the grid's end, as on STEP.
+grid's left line, and nothing is drawn past the grid's end, as on STEP. A note with a condition is
+drawn on its row's rows 3 to 9 (Groove). A ratcheted note's bar breaks where it fits: hit k,
+counting from 1, begins at the pixel of the tick start + k × length / hits, placed as the note's
+first pixel is, and the pixel before it is left out, when every hit keeps at least 1 px; otherwise
+the bar stays whole. At 1/16 a 1/4 note of 4 hits shows four parts, and a 1/16 note of 4 hits stays
+whole.
 
 ![ROLL](./2026-11-07-groovebox-look/roll.png)
 
@@ -397,9 +414,10 @@ grid's left line, and nothing is drawn past the grid's end, as on STEP.
   the cursor on one as an outline around the item; the cell's own outline stays where it shows under
   the box. The items carry no encoder numbers, which belong to a page's items. The bar under a
   single Pitch or Velocity fills by its value out of 127; otherwise it is the bare track, as in the
-  NOTE strip. The strip shows the same four items, since the encoders hold them while the panel is
-  open. `note-panel.png` sits 1 px higher and fills Length's and Position's bars, which this text
-  overrules.
+  NOTE strip. Its second page (Groove), flipped with PAGE, holds Condition, Ratchet, Shape and
+  Nudge, written as on the NOTE strip's second page. The strip shows the same four items, since the
+  encoders hold them while the panel is open. `note-panel.png` sits 1 px higher and fills Length's
+  and Position's bars, which this text overrules.
 
 ![MENU held](./2026-11-07-groovebox-look/menu-held.png)
 ![PAGE held on SOUND](./2026-11-07-groovebox-look/page-held.png)
