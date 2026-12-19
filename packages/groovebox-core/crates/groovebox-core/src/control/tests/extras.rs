@@ -654,3 +654,25 @@ fn extras_travel_with_copy_paste_and_undo() {
     shift_cancel(&mut rig, 700);
     assert_eq!(notes(&rig), [made]);
 }
+
+#[test]
+fn a_pad_lights_only_on_the_times_its_note_plays() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.synth_on(0);
+    // Syn 1's note in step 1 at 1:2, with the empty pad 2 selected.
+    rig.tap(10, Button::Step(0));
+    rig.press(100, Button::Step(0));
+    rig.tap(110, Button::Page);
+    rig.turn(120, 0, 1);
+    rig.let_go(150, Button::Step(0));
+    rig.hit(200, 1, 100);
+    rig.release(210, 1);
+    rig.press(9_600, Button::Play);
+
+    // A pass every 96,000 samples from 9,600, where the note starts.
+    for (pass, lit) in [(0, true), (1, false), (2, true)] {
+        rig.step(9_601 + pass * 96_000);
+        assert_eq!(rig.lit().contains(&pad(0)), lit, "time {}", pass + 1);
+    }
+}

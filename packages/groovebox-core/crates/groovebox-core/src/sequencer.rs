@@ -1,5 +1,5 @@
 use crate::dsp::osc::seed;
-use crate::extras::{Extras, hit_velocity};
+use crate::extras::{Extras, hit_velocity, plays};
 use crate::input::PADS;
 use crate::keys::Chord;
 use crate::message::NoteId;
@@ -209,6 +209,8 @@ pub struct Sequencer {
     waiting_run: Option<Run>,
     /// Stopped, its tick and bar are 0.
     meter: Meter,
+    /// The count of the pass holding the meter's tick, from 1 (S4).
+    times: u32,
     /// Takes over from its tick: none while stopped.
     waiting_meter: Option<Meter>,
     /// Waits in the waiting meter's place when that one takes over: none unless one waits.
@@ -261,6 +263,7 @@ impl Sequencer {
                 bars: 1,
                 signature: FOUR_FOUR,
             },
+            times: 1,
             waiting_meter: None,
             queued_meter: None,
             switch: None,
@@ -301,11 +304,21 @@ impl Sequencer {
     /// of the run is the start of bar 0; with it the beats start at the run's tick and the pattern
     /// one bar later, at bar `run.tick / bar_ticks` (S4). A waiting switch is dropped and the
     /// queued trees are kept (S5). Each repeat's next step is the first grid position whose sample
-    /// comes after its last step's (S7), and the run's tempo is the latest (S8).
+    /// comes after its last step's (S7), and the run's tempo is the latest (S8). The run starts
+    /// time 1 through, or a jump goes on with the time of the last tick played at its anchor,
+    /// advanced to or not (S4).
     pub fn play(&mut self, run: Run, count_in: bool, notes: &NoteReader<'_>) {
         // shortcut: an erase let go less than `EDIT_LEAD` before a jump keeps its sound silent in
         // the new run until its `until`, so a note its removal does not take can be silent once;
         // drop ended entries at `play` if that is heard
+        // shortcut: a switch or a meter due between the audio part's last advance and a jump's
+        // anchor is not counted there, so the parts can count that time apart; take them first if
+        // that is heard
+        let times = if self.run.is_some() {
+            self.times_at(self.tick_at(run.anchor))
+        } else {
+            1
+        };
         self.run = Some(run);
         self.tempo = run.tempo;
         for repeat in self.repeats.iter_mut().flatten() {
@@ -333,6 +346,7 @@ impl Sequencer {
             ..latest
         };
         self.take(meter, run.tick.max(meter.tick), notes);
+        self.times = times;
         self.previous = None;
         if count_in {
             self.beat = run.tick;
@@ -725,11 +739,12 @@ impl Sequencer {
     /// with the top bit set (S24); a full table first ends the note that ends soonest. A muted
     /// track's notes only pass (`mute`), and so do those of a running erase and those of an ended
     /// one due before its `until`, which goes once its `until` is at or before the sample advanced
-    /// to (S12). The repeats' steps come too, playing or stopped, each after the rest at its
-    /// sample and in `RepeatId` order (S10). A ratcheted note's first hit is its start, and its
-    /// later hits come at the samples split from its start to its end as heard when it started,
-    /// each a start of its own on its track before the track's pattern note; one that would only
-    /// pass drops the note's later hits (S6, S8).
+    /// to (S12), and those whose condition does not play on the time through of their tick (S5).
+    /// The repeats' steps come too, playing or stopped, each after the rest at its sample and in
+    /// `RepeatId` order (S10). A ratcheted note's first hit is its start, and its later hits come
+    /// at the samples split from its start to its end as heard when it started, each a start of its
+    /// own on its track before the track's pattern note; one that would only pass drops the note's
+    /// later hits (S6, S8).
     pub fn advance(&mut self, until: u64, notes: &NoteReader<'_>, mut out: impl FnMut(Event)) {
         let run = self.run;
         loop {
@@ -770,6 +785,7 @@ impl Sequencer {
                 self.switch = None;
                 self.queued_meter = None;
                 self.take(switch, switch.tick, notes);
+                self.times = 1;
                 continue;
             }
             if let Some(meter) = self.waiting_meter.filter(due) {
@@ -837,7 +853,19 @@ impl Sequencer {
                 (_, Some((sample, t, tick, straight, note, timing)), _)
                     if sample <= until && before_step(sample) =>
                 {
-                    if !self.silent(t, note.sound, note.pitch, sample) {
+                    let times = self.times + self.tracks[t].pass as u32;
+                    if !self.silent(t, note.sound, note.pitch, sample)
+                        && plays(
+                            note.extras.condition,
+                            times,
+                            seed(
+                                seed(times ^ ((u32::from(note.bar) << 15) + u32::from(note.place)))
+                                    ^ note.sound.0.wrapping_mul(128)
+                                    ^ u32::from(note.pitch)
+                                    ^ (t as u32) << 29,
+                            ) % 100,
+                        )
+                    {
                         let hits = Hits {
                             track: t as u8,
                             sound: note.sound,
@@ -1145,8 +1173,12 @@ impl Sequencer {
     }
 
     /// `meter` takes over and the queued meter waits in place of the waiting one; the tracks and
-    /// the beats go on from tick `from`, the meter's tick or later.
+    /// the beats go on from tick `from`, the meter's tick or later. One after the meter in force's
+    /// tick carries the count of times through on, adding 1 when it starts at bar 0 (S4).
     fn take(&mut self, meter: Meter, from: u64, notes: &NoteReader<'_>) {
+        if meter.tick > self.meter.tick {
+            self.times = self.times_at(meter.tick - 1) + u32::from(meter.bar == 0);
+        }
         self.previous = Some(self.meter);
         self.meter = meter;
         self.waiting_meter = self.queued_meter.take();
@@ -1154,6 +1186,12 @@ impl Sequencer {
         for track in 0..self.tracks.len() {
             self.seek(track, from, notes);
         }
+    }
+
+    /// The count of times through of the pass holding `tick` under the meter in force, the
+    /// count-in's being that of the pattern's start (S4).
+    fn times_at(&self, tick: u64) -> u32 {
+        self.times + self.meter.locate(tick.max(self.meter.tick)).0 as u32
     }
 
     /// Puts track `t` at its first note heard at tick `from` or later, the meter's tick or later
@@ -1564,6 +1602,19 @@ mod tests {
             self.repeated(until)
                 .into_iter()
                 .map(|(sample, note)| (sample, note.pitch))
+                .collect()
+        }
+
+        /// The pitches started in each of the first `passes` passes of a pattern of 1 bar of 4/4,
+        /// a pass every 96,000 samples from sample 0.
+        fn played(&mut self, passes: u32) -> Vec<Vec<u8>> {
+            (1..=u64::from(passes))
+                .map(|pass| {
+                    self.starts(pass * 96_000 - 1)
+                        .into_iter()
+                        .map(|(_, _, pitch, _)| pitch)
+                        .collect()
+                })
                 .collect()
         }
     }
@@ -4098,5 +4149,190 @@ mod tests {
         };
         assert_eq!(count(1), [128, 128 * 7]);
         assert_eq!(count(2), [1, 0]);
+    }
+
+    /// `step(0)` at `pitch` of CONDITION `condition`.
+    fn conditioned(pitch: u8, condition: u8) -> Note {
+        Note {
+            pitch,
+            extras: Extras {
+                condition,
+                ..Extras::NEW
+            },
+            ..step(0)
+        }
+    }
+
+    #[test]
+    fn a_b_plays_on_time_a_of_every_b() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(
+            &ram,
+            [(60, 0), (61, 1), (62, 4), (63, 9)].map(|(pitch, key)| conditioned(pitch, key)),
+        );
+
+        // Always, 1:2, 2:3 and 4:4.
+        let played: [&[u8]; 8] = [
+            &[60, 61],
+            &[60, 62],
+            &[60, 61],
+            &[60, 63],
+            &[60, 61, 62],
+            &[60],
+            &[60, 61],
+            &[60, 62, 63],
+        ];
+        assert_eq!(rig.played(8), played);
+    }
+
+    #[test]
+    fn a_chance_plays_about_its_share_and_the_same_every_replay() {
+        let notes = [conditioned(60, 38), conditioned(61, 40)];
+        let ram = NoteRam::boxed();
+        let played = Rig::new(&ram, notes).played(1_000);
+        let times = |pitch| played.iter().filter(|pass| pass.contains(&pitch)).count();
+
+        // 50% and 10%.
+        assert!((400..=600).contains(&times(60)), "{}", times(60));
+        assert!((50..=150).contains(&times(61)), "{}", times(61));
+        let ram = NoteRam::boxed();
+        assert_eq!(Rig::new(&ram, notes).played(1_000), played);
+    }
+
+    #[test]
+    fn each_note_of_a_chord_tosses_its_own_coin() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [60, 64, 67].map(|pitch| conditioned(pitch, 38)));
+
+        assert!(
+            rig.played(100)
+                .iter()
+                .any(|pass| !pass.is_empty() && pass.len() < 3)
+        );
+    }
+
+    #[test]
+    fn a_skipped_note_takes_no_number_and_plays_no_hit() {
+        let ratcheted = ratchet(0, 480, 4, 0);
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(
+            &ram,
+            [Note {
+                extras: Extras {
+                    condition: 1,
+                    ..ratcheted.extras
+                },
+                ..ratcheted
+            }],
+        );
+        // The numbers of the starts and the hits by `until`, without the top bit.
+        let mut numbers = |until| -> Vec<u32> {
+            rig.events(until)
+                .into_iter()
+                .filter_map(|event| match event {
+                    Event::Start { id, .. } | Event::Hit { id, .. } => Some(id.0 - 0x8000_0000),
+                    Event::End(_) | Event::Beat { .. } | Event::Repeated { .. } => None,
+                })
+                .collect()
+        };
+
+        assert_eq!(numbers(95_999), [0, 1, 2, 3]);
+        assert_eq!(numbers(191_999), []);
+        assert_eq!(numbers(287_999), [4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn a_jump_keeps_the_count() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(&ram, FOUR_BARS, [conditioned(60, 1)]);
+        let jump = |rig: &mut Rig<'_>, anchor| {
+            rig.sequencer.play(Run { anchor, ..RUN }, false, &rig.notes);
+        };
+
+        assert_eq!(rig.starts(0), [(0, 1, 60, 0)]);
+        // From bar 2 of time 1 to tick 0, a pass every 384,000 samples from there.
+        assert_eq!(rig.starts(200_000), []);
+        jump(&mut rig, 200_000);
+        assert_eq!(rig.starts(200_000), [(0, 1, 60, 0)]);
+        assert_eq!(rig.starts(584_000), []);
+        assert_eq!(rig.starts(968_000), [(0, 1, 60, 0)]);
+        // From bar 2 of time 4, which it keeps.
+        assert_eq!(rig.starts(1_552_000), []);
+        jump(&mut rig, 1_552_000);
+        assert_eq!(rig.starts(1_552_000), []);
+        assert_eq!(rig.starts(1_936_000), [(0, 1, 60, 0)]);
+        // Given before the loop point ahead of its press was advanced to, as the audio part gets
+        // it at a chunk's start, it keeps the time of the press, time 6.
+        assert_eq!(rig.starts(2_319_999), []);
+        jump(&mut rig, 2_320_100);
+        assert_eq!(rig.starts(2_320_100), []);
+    }
+
+    #[test]
+    fn stop_then_play_counts_from_1() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [conditioned(60, 1)]);
+        let played: [&[u8]; 2] = [&[60], &[]];
+        assert_eq!(rig.played(2), played);
+
+        rig.sequencer.stop(|_| {});
+        rig.sequencer.play(
+            Run {
+                anchor: 200_000,
+                ..RUN
+            },
+            false,
+            &rig.notes,
+        );
+
+        assert_eq!(rig.starts(200_000), [(0, 1, 60, 0)]);
+    }
+
+    #[test]
+    fn a_switch_counts_from_1() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [conditioned(60, 1)]);
+
+        queued(&mut rig, [conditioned(60, 1)]);
+        rig.sequencer.queue(Some(Meter {
+            tick: 7_680,
+            bars: 1,
+            ..FOUR_BARS
+        }));
+
+        let played: [&[u8]; 3] = [&[60], &[60], &[]];
+        assert_eq!(rig.played(3), played);
+    }
+
+    #[test]
+    fn a_shorter_length_counts_its_wrap_as_the_next_time() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(&ram, FOUR_BARS, [conditioned(60, 1)]);
+        // In bar index 1.
+        assert_eq!(rig.starts(100_000), [(0, 1, 60, 0)]);
+
+        rig.sequencer.meter(
+            Meter {
+                tick: 15_360,
+                bar: 0,
+                bars: 2,
+                signature: FOUR_FOUR,
+            },
+            &rig.notes,
+        );
+
+        // Tick 15,360 at sample 192,000 starts time 2, and 384,000 time 3.
+        assert_eq!(rig.starts(383_999), []);
+        assert_eq!(rig.starts(384_000), [(0, 1, 60, 0)]);
+    }
+
+    #[test]
+    fn the_count_in_belongs_to_time_1() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [conditioned(60, 1)]).counting_in(0);
+
+        assert_eq!(rig.starts(96_000), [(0, 1, 60, 0)]);
+        assert_eq!(rig.starts(287_999), []);
+        assert_eq!(rig.starts(288_000), [(0, 1, 60, 0)]);
     }
 }
