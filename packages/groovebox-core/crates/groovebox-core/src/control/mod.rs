@@ -1563,7 +1563,7 @@ impl Control {
     /// repeat a hit starts or holds is kept, in KEYS mode the track's kept arpeggio; but a pad
     /// whose repeat is kept stops it and sounds nothing, and a key stops the kept arpeggio while
     /// none of its keys is held, as does each key pressed until the stopping ones are up, starting
-    /// nothing (`Plays::Stopped`).
+    /// nothing (`Plays::Stopped`), an empty pad or a key with no sound selected too.
     #[expect(
         clippy::too_many_arguments,
         reason = "a hit writes the message queue, the version queue and the note memory"
@@ -1650,6 +1650,54 @@ impl Control {
         if pad.is_some() && selecting {
             self.land_on_selection();
         }
+        let track = self.project.track;
+        let id = match pad {
+            Some(pad) => RepeatId::Pad { track, pad },
+            None => RepeatId::Arp {
+                track,
+                kept: keeping,
+            },
+        };
+        let running = self.player.repeating(id);
+        // Keeping, a pad stops its kept repeat, and a key stops the kept arpeggio once none of its
+        // keys is held, as does each key until the stopping ones are up, with no sound too (S14).
+        if repeats
+            && keeping
+            && match pad {
+                Some(_) => running.is_some_and(|running| running.kept),
+                None => {
+                    self.notes.holds(track, Plays::Stopped)
+                        || running.is_some() && !self.notes.holds(track, Plays::Repeat(id))
+                }
+            }
+        {
+            // It plays nothing, so in PADS mode nothing reads its chord.
+            if self
+                .notes
+                .start(
+                    source,
+                    track,
+                    pad,
+                    key.unwrap_or(Chord::note(0)),
+                    None,
+                    if pad.is_some() {
+                        Plays::Nothing
+                    } else {
+                        Plays::Stopped
+                    },
+                )
+                .is_some()
+            {
+                if self.buttons.is_held(Button::Repeat) {
+                    self.buttons.used();
+                }
+                if running.is_some() {
+                    self.change_repeat(sample, id, RepeatChange::End, messages);
+                    self.notes.drop_ended(&self.player);
+                }
+            }
+            return;
+        }
         let Some(sound) = sound else {
             return;
         };
@@ -1660,7 +1708,6 @@ impl Control {
             .expect("a sound on a pad or selected is in the pool");
         let engine = self.note_engine(played);
         let chord = key.unwrap_or(Chord::note(played.unchanged_pitch()));
-        let track = self.project.track;
         // With VELOCITY off every note plays at full velocity.
         let velocity = if self.settings.get(VELOCITY.id) == 0 {
             127
@@ -1668,38 +1715,9 @@ impl Control {
             velocity
         };
         if repeats {
-            let id = match pad {
-                Some(pad) => RepeatId::Pad { track, pad },
-                None => RepeatId::Arp {
-                    track,
-                    kept: keeping,
-                },
-            };
-            let running = self.player.repeating(id);
-            // Keeping, a pad stops its kept repeat, and a key stops the kept arpeggio once none of
-            // its keys is held, as does each key until the stopping ones are up (S14).
-            let stops = keeping
-                && match pad {
-                    Some(_) => running.is_some_and(|running| running.kept),
-                    None => {
-                        self.notes.holds(track, Plays::Stopped)
-                            || running.is_some() && !self.notes.holds(track, Plays::Repeat(id))
-                    }
-                };
             if self
                 .notes
-                .start(
-                    source,
-                    track,
-                    pad,
-                    chord,
-                    None,
-                    match (stops, pad) {
-                        (false, _) => Plays::Repeat(id),
-                        (true, Some(_)) => Plays::Nothing,
-                        (true, None) => Plays::Stopped,
-                    },
-                )
+                .start(source, track, pad, chord, None, Plays::Repeat(id))
                 .is_none()
             {
                 return;
@@ -1717,11 +1735,6 @@ impl Control {
                 heard: sample.saturating_sub(u64::from(self.output_delay)),
             };
             match running {
-                Some(_) if stops => {
-                    self.change_repeat(sample, id, RepeatChange::End, messages);
-                    self.notes.drop_ended(&self.player);
-                }
-                _ if stops => {}
                 None => self.change_repeat(sample, id, start, messages),
                 // A key joins the running arpeggio, and a hit holds the running repeat at its
                 // velocity, keeping it too while keeping (S5, S6, S9, S14).
@@ -1977,7 +1990,8 @@ impl Control {
     ///   `copying`, S4).
     /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC and SHIFT + an encoder push do nothing. SHIFT +
     ///   REPEAT keeps the repeats of the hits running while both stay held (`keeping`, S14), and
-    ///   does nothing else. SHIFT + a step switches to its pattern at the step's press, at once
+    ///   does nothing else; with a picker, a question or the NOTE panel open it keeps nothing
+    ///   (S3). SHIFT + a step switches to its pattern at the step's press, at once
     ///   while stopped and at the end of the playing pattern while playing (`switch_pattern`, S1,
     ///   S2), and does nothing with a step held, while CANCEL or COPY decides what a pad does
     ///   (`holder`), once the waiting switch is set (`switch_set`) or past the list's end, though a
@@ -2076,13 +2090,15 @@ impl Control {
         ) {
             self.end_wait();
         }
-        if button == Button::Repeat {
-            self.keep_press = self.buttons.is_held(Button::Shift);
-        }
         let overlay = self.overlay();
         let picker = self.view.picker.is_some();
         let question = self.view.question.is_some();
         let panel = self.view.note_panel.is_some();
+        // With a picker, a question or the NOTE panel open REPEAT's press is taken and keeps
+        // nothing, under SHIFT too (S3).
+        if button == Button::Repeat {
+            self.keep_press = self.buttons.is_held(Button::Shift) && !picker && !question && !panel;
+        }
         let pads_keys = self.buttons.first_held(&[Button::PadsKeys]).is_some();
         match button {
             Button::T1 | Button::T2 | Button::T3 | Button::T4

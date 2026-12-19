@@ -1670,3 +1670,66 @@ fn opening_a_project_ends_every_repeat() {
     rig.step(3_100);
     assert_eq!(repeats(&rig.sent()), []);
 }
+
+#[test]
+fn shift_repeat_keeps_nothing_under_a_picker() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.synth_on(0);
+    rig.menu(0, 2);
+    // The push of encoder 1 opens the sound picker.
+    rig.tap(10, Button::Push(0));
+
+    keep(&mut rig, 100);
+    rig.hit(200, 0, 100);
+    rig.release(300, 0);
+    stop_keeping(&mut rig, 400);
+    rig.step(500);
+
+    assert!(rig.control.view.picker.is_some());
+    assert_eq!(repeats(&rig.sent()), []);
+    assert_eq!(rig.control.player.repeating(PAD_1), None);
+}
+
+#[test]
+fn keeping_stops_a_kept_repeat_from_an_empty_pad_or_with_no_sound() {
+    for mode in [PadMode::Pads, PadMode::Keys] {
+        let queue = Queue::new();
+        let mut rig = Rig::new(&queue);
+        let sound = synth_playing(&mut rig);
+        rig.control.project.tracks[0].mode = mode;
+        let id = if mode == PadMode::Pads {
+            PAD_1
+        } else {
+            KEPT_ARP
+        };
+
+        keep(&mut rig, 100);
+        rig.hit(6_500, 0, 100);
+        rig.release(7_000, 0);
+        rig.step(8_000);
+        assert!(runs_kept(&rig, id), "{mode:?}");
+        // Pad 1 empty, so no sound is selected either.
+        rig.control.project.put(0, None);
+        rig.hit(9_000, 0, 100);
+        rig.release(9_500, 0);
+        rig.step(10_000);
+
+        let sent = rig.sent();
+        assert_eq!(
+            repeats(&sent),
+            [
+                (6_500, id, kept(sound, Chord::note(60), 100, 6_500)),
+                (9_000, id, RepeatChange::End),
+            ],
+            "{mode:?}"
+        );
+        assert!(
+            !sent
+                .iter()
+                .any(|sent| matches!(sent.kind, MessageKind::NoteOn { .. })),
+            "{mode:?}"
+        );
+        assert_eq!(rig.control.player.repeating(id), None, "{mode:?}");
+    }
+}
