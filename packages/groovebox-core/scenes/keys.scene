@@ -26,7 +26,7 @@ input 49600 pad-hit 2 100
 input 73600 pad-release 2
 input 75200 pad-hit 4 100
 input 99200 pad-release 4
-# MENU + step 9 shows PATTERN, and PAGE + step 4 its Keys page: Key A, Scale Minor, Chord Triads,
+# MENU + step 9 shows PATTERN, and PAGE + step 5 its Keys page: Key A, Scale Minor, Chord Triads,
 # Octave 3 and the shape of a major triad, "C E G".
 # Frame: PATTERN's Keys page.
 input 100800 press menu
@@ -34,8 +34,8 @@ input 102400 press step-9
 input 104000 release step-9
 input 105600 release menu
 input 107200 press page
-input 108800 press step-4
-input 110400 release step-4
+input 108800 press step-5
+input 110400 release step-5
 input 112000 release page
 frame 115200
 # Down four times to Shape and OK, which waits for a chord. Pads 1, 5 and 8 hit one after another

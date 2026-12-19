@@ -30,6 +30,7 @@ describe('the gallery', () => {
     let left = (
       await Promise.all(
         [
+          'arp/',
           'bars/',
           'copy-paste/',
           'delay/',
@@ -47,6 +48,7 @@ describe('the gallery', () => {
           'record/',
           'record-loose/',
           'reopen/',
+          'repeat/',
           'reverb/',
           'roll/',
           'step-view/',

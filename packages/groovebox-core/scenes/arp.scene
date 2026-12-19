@@ -1,0 +1,95 @@
+groovebox-scene 1
+# T3's Pluck as arpeggios, on the factory project at 120 BPM, which stands stopped: the repeats
+# count from the tempo. A hit on pad 2 selects Pluck, and a tap of PADS/KEYS makes the pads keys:
+# pad 1 plays C4, pad 5 E4 and pad 8 G4.
+input 1600 press t3
+input 3200 release t3
+input 4800 pad-hit 1 100
+input 6400 pad-release 1
+input 8000 press pads-keys
+input 9600 release pads-keys
+# MENU + step 9 shows PATTERN, and PAGE + step 4 its Repeat page: Repeat Off, Grid 1/16, Mode As
+# played, Range 1, Length 50% and Keep None.
+# Frame: PATTERN's Repeat page.
+input 11200 press menu
+input 12800 press step-9
+input 14400 release step-9
+input 16000 release menu
+input 17600 press page
+input 19200 press step-4
+input 20800 release step-4
+input 22400 release page
+frame 24064
+# REPEAT held with encoder 3 turned up 1 click sets Range 2. Pads 1, 5 and 8 then go down one after
+# another and are held for a bar, 96,000 samples, and let go; encoder 2 turned up 1 click moves the
+# Mode on, and the next block follows: As played, Up, Down, Up and down, Random and Chord. A turn
+# and a hit use REPEAT, so letting go of it is no tap. Each block is 104,000 samples long.
+input 25600 press repeat
+input 27200 turn encoder-3 1
+input 28800 pad-hit 0 100
+input 30400 pad-hit 4 100
+input 32000 pad-hit 7 100
+input 128000 pad-release 0
+input 129600 pad-release 4
+input 131200 pad-release 7
+input 132000 turn encoder-2 1
+input 132800 pad-hit 0 100
+input 134400 pad-hit 4 100
+input 136000 pad-hit 7 100
+input 232000 pad-release 0
+input 233600 pad-release 4
+input 235200 pad-release 7
+input 236000 turn encoder-2 1
+input 236800 pad-hit 0 100
+input 238400 pad-hit 4 100
+input 240000 pad-hit 7 100
+input 336000 pad-release 0
+input 337600 pad-release 4
+input 339200 pad-release 7
+input 340000 turn encoder-2 1
+input 340800 pad-hit 0 100
+input 342400 pad-hit 4 100
+input 344000 pad-hit 7 100
+input 440000 pad-release 0
+input 441600 pad-release 4
+input 443200 pad-release 7
+input 444000 turn encoder-2 1
+input 444800 pad-hit 0 100
+input 446400 pad-hit 4 100
+input 448000 pad-hit 7 100
+input 544000 pad-release 0
+input 545600 pad-release 4
+input 547200 pad-release 7
+input 548000 turn encoder-2 1
+input 548800 pad-hit 0 100
+input 550400 pad-hit 4 100
+input 552000 pad-hit 7 100
+input 648000 pad-release 0
+input 649600 pad-release 4
+input 651200 pad-release 7
+input 652800 release repeat
+# Down to Keep and OK, which waits for hits to keep: it shows "Play to keep". Pads 1, 5 and 8 go
+# down one after another and play C4, E4 and G4 as one kept arpeggio, in Chord mode over 2 octaves,
+# and are held for a bar and let go, which takes nothing out. OK again ends the wait.
+# Frame: the Repeat page at Keep "1 running".
+input 654400 press down
+input 656000 release down
+input 657600 press down
+input 659200 release down
+input 660800 press down
+input 662400 release down
+input 664000 press ok
+input 665600 release ok
+input 667200 pad-hit 0 100
+input 668800 pad-hit 4 100
+input 670400 pad-hit 7 100
+input 766400 pad-release 0
+input 768000 pad-release 4
+input 769600 pad-release 7
+input 771200 press ok
+input 772800 release ok
+frame 774400
+# STOP ends the kept arpeggio, and its sounding step plays to its end.
+input 870400 press stop
+input 872000 release stop
+end 896000

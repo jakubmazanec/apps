@@ -1,0 +1,54 @@
+groovebox-scene 1
+# A roll of hats recorded and then kept, on the factory project at 120 BPM: a bar is 96,000 samples
+# and a sixteenth 6,000. PLAY starts bar 1 at its press, 1,600, and the 1-bar pattern loops, so its
+# passes start at 97,600, 193,600 and 289,600. REC is on from 4,800.
+input 1600 press play
+input 3200 release play
+input 4800 press rec
+input 6400 release rec
+# REPEAT held shows the repeat strip on STEP: Grid 1/16, Mode As played, Range 1 and Length 50%.
+# Frame: STEP with the repeat strip.
+input 8000 press repeat
+frame 9600
+# Pad 3 (Hat) hit at the start of the second pass, 97,600, repeats every sixteenth for 16 steps.
+# Its pressure comes every 6,000 samples, between the steps: up from 20 to 120 and down to 20
+# again, so each step is as loud as the pad is pressed then. Every step is recorded on the grid.
+# The pad goes up before the third pass, 191,600, and REPEAT after it, with no tap as the hit used
+# it.
+input 97600 pad-hit 2 100
+input 100600 pad-pressure 2 20
+input 106600 pad-pressure 2 34
+input 112600 pad-pressure 2 49
+input 118600 pad-pressure 2 63
+input 124600 pad-pressure 2 77
+input 130600 pad-pressure 2 91
+input 136600 pad-pressure 2 106
+input 142600 pad-pressure 2 120
+input 148600 pad-pressure 2 106
+input 154600 pad-pressure 2 91
+input 160600 pad-pressure 2 77
+input 166600 pad-pressure 2 63
+input 172600 pad-pressure 2 49
+input 178600 pad-pressure 2 34
+input 184600 pad-pressure 2 20
+input 191600 pad-release 2
+input 192000 release repeat
+# SHIFT + REPEAT + pad 3 in the third pass, on the sixteenth at 199,600, keeps the hats running
+# after the pad, REPEAT and SHIFT go up. A beat of Kick on pad 1 and a beat of Snare on pad 2 play
+# and are recorded meanwhile, as the track's REPEAT is off.
+# Frame: STEP with the recorded hats, in the first half of a beat, when the kept pad 3 is lit.
+input 197200 press shift
+input 198800 press repeat
+input 199600 pad-hit 2 100
+input 201200 pad-release 2
+input 202800 release repeat
+input 204400 release shift
+input 217600 pad-hit 0 100
+input 241600 pad-release 0
+input 243200 pad-hit 1 100
+input 267200 pad-release 1
+frame 268800
+# STOP ends the kept hats, and the step sounding plays to its end.
+input 270400 press stop
+input 272000 release stop
+end 288000

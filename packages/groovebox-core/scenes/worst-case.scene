@@ -12,7 +12,8 @@ file samples/pad.wav ours 220 10 2
 # with a TEMPO turn at the chord. pad on pad 1 through the panel, in the place of the factory
 # project's Kick: MENU + step 3, then OK opens the sound picker on Kick, and up twice onto New
 # sample and OK open the sample picker on kick.wav, and down onto pad.wav and OK choose it. A tap of
-# PADS/KEYS then makes the pads keys that play pad.
+# PADS/KEYS then makes the pads keys that play pad. The 24 repeat steps that the busiest batch also
+# starts add 1,889,871 to its count: 14,258,644, where 12,368,773 was measured without them.
 input 3200 press menu
 input 4800 press step-3
 input 6400 release step-3
@@ -536,6 +537,90 @@ input 943200 release down
 # round ends.
 input 947200 press play
 input 948800 release play
+# While the pattern plays, T2 gets its own 12 sounding pads and both repeating tracks their grid.
+# MENU + step 3 shows SOUND, which stops the preview. T2's pads 4 to 11 get pad too, as pad 12 did,
+# so that all 12 pads of T2 sound. Then REPEAT held with encoder 1 turned down 4 clicks, from 1/16
+# through 1/16T, 1/32 and 1/32T, sets T2's Grid to 1/64; a turn uses REPEAT, so letting go is no
+# tap. T3's Grid goes to 1/64 the same way, and encoder 2 turned up 5 clicks sets its Mode to Chord.
+input 950400 press menu
+input 952000 press step-3
+input 953600 release step-3
+input 955200 release menu
+input 956800 press t2
+input 958400 release t2
+input 960000 pad-hit 3 100
+input 961600 pad-release 3
+input 963200 press ok
+input 964800 release ok
+input 966400 press right
+input 968000 release right
+input 972800 press ok
+input 974400 release ok
+input 976000 pad-hit 4 100
+input 977600 pad-release 4
+input 979200 press ok
+input 980800 release ok
+input 982400 press right
+input 984000 release right
+input 988800 press ok
+input 990400 release ok
+input 992000 pad-hit 5 100
+input 993600 pad-release 5
+input 995200 press ok
+input 996800 release ok
+input 998400 press right
+input 1000000 release right
+input 1004800 press ok
+input 1006400 release ok
+input 1008000 pad-hit 6 100
+input 1009600 pad-release 6
+input 1011200 press ok
+input 1012800 release ok
+input 1014400 press right
+input 1016000 release right
+input 1020800 press ok
+input 1022400 release ok
+input 1024000 pad-hit 7 100
+input 1025600 pad-release 7
+input 1027200 press ok
+input 1028800 release ok
+input 1030400 press right
+input 1032000 release right
+input 1036800 press ok
+input 1038400 release ok
+input 1040000 pad-hit 8 100
+input 1041600 pad-release 8
+input 1043200 press ok
+input 1044800 release ok
+input 1046400 press right
+input 1048000 release right
+input 1052800 press ok
+input 1054400 release ok
+input 1056000 pad-hit 9 100
+input 1057600 pad-release 9
+input 1059200 press ok
+input 1060800 release ok
+input 1062400 press right
+input 1064000 release right
+input 1068800 press ok
+input 1070400 release ok
+input 1072000 pad-hit 10 100
+input 1073600 pad-release 10
+input 1075200 press ok
+input 1076800 release ok
+input 1078400 press right
+input 1080000 release right
+input 1084800 press ok
+input 1086400 release ok
+input 1088000 press repeat
+input 1089600 turn encoder-1 -4
+input 1091200 release repeat
+input 1092800 press t3
+input 1094400 release t3
+input 1096000 press repeat
+input 1097600 turn encoder-1 -4
+input 1099200 turn encoder-2 5
+input 1100800 release repeat
 # Shortly before the chord a hit on pad 12 of T2, T3 and T4 sends pad through each track's slots, so
 # all 24 reverbs ring at it, and T1 comes back for the chord.
 input 1103872 press t2
@@ -565,6 +650,78 @@ input 1132672 press page
 input 1134272 press step-7
 input 1135872 release step-7
 input 1137472 release page
+# The chord's batch also starts repeat steps. T2 is selected, and SHIFT + REPEAT with its 12 pads
+# hit one after another keeps 12 repeats running at 1/64, a step every 1,500 samples; each pad goes
+# up before the next track, as one pad cannot go down twice. T3 goes into KEYS mode only now, as
+# its hit on pad 12 above played pad's own pitch. Its 12 pads then keep one arpeggio of 12 keys in
+# Chord mode, which plays all 12 notes of an octave at each step. T1 comes back for the chord. Each
+# repeat's first step, from 1,137,544 to 1,137,686, counts for the grid position at 1,137,700, so
+# the next falls on the next one, 1,139,200: the chord's batch, where the 24 steps start their
+# notes too.
+input 1137536 press t2
+input 1137538 release t2
+input 1137540 press shift
+input 1137542 press repeat
+input 1137544 pad-hit 0 127
+input 1137546 pad-hit 1 127
+input 1137548 pad-hit 2 127
+input 1137550 pad-hit 3 127
+input 1137552 pad-hit 4 127
+input 1137554 pad-hit 5 127
+input 1137556 pad-hit 6 127
+input 1137558 pad-hit 7 127
+input 1137560 pad-hit 8 127
+input 1137562 pad-hit 9 127
+input 1137564 pad-hit 10 127
+input 1137566 pad-hit 11 127
+input 1137568 pad-release 0
+input 1137570 pad-release 1
+input 1137572 pad-release 2
+input 1137574 pad-release 3
+input 1137576 pad-release 4
+input 1137578 pad-release 5
+input 1137580 pad-release 6
+input 1137582 pad-release 7
+input 1137584 pad-release 8
+input 1137586 pad-release 9
+input 1137588 pad-release 10
+input 1137590 pad-release 11
+input 1137592 release repeat
+input 1137594 release shift
+input 1137664 press t3
+input 1137666 release t3
+input 1137668 press pads-keys
+input 1137670 release pads-keys
+input 1137672 press shift
+input 1137674 press repeat
+input 1137676 pad-hit 0 127
+input 1137678 pad-hit 1 127
+input 1137680 pad-hit 2 127
+input 1137682 pad-hit 3 127
+input 1137684 pad-hit 4 127
+input 1137686 pad-hit 5 127
+input 1137688 pad-hit 6 127
+input 1137690 pad-hit 7 127
+input 1137692 pad-hit 8 127
+input 1137694 pad-hit 9 127
+input 1137696 pad-hit 10 127
+input 1137698 pad-hit 11 127
+input 1137700 pad-release 0
+input 1137702 pad-release 1
+input 1137704 pad-release 2
+input 1137706 pad-release 3
+input 1137708 pad-release 4
+input 1137710 pad-release 5
+input 1137712 pad-release 6
+input 1137714 pad-release 7
+input 1137716 pad-release 8
+input 1137718 pad-release 9
+input 1137720 pad-release 10
+input 1137722 pad-release 11
+input 1137724 release repeat
+input 1137726 release shift
+input 1137728 press t1
+input 1137730 release t1
 input 1138176 turn encoder-3 -1
 input 1138184 press t2
 input 1138192 release t2
