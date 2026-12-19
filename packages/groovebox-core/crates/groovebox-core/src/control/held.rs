@@ -2,9 +2,10 @@
 //! of the selected sound's notes in the held steps' sixteenths. A pad or key hit adds a sound or
 //! pitch to the held steps or removes it from them. The NOTE panel changes the same four values of
 //! the notes in its cell (Workflow B). On their second page they change the notes' condition,
-//! hits and shape (Groove).
+//! hits and shape and nudge them by ticks (Groove).
 
 use super::Control;
+use super::clipboard::key_at;
 use super::pages::ItemKind;
 use super::step_view::{grid_index, moved};
 use super::steps::{grid_keys, is_of, sixteenth};
@@ -57,6 +58,14 @@ fn spread<T: Ord + Copy>((low, high): (T, T), value: T) -> (T, T) {
     (low.min(value), high.max(value))
 }
 
+/// The place `by` ticks from `place` of bar `bar`, through the bars; none before the first tick.
+fn nudged(bar: u16, place: u16, by: i32, bar_ticks: u32) -> Option<Key> {
+    Some(key_at(
+        (u32::from(bar) * bar_ticks + u32::from(place)).checked_add_signed(by)?,
+        bar_ticks,
+    ))
+}
+
 /// How far `clicks` move the edited notes, from 0 within `low` to `high`: each click on to the next
 /// grid step or semitone that is not `taken`, and the clicks left once none is do nothing (owner's
 /// choice of 2026-12-15).
@@ -88,6 +97,8 @@ pub(super) struct Grab {
     /// The grid steps POSITION and the semitones PITCH moved the notes.
     position: i32,
     pitch: i32,
+    /// The ticks NUDGE moved the notes (Groove S12).
+    nudge: i32,
 }
 
 /// What an edit is of (`grabbing`): the pattern, the track, the grid, the signature, the selected
@@ -177,6 +188,7 @@ impl Control {
             cursor: self.view.steps,
             position: 0,
             pitch: 0,
+            nudge: 0,
         })
     }
 
@@ -227,10 +239,18 @@ impl Control {
     }
 
     /// The keys of the notes an edited cell at `place` holds (`edited`): the NOTE panel's grid
-    /// step, or a held step's 480 ticks (S9, S10).
-    fn edited_keys(&self, place: StepCursor) -> Range<Key> {
-        if self.view.note_panel.is_some() {
-            grid_keys(place, self.grid(), self.project.signature)
+    /// step, or a held step's 480 ticks (S9, S10). The panel's grid step moves by the ticks NUDGE
+    /// had moved its notes before `grab`'s first turn (Groove S12).
+    fn edited_keys(&self, place: StepCursor, grab: &Grab) -> Range<Key> {
+        if let Some(panel) = self.view.note_panel {
+            let keys = grid_keys(place, self.grid(), self.project.signature);
+            let bar_ticks = self.project.signature.bar_ticks();
+            // No note lies before the pattern's first tick.
+            let nudge = |key: Key| {
+                nudged(key.bar, key.place, panel.nudge - grab.nudge, bar_ticks)
+                    .unwrap_or(Key::at(0, 0))
+            };
+            nudge(keys.start)..nudge(keys.end)
         } else {
             sixteenth(place, self.project.signature)
         }
@@ -245,10 +265,17 @@ impl Control {
         let grab = self.grab();
         let (cells, pitch) = self.edited(&grab);
         let mut summary = None;
-        for &(place, from) in cells.iter().flatten() {
+        for (step, cell) in cells.iter().enumerate() {
+            let Some((place, from)) = *cell else {
+                continue;
+            };
             let position = grid_index(place, grid, signature) as i32 + grab.position
                 - grid_index(from, grid, signature) as i32;
-            let keys = self.edited_keys(place);
+            let nudge = self
+                .view
+                .note_panel
+                .map_or(self.nudged[step], |panel| panel.nudge);
+            let keys = self.edited_keys(place, &grab);
             for note in store
                 .reader()
                 .notes(grab.from, keys.start)
@@ -269,7 +296,7 @@ impl Control {
                     condition: (condition, condition),
                     hits: (hits, hits),
                     shape: None,
-                    nudge: (0, 0),
+                    nudge: (nudge, nudge),
                 });
                 *held = Held {
                     pitch: spread(held.pitch, note.pitch),
@@ -283,56 +310,61 @@ impl Control {
                     } else {
                         held.shape
                     },
-                    nudge: held.nudge,
+                    nudge: spread(held.nudge, nudge),
                 };
             }
         }
         summary
     }
 
-    /// Where `position` grid steps and `semitones` from an edit's first tree move `note` of it.
-    fn lands(&self, note: &Note, position: i32, semitones: i32) -> Key {
-        let to = moved(
-            StepCursor {
-                bar: note.bar,
-                place: note.place,
-            },
-            position,
-            self.grid(),
-            self.project.signature,
-        );
-        Key {
+    /// Where `position` grid steps, then `nudge` ticks, and `semitones` from an edit's first tree
+    /// move `note` of it, none outside the pattern.
+    fn lands(&self, note: &Note, position: i32, nudge: i32, semitones: i32) -> Option<Key> {
+        let (grid, signature) = (self.grid(), self.project.signature);
+        let from = StepCursor {
+            bar: note.bar,
+            place: note.place,
+        };
+        // `moved` reaches no grid position before the first.
+        if grid_index(from, grid, signature) as i32 + position < 0 {
+            return None;
+        }
+        let to = moved(from, position, grid, signature);
+        let to = nudged(to.bar, to.place, nudge, signature.bar_ticks())
+            .filter(|to| to.bar < self.project.patterns[usize::from(self.project.pattern)].bars)?;
+        Some(Key {
             bar: to.bar,
             place: to.place,
             pitch: (i32::from(note.pitch) + semitones) as u8,
             ..note.key()
-        }
+        })
     }
 
-    /// `note` of `grab`'s first tree as the track's tree holds it now, where POSITION and PITCH
-    /// moved it.
+    /// `note` of `grab`'s first tree as the track's tree holds it now, where POSITION, NUDGE and
+    /// PITCH moved it.
     fn grabbed(&self, note: Note, grab: &Grab, store: &Store<'_>) -> Note {
         store
             .reader()
             .notes(
                 self.track_tree(),
-                self.lands(&note, grab.position, grab.pitch),
+                self.lands(&note, grab.position, grab.nudge, grab.pitch)
+                    .expect("a grabbed note lies inside the pattern"),
             )
             .next()
             .expect("a grabbed note lies where it moved")
     }
 
-    /// Whether `position` grid steps and `semitones` from `grab`'s first tree would land a note it
-    /// grabbed, of `sound` in `cells` of `pitch` (`edited`), on another of its sound and pitch: one
-    /// it did not grab, or one it did, which only a bar's last tick may meet, where `moved` stops
-    /// the places of a short last cell.
+    /// Whether `position` grid steps, `nudge` ticks and `semitones` from `grab`'s first tree would
+    /// land a note it grabbed, of `sound` in `cells` of `pitch` (`edited`), outside the pattern or
+    /// on another of its sound and pitch: one it did not grab, or one it did, which only a bar's
+    /// last tick may meet, where `moved` stops the places of a short last cell.
     fn taken(
         &self,
         grab: &Grab,
         sound: SoundNumber,
         cells: &[Option<(StepCursor, StepCursor)>],
         pitch: Option<Chord>,
-        (position, semitones): (i32, i32),
+        (position, nudge, semitones): (i32, i32, i32),
         store: &Store<'_>,
     ) -> bool {
         let grabbed = |note: &Note| {
@@ -340,32 +372,33 @@ impl Control {
                 && cells
                     .iter()
                     .flatten()
-                    .any(|&(place, _)| self.edited_keys(place).contains(&note.key()))
+                    .any(|&(place, _)| self.edited_keys(place, grab).contains(&note.key()))
         };
         cells.iter().flatten().any(|&(place, _)| {
-            let keys = self.edited_keys(place);
+            let keys = self.edited_keys(place, grab);
             store
                 .reader()
                 .notes(grab.from, keys.start)
                 .take_while(|note| keys.contains(&note.key()))
                 .filter(|note| is_of(note, sound, pitch))
                 .any(|note| {
-                    let to = self.lands(&note, position, semitones);
+                    let Some(to) = self.lands(&note, position, nudge, semitones) else {
+                        return true;
+                    };
+                    let at = StepCursor {
+                        bar: note.bar,
+                        place: note.place,
+                    };
+                    let placed = moved(at, position, self.grid(), self.project.signature);
                     store
                         .reader()
                         .notes(grab.from, to)
                         .next()
                         .is_some_and(|there| there.key() == to && !grabbed(&there))
                         // A later note of its grid step lands on the same last tick.
-                        || u32::from(to.place) + 1 == self.project.signature.bar_ticks() && {
-                            let step = grid_keys(
-                                StepCursor {
-                                    bar: note.bar,
-                                    place: note.place,
-                                },
-                                self.grid(),
-                                self.project.signature,
-                            );
+                        // `moved` puts both there, and NUDGE then moves both alike.
+                        || u32::from(placed.place) + 1 == self.project.signature.bar_ticks() && {
+                            let step = grid_keys(at, self.grid(), self.project.signature);
                             store
                                 .reader()
                                 .notes(grab.from, note.key())
@@ -400,7 +433,12 @@ impl Control {
     /// cell moves with its notes too: POSITION moves the step cursor and, on ROLL, PITCH its row.
     /// CONDITION, RATCHET and SHAPE move each note one place a click, SHIFT too, stopping it at its
     /// own ends, 0 to 40, 1 to 8 and 0 to 2, as VELOCITY does; SHAPE moves none while every
-    /// edited note has 1 hit (Groove S11).
+    /// edited note has 1 hit (Groove S11). NUDGE moves the notes 10 ticks a click, 1 while SHIFT is
+    /// held, through the pattern's ticks after POSITION's grid steps, stopping them where the
+    /// earliest reaches the pattern's first tick or the latest its last, and hops over taken ticks
+    /// as POSITION does. It adds the ticks to each held step's count (`nudged`) or the panel's
+    /// (`NotePanel::nudge`) and moves each held place by them, never before tick 0, while the
+    /// panel's cell keeps its grid step (Groove S12).
     pub(super) fn turn_held(
         &mut self,
         kind: ItemKind,
@@ -431,7 +469,7 @@ impl Control {
                         sound,
                         &cells,
                         pitch,
-                        (grab.position, grab.pitch + by),
+                        (grab.position, grab.nudge, grab.pitch + by),
                         store,
                     )
                 },
@@ -465,7 +503,8 @@ impl Control {
                 // last grid position is never before it; a held step's last tick may lie past the
                 // pattern's end after a shorter length or in a bar's short last cell, leaving it
                 // no room on. In that cell `moved` stops a place at the bar's last tick, so edited
-                // notes would land on one another there, which `taken` hops over.
+                // notes would land on one another there, which `taken` hops over, as it does where
+                // notes NUDGE moved past their cell would leave the pattern.
                 hop(
                     clicks,
                     (
@@ -486,7 +525,7 @@ impl Control {
                             sound,
                             &cells,
                             pitch,
-                            (grab.position + by, grab.pitch),
+                            (grab.position + by, grab.nudge, grab.pitch),
                             store,
                         )
                     },
@@ -496,7 +535,47 @@ impl Control {
                 clicks * ((grid + 8) / 16) as i32
             }
             ItemKind::NoteLength => clicks * grid as i32,
-            ItemKind::NoteNudge => 0,
+            ItemKind::NoteNudge => {
+                let (bar_ticks, reader) = (signature.bar_ticks(), store.reader());
+                // The ticks of the earliest and the latest edited note.
+                let (first, last) = cells
+                    .iter()
+                    .flatten()
+                    .flat_map(|&(place, _)| {
+                        let keys = self.edited_keys(place, &grab);
+                        reader
+                            .notes(grab.from, keys.start)
+                            .take_while(move |note| keys.contains(&note.key()))
+                    })
+                    .filter(|note| is_of(note, sound, pitch))
+                    .map(|note| {
+                        let at = self
+                            .lands(&note, grab.position, grab.nudge, grab.pitch)
+                            .expect("a grabbed note lies inside the pattern");
+                        u32::from(at.bar) * bar_ticks + u32::from(at.place)
+                    })
+                    .fold((u32::MAX, 0), spread);
+                let bars = u32::from(self.project.patterns[usize::from(self.project.pattern)].bars);
+                hop(
+                    clicks
+                        * if self.buttons.is_held(Button::Shift) {
+                            1
+                        } else {
+                            10
+                        },
+                    (-(first as i32), (bars * bar_ticks - 1 - last) as i32),
+                    |by| {
+                        self.taken(
+                            &grab,
+                            sound,
+                            &cells,
+                            pitch,
+                            (grab.position, grab.nudge + by, grab.pitch),
+                            store,
+                        )
+                    },
+                )
+            }
             _ => clicks,
         };
         let (low, high): (u8, u8) = match kind {
@@ -540,6 +619,10 @@ impl Control {
                 pitch: grab.pitch + by,
                 ..grab
             },
+            ItemKind::NoteNudge => Grab {
+                nudge: grab.nudge + by,
+                ..grab
+            },
             _ => grab,
         };
         let old = self.track_tree();
@@ -554,7 +637,7 @@ impl Control {
                 .cleared(
                     self.project.pattern,
                     tree,
-                    self.edited_keys(place),
+                    self.edited_keys(place, &grab),
                     sound,
                     pitch,
                     store,
@@ -565,7 +648,7 @@ impl Control {
         // so they go in once. A note two overlapping held steps share goes in twice, read from the
         // edit's first tree both times, and lands once (S10).
         for &(place, _) in cells.iter().flatten() {
-            let keys = self.edited_keys(place);
+            let keys = self.edited_keys(place, &grab);
             let mut cursor = store.reader().seek(grab.from, keys.start);
             while let Some(note) = store
                 .reader()
@@ -587,7 +670,9 @@ impl Control {
                     ItemKind::NoteShape => now.extras.shape = counted(now.extras.shape),
                     _ => {}
                 }
-                let to = self.lands(&note, next.position, next.pitch);
+                let to = self
+                    .lands(&note, next.position, next.nudge, next.pitch)
+                    .expect("`hop` lands every edited note inside the pattern");
                 let (added, replaced) = store.insert(
                     tree,
                     Note {
@@ -611,13 +696,24 @@ impl Control {
             (ItemKind::NotePosition, _) if self.view.note_panel.is_some() => {
                 self.view.steps = moved(grab.cursor, next.position, grid, signature);
             }
-            (ItemKind::NotePosition, _) => {
-                let mut held = self.held;
+            (ItemKind::NoteNudge, _) if let Some(panel) = &mut self.view.note_panel => {
+                panel.nudge += by;
+            }
+            (ItemKind::NotePosition | ItemKind::NoteNudge, _) => {
+                let (mut held, mut counts) = (self.held, self.nudged);
                 for (step, _) in self.held_steps() {
-                    held[usize::from(step)] =
-                        moved(grab.held[usize::from(step)], next.position, grid, signature);
+                    let step = usize::from(step);
+                    let to = moved(grab.held[step], next.position, grid, signature);
+                    // A held place stops at tick 0, so its 480 ticks keep holding its notes.
+                    let to = nudged(to.bar, to.place, next.nudge, signature.bar_ticks())
+                        .unwrap_or(Key::at(0, 0));
+                    held[step] = StepCursor {
+                        bar: to.bar,
+                        place: to.place,
+                    };
+                    counts[step] += next.nudge - grab.nudge;
                 }
-                self.held = held;
+                (self.held, self.nudged) = (held, counts);
             }
             (ItemKind::NotePitch, Some(cell)) => {
                 self.view.roll.pitch = (i32::from(cell.pitch) + next.pitch) as u8;

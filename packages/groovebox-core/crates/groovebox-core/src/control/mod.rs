@@ -374,6 +374,8 @@ pub struct Control {
     /// Where the notes of each step button lie while it is held: the place it showed at its press,
     /// which POSITION moves by as many grid steps as the notes, with notes there or not (S14).
     held: [StepCursor; 16],
+    /// The ticks NUDGE moved each held step's notes since its press (Groove S13).
+    nudged: [i32; STEPS as usize],
     /// The held steps' notes, or the NOTE panel's, as the latest step that asked for a redraw left
     /// them, none while there are none (S13, `summary`).
     held_values: Option<Held>,
@@ -502,6 +504,7 @@ impl Control {
             shown_notes: ShownNotes::Step([[None; GRID_CELLS]; LANES_SHOWN], [None; LANES_SHOWN]),
             pressed: [StepCursor { bar: 0, place: 0 }; 16],
             held: [StepCursor { bar: 0, place: 0 }; 16],
+            nudged: [0; STEPS as usize],
             held_values: None,
             grab: None,
             extras_page: false,
@@ -2630,6 +2633,7 @@ impl Control {
                 };
                 self.pressed[usize::from(step)] = place;
                 self.held[usize::from(step)] = place;
+                self.nudged[usize::from(step)] = 0;
             }
             Button::Cancel => self.cancel_at = (self.project.pattern, self.cursor_at(sample)),
             Button::Copy => self.copy_at = (self.project.pattern, self.cursor_at(sample)),
@@ -2684,7 +2688,8 @@ impl Control {
     /// while COPY decides what a pad does (`holder`), the arrows move no cursor and grow a region
     /// to copy (`grow_region`).
     /// On the Patterns page they move its cursor as on POOL (`move_in_patterns`, S7), and on
-    /// PROJECT too (`move_in_projects`, S4).
+    /// PROJECT too (`move_in_projects`, S4). While the NOTE strip shows for held steps, - and +
+    /// nudge their notes instead, on every screen (`turn_held`, Groove S12).
     fn nudge(
         &mut self,
         button: Button,
@@ -2713,6 +2718,18 @@ impl Control {
                 }
                 _ => {}
             }
+            return;
+        }
+        if matches!(button, Button::Minus | Button::Plus)
+            && self.encoder_items() == self.note_items()
+        {
+            self.turn_held(
+                ItemKind::NoteNudge,
+                if button == Button::Plus { 1 } else { -1 },
+                sample,
+                versions,
+                store,
+            );
             return;
         }
         if let Some((picker, highlight)) = self.view.picker {

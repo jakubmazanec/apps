@@ -353,6 +353,198 @@ fn the_panel_flips_between_the_same_two_pages() {
     assert!(panel_shows(&rig, &first_page(), 0));
 }
 
+/// The second page of a note as a tap enters it, Nudge showing `nudge`.
+fn nudged(nudge: &str) -> [Option<ItemView<'_>>; 4] {
+    let mut page = second_page("Always", hits("1", 1), "–");
+    if let Some(item) = &mut page[3] {
+        item.value = nudge;
+    }
+    page
+}
+
+/// Where the current track's notes start, in ticks from the pattern's start at 4/4.
+fn starts(rig: &Rig<'_>) -> Vec<u32> {
+    notes(rig)
+        .iter()
+        .map(|note| u32::from(note.bar) * 7_680 + u32::from(note.place))
+        .collect()
+}
+
+/// A new project on T1's STEP with Syn 1 on pad 1 and its notes at these places of bar 1 and
+/// pitches, step `step` held and the second page shown, stepped past sample 200.
+fn nudging<'a>(queue: &'a Queue<Message, MESSAGE_QUEUE>, notes: &[(u16, u8)], step: u8) -> Rig<'a> {
+    let mut rig = Rig::new(queue);
+    let syn_1 = rig.synth_on(0);
+    let notes: Vec<Note> = notes
+        .iter()
+        .map(|&(place, pitch)| Note {
+            place,
+            ..entered(0, syn_1, pitch)
+        })
+        .collect();
+    put(&mut rig, 0, 0, &notes);
+    rig.press(100, Button::Step(step));
+    rig.tap(150, Button::Page);
+    rig.step(200);
+    rig
+}
+
+#[test]
+fn minus_and_plus_under_a_held_step_nudge_its_notes() {
+    let queue = Queue::new();
+    let mut rig = nudging(&queue, &[(1_920, 60)], 4);
+
+    let at = taps(&mut rig, 300, Button::Plus, false, 1);
+    assert_eq!(starts(&rig), [1_930]);
+    assert!(strip_shows(&rig.control, &nudged("+10")));
+
+    let at = taps(&mut rig, at, Button::Minus, true, 1);
+    assert_eq!(starts(&rig), [1_929]);
+    assert!(strip_shows(&rig.control, &nudged("+9")));
+
+    let at = taps(&mut rig, at, Button::Page, false, 1);
+    assert!(strip_shows(&rig.control, &first_page()));
+
+    // On POOL too.
+    rig.menu(at, 5);
+    taps(&mut rig, at + 10, Button::Plus, false, 1);
+    assert_eq!(rig.control.view.screen, view::Screen::Pool);
+    assert_eq!(starts(&rig), [1_939]);
+}
+
+#[test]
+fn a_note_nudged_before_its_step_belongs_to_the_step_before() {
+    let queue = Queue::new();
+    let mut rig = nudging(&queue, &[(1_920, 60)], 4);
+
+    let at = taps(&mut rig, 300, Button::Minus, false, 2);
+    assert_eq!(starts(&rig), [1_900]);
+    assert!(strip_shows(&rig.control, &nudged("\u{2212}20")));
+    assert!(rig.lit().contains(&step(3)));
+    assert!(!rig.lit().contains(&step(4)));
+    let at = taps(&mut rig, at, Button::Page, false, 1);
+    assert!(strip_shows(&rig.control, &first_page()));
+
+    // The held step still edits it.
+    taps(&mut rig, at, Button::Plus, false, 3);
+    assert_eq!(starts(&rig), [1_930]);
+}
+
+#[test]
+fn nudge_stops_at_the_patterns_first_and_last_tick() {
+    let queue = Queue::new();
+    let mut rig = nudging(&queue, &[(0, 60)], 0);
+    taps(&mut rig, 300, Button::Minus, false, 1);
+    assert_eq!(starts(&rig), [0]);
+    assert_eq!(versions(&mut rig), []);
+
+    let queue = Queue::new();
+    let mut rig = nudging(&queue, &[(7_675, 60)], 15);
+    let at = taps(&mut rig, 300, Button::Plus, false, 1);
+    assert_eq!(starts(&rig), [7_679]);
+    assert!(strip_shows(&rig.control, &nudged("+4")));
+    versions(&mut rig);
+
+    taps(&mut rig, at, Button::Plus, false, 1);
+    assert_eq!(starts(&rig), [7_679]);
+    assert_eq!(versions(&mut rig), []);
+}
+
+#[test]
+fn nudge_crosses_a_bar_line() {
+    let queue = Queue::new();
+    let mut rig = nudging(&queue, &[(7_675, 60)], 15);
+    rig.control.project.patterns[0].bars = 2;
+
+    taps(&mut rig, 300, Button::Plus, false, 2);
+    let note = notes(&rig)[0];
+    assert_eq!((note.bar, note.place), (1, 15));
+    assert!(strip_shows(&rig.control, &nudged("+20")));
+}
+
+#[test]
+fn nudge_hops_over_a_taken_tick() {
+    let queue = Queue::new();
+    let mut rig = nudging(&queue, &[(1_910, 60), (1_920, 60)], 3);
+
+    taps(&mut rig, 300, Button::Plus, false, 1);
+    assert_eq!(starts(&rig), [1_920, 1_921]);
+    assert!(strip_shows(&rig.control, &nudged("+11")));
+}
+
+#[test]
+fn a_held_step_at_the_patterns_start_keeps_its_notes_nudged_back() {
+    let queue = Queue::new();
+    let mut rig = nudging(&queue, &[(100, 60), (300, 64)], 0);
+
+    let at = taps(&mut rig, 300, Button::Minus, false, 10);
+    assert_eq!(starts(&rig), [0, 200]);
+    assert!(strip_shows(&rig.control, &nudged("\u{2212}100")));
+
+    taps(&mut rig, at, Button::Plus, false, 1);
+    assert_eq!(starts(&rig), [10, 210]);
+}
+
+#[test]
+fn the_panel_nudges_its_cell_and_the_cursor_stays() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let syn_1 = rig.synth_on(0);
+    put(&mut rig, 0, 0, &[entered(4, syn_1, 60)]);
+    rig.control.view.steps.place = 1_920;
+    rig.tap(100, Button::Ok);
+    rig.tap(110, Button::Page);
+    rig.step(200);
+    let at = taps(&mut rig, 300, Button::Down, false, 3);
+
+    let at = taps(&mut rig, at, Button::Minus, false, 1);
+    assert_eq!(starts(&rig), [1_910]);
+    assert!(panel_shows(&rig, &nudged("\u{2212}10"), 3));
+    assert_eq!(
+        rig.control.view.steps,
+        view::StepCursor {
+            bar: 0,
+            place: 1_920
+        }
+    );
+
+    let at = taps(&mut rig, at, Button::Minus, false, 1);
+    assert_eq!(starts(&rig), [1_900]);
+
+    rig.turn(at, 3, 3);
+    rig.step(at + 10);
+    assert_eq!(starts(&rig), [1_930]);
+}
+
+#[test]
+fn position_after_a_nudge_keeps_the_notes_inside_the_pattern() {
+    let queue = Queue::new();
+    let mut rig = nudging(&queue, &[(6_720, 60)], 14);
+    rig.turn(300, 3, 95);
+    let at = taps(&mut rig, 310, Button::Page, false, 1);
+    assert_eq!(starts(&rig), [7_670]);
+    versions(&mut rig);
+
+    // A grid step on would take it into a second bar.
+    rig.turn(at, 3, 1);
+    rig.step(at + 10);
+    assert_eq!(starts(&rig), [7_670]);
+    assert_eq!(versions(&mut rig), []);
+
+    // A grid step back would take it before the first tick.
+    let queue = Queue::new();
+    let mut rig = nudging(&queue, &[(480, 60)], 1);
+    let at = taps(&mut rig, 300, Button::Minus, false, 1);
+    let at = taps(&mut rig, at, Button::Page, false, 1);
+    assert_eq!(starts(&rig), [470]);
+    versions(&mut rig);
+
+    rig.turn(at, 3, -1);
+    rig.step(at + 10);
+    assert_eq!(starts(&rig), [470]);
+    assert_eq!(versions(&mut rig), []);
+}
+
 #[test]
 fn extras_travel_with_copy_paste_and_undo() {
     let queue = Queue::new();
