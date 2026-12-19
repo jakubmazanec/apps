@@ -111,7 +111,7 @@ undo keep it), its note count and the notes of the four tracks. A project lists 
 
 **A note:** its bar, its place in the bar in ticks, its length in ticks, its pitch (0 to 127, MIDI's
 range, with KEYS mode's C0 to B8 inside it; C4 is 60), its velocity (0 to 127, what pads and MIDI
-deliver **(my call)**), its sound's number, its pressure curve or none, and its CONDITION, RATCHET
+deliver **(my call)**), its sound's number, its pressure curve or none and its CONDITION, RATCHET
 and SHAPE (Groove). A few spare bits are reserved for the features that come later (hidden notes),
 so adding them changes no note's size: the place's bit 15, the curve's bits 14 and 15 and the top
 bits of pitch and velocity are left. Storing bar and place rather than a tick from the pattern's

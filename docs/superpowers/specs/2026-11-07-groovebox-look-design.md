@@ -323,10 +323,10 @@ drawn left of centre. `step-playing.png`'s left-shifted note is older than this 
 text overrules.
 
 **Conditions and ratchets (Groove).** A note with a condition has a block 7 px tall on rows 3 to 9;
-a cell of several notes only when all have one. A single note with hits is a comb: column 2 left out
-for 2 hits, columns 1 and 3 for 3 or more, counted from the left of the block's 5 px. The teeth are
-as tall as the block and the tails are unchanged. A cell of several notes shows its digit instead of
-a comb.
+a cell of several notes only when all have one. A single note with hits is a comb: 2 hits leave out
+the block's middle column and 3 or more its second and fourth, so its 5 px split into 2 or 3 teeth.
+The teeth are as tall as the block and the tails are unchanged. A cell of several notes shows its
+digit instead of a comb.
 
 **The music** is a 1 px white line. **The cursor** is the orange outline around the cursor's whole
 cell, 1 px outside it. **A region being copied** (COPY held with the arrows, Workflow B) takes the

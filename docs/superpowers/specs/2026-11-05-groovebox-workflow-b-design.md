@@ -658,7 +658,7 @@ go brings back what the strip showed before.
   them; changing a note you hold never deletes another note **(owner's choice, 2026-12-15)**. A turn
   that does not fit in memory changes nothing and shows NOT ENOUGH MEMORY (Project model).
 
-**The second page (Groove).** While the strip shows for held steps, a tap of PAGE flips it from
+**The second page (Groove).** While the strip shows for held steps, a press of PAGE flips it from
 PITCH, VELOCITY, LENGTH and POSITION to CONDITION, RATCHET, SHAPE and NUDGE, or back. The press is
 taken: no page tiles show, and steps pressed meanwhile join the held ones. The page used last is
 shared with the NOTE panel and is not saved, so the next held step or panel opens on it. CONDITION,
