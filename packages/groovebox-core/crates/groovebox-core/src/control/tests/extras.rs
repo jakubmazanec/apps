@@ -655,12 +655,11 @@ fn extras_travel_with_copy_paste_and_undo() {
     assert_eq!(notes(&rig), [made]);
 }
 
-#[test]
-fn a_pad_lights_only_on_the_times_its_note_plays() {
-    let queue = Queue::new();
-    let mut rig = Rig::new(&queue);
+/// A new project with Syn 1's note in step 1 at 1:2 and the empty pad 2 selected, PLAY pressed at
+/// 9,600: a pass every 96,000 samples from there, where the note starts.
+fn playing_1_of_2(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
+    let mut rig = Rig::new(queue);
     rig.synth_on(0);
-    // Syn 1's note in step 1 at 1:2, with the empty pad 2 selected.
     rig.tap(10, Button::Step(0));
     rig.press(100, Button::Step(0));
     rig.tap(110, Button::Page);
@@ -668,11 +667,40 @@ fn a_pad_lights_only_on_the_times_its_note_plays() {
     rig.let_go(150, Button::Step(0));
     rig.hit(200, 1, 100);
     rig.release(210, 1);
-    rig.press(9_600, Button::Play);
+    rig.tap(9_600, Button::Play);
+    rig
+}
 
-    // A pass every 96,000 samples from 9,600, where the note starts.
+#[test]
+fn a_pad_lights_only_on_the_times_its_note_plays() {
+    let queue = Queue::new();
+    let mut rig = playing_1_of_2(&queue);
+
     for (pass, lit) in [(0, true), (1, false), (2, true)] {
         rig.step(9_601 + pass * 96_000);
         assert_eq!(rig.lit().contains(&pad(0)), lit, "time {}", pass + 1);
     }
+}
+
+#[test]
+fn a_jump_carries_the_count_of_its_press() {
+    let queue = Queue::new();
+    let mut rig = playing_1_of_2(&queue);
+    rig.step(110_000);
+    rig.sent();
+
+    // SHIFT + PLAY in time 2 jumps to bar 1's start at the press, still time 2.
+    rig.press(110_000, Button::Shift);
+    rig.tap(110_010, Button::Play);
+    rig.let_go(110_020, Button::Shift);
+    rig.step(110_100);
+
+    assert!(
+        rig.sent()
+            .iter()
+            .any(|message| matches!(message.kind, MessageKind::Play { times: 2, .. }))
+    );
+    assert!(!rig.lit().contains(&pad(0)));
+    rig.step(110_011 + 96_000);
+    assert!(rig.lit().contains(&pad(0)));
 }

@@ -1214,7 +1214,7 @@ fn a_paste_into_the_bar_playing_plays_from_its_moment() {
     #[allow(unsafe_code)]
     let reader = unsafe { rig.notes.reader() };
     let mut audio = Sequencer::new();
-    audio.play(run, false, &reader);
+    audio.play(run, false, 1, &reader);
     assert_eq!(t2_starts(&mut audio, version.moment, &reader), []);
     audio.switch(1, version.tree, &reader);
     assert_eq!(

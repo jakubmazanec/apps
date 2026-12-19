@@ -141,10 +141,13 @@ pub enum MessageKind {
         file: FileId,
     },
     /// The current pattern plays from `run`: it starts, or jumps while playing (S7, S8). With
-    /// `count_in` it starts one bar of clicks after the run's tick (S4).
+    /// `count_in` it starts one bar of clicks after the run's tick (S4). It plays on as time
+    /// `times` through: 1, or on a jump the control part's count at the press, which a message
+    /// applied late keeps (S4).
     Play {
         run: Run,
         count_in: bool,
+        times: u32,
     },
     /// The pattern stops and its sounding notes end, each with its own release (S9).
     Stop,

@@ -304,21 +304,12 @@ impl Sequencer {
     /// of the run is the start of bar 0; with it the beats start at the run's tick and the pattern
     /// one bar later, at bar `run.tick / bar_ticks` (S4). A waiting switch is dropped and the
     /// queued trees are kept (S5). Each repeat's next step is the first grid position whose sample
-    /// comes after its last step's (S7), and the run's tempo is the latest (S8). The run starts
-    /// time 1 through, or a jump goes on with the time of the last tick played at its anchor,
-    /// advanced to or not (S4).
-    pub fn play(&mut self, run: Run, count_in: bool, notes: &NoteReader<'_>) {
+    /// comes after its last step's (S7), and the run's tempo is the latest (S8). The run plays on
+    /// as time `times` through: 1, or on a jump the count at the press (`times`, S4).
+    pub fn play(&mut self, run: Run, count_in: bool, times: u32, notes: &NoteReader<'_>) {
         // shortcut: an erase let go less than `EDIT_LEAD` before a jump keeps its sound silent in
         // the new run until its `until`, so a note its removal does not take can be silent once;
         // drop ended entries at `play` if that is heard
-        // shortcut: a switch or a meter due between the audio part's last advance and a jump's
-        // anchor is not counted there, so the parts can count that time apart; take them first if
-        // that is heard
-        let times = if self.run.is_some() {
-            self.times_at(self.tick_at(run.anchor))
-        } else {
-            1
-        };
         self.run = Some(run);
         self.tempo = run.tempo;
         for repeat in self.repeats.iter_mut().flatten() {
@@ -984,6 +975,12 @@ impl Sequencer {
         self.run
     }
 
+    /// The count of times through of the last tick played, 1 while stopped (S4).
+    pub fn times(&self) -> u32 {
+        self.run
+            .map_or(1, |_| self.times_at(self.due.saturating_sub(1)))
+    }
+
     /// The tree track `track` plays.
     pub fn tree(&self, track: u8) -> Tree {
         self.tracks[usize::from(track)].tree
@@ -1480,13 +1477,14 @@ mod tests {
             };
             rig.sequencer.meter(meter, &rig.notes);
             rig.switch(0, track);
-            rig.sequencer.play(RUN, false, &rig.notes);
+            rig.sequencer.play(RUN, false, 1, &rig.notes);
             rig
         }
 
         /// The rig counting in from run tick `tick` at sample 0 instead.
         fn counting_in(mut self, tick: u64) -> Self {
-            self.sequencer.play(Run { tick, ..RUN }, true, &self.notes);
+            self.sequencer
+                .play(Run { tick, ..RUN }, true, 1, &self.notes);
             self
         }
 
@@ -1793,7 +1791,7 @@ mod tests {
             tempo: 12_000,
         };
 
-        rig.sequencer.play(jump, false, &rig.notes);
+        rig.sequencer.play(jump, false, 1, &rig.notes);
 
         assert_eq!(rig.heard(29_999), []);
         assert_eq!(rig.heard(30_000), [Heard::Start(0, 1_920)]);
@@ -2412,7 +2410,7 @@ mod tests {
         rig.sequencer.stop(|_| {});
 
         rig.sequencer.meter(THREE_FOUR, &rig.notes);
-        rig.sequencer.play(RUN, false, &rig.notes);
+        rig.sequencer.play(RUN, false, 1, &rig.notes);
 
         assert_eq!(rig.heard(71_999), []);
         assert_eq!(rig.heard(72_000), [Heard::Start(0, 0)]);
@@ -2431,6 +2429,7 @@ mod tests {
                 tempo: 12_000,
             },
             false,
+            1,
             &rig.notes,
         );
 
@@ -2453,7 +2452,7 @@ mod tests {
             &rig.notes,
         );
 
-        rig.sequencer.play(RUN, false, &rig.notes);
+        rig.sequencer.play(RUN, false, 1, &rig.notes);
 
         assert_eq!(rig.heard(83_999), []);
         assert_eq!(rig.heard(84_000), [Heard::Start(0, 0)]);
@@ -2470,7 +2469,7 @@ mod tests {
         rig.sequencer.stop(|_| {});
         // A switch while stopped seeks with the meter taken.
         rig.switch(0, [Note { bar: 1, ..step(0) }]);
-        rig.sequencer.play(RUN, false, &rig.notes);
+        rig.sequencer.play(RUN, false, 1, &rig.notes);
 
         assert_eq!(rig.heard(71_999), []);
         assert_eq!(rig.heard(72_000), [Heard::Start(0, 0)]);
@@ -2537,7 +2536,7 @@ mod tests {
         let mut rig = Rig::new(&ram, [step(0), step(2)]);
         rig.switch(1, [step(0)]);
         rig.sequencer.mute(0, true);
-        rig.sequencer.play(RUN, false, &rig.notes);
+        rig.sequencer.play(RUN, false, 1, &rig.notes);
 
         // Track 1's notes, at samples 0 and 12,000, pass unheard; track 2's note sounds.
         assert_eq!(rig.heard(0), [Heard::Start(1, 0)]);
@@ -2750,6 +2749,7 @@ mod tests {
                 tempo: 12_000,
             },
             false,
+            1,
             &rig.notes,
         );
         assert_eq!(rig.sequencer.tick_at(9_000), 7_680);
@@ -2863,7 +2863,7 @@ mod tests {
         assert_eq!(rig.sequencer.snap(100, unswung(480)), 100);
         assert_eq!(rig.sequencer.place(13_439), Some((1, 5_759)));
         rig.sequencer
-            .play(Run { tick: 7_680, ..RUN }, false, &rig.notes);
+            .play(Run { tick: 7_680, ..RUN }, false, 1, &rig.notes);
         assert_eq!(rig.sequencer.place(7_679), None);
     }
 
@@ -3012,7 +3012,7 @@ mod tests {
             rig.sequencer.take_ended(),
             Some(([playing, Tree(None), Tree(None), Tree(None)], switch))
         );
-        rig.sequencer.play(RUN, false, &rig.notes);
+        rig.sequencer.play(RUN, false, 1, &rig.notes);
         // Ticks 1,920 and 9,600.
         assert_eq!(rig.starts(120_000), [(0, 1, 60, 1_920), (0, 1, 60, 1_920)]);
     }
@@ -3036,7 +3036,7 @@ mod tests {
             ..FOUR_BARS
         }));
 
-        rig.sequencer.play(RUN, false, &rig.notes);
+        rig.sequencer.play(RUN, false, 1, &rig.notes);
 
         assert_eq!(rig.sequencer.switch_tick(), None);
         assert_eq!(rig.sequencer.queued_tree(0), waiting);
@@ -3173,15 +3173,15 @@ mod tests {
         let mut rig = Rig::new(&ram, [step(0)]);
         rig.sequencer.erase(0, SoundNumber(1), None);
 
-        rig.sequencer.play(RUN, false, &rig.notes);
+        rig.sequencer.play(RUN, false, 1, &rig.notes);
 
         assert_eq!(rig.heard(0), []);
         // An ended one is kept until its `until`.
         rig.sequencer.end_erase(None, 1);
-        rig.sequencer.play(RUN, false, &rig.notes);
+        rig.sequencer.play(RUN, false, 1, &rig.notes);
         assert_eq!(rig.heard(0), []);
         rig.sequencer.stop(|_| {});
-        rig.sequencer.play(RUN, false, &rig.notes);
+        rig.sequencer.play(RUN, false, 1, &rig.notes);
         assert_eq!(rig.heard(0), [Heard::Start(0, 0)]);
     }
 
@@ -3215,6 +3215,7 @@ mod tests {
                 tempo: 12_000,
             },
             false,
+            1,
             &rig.notes,
         );
         assert_eq!(
@@ -3439,6 +3440,7 @@ mod tests {
                 ..RUN
             },
             false,
+            1,
             &rig.notes,
         );
 
@@ -3469,6 +3471,7 @@ mod tests {
                 ..RUN
             },
             false,
+            1,
             &rig.notes,
         );
         // Steps at 10,000 and 16,000.
@@ -3759,6 +3762,7 @@ mod tests {
                 ..RUN
             },
             false,
+            1,
             &rig.notes,
         );
         rig.sequencer.set_swing(0, unswung(80));
@@ -3985,6 +3989,7 @@ mod tests {
                 ..RUN
             },
             false,
+            1,
             &rig.notes,
         );
         assert_eq!(
@@ -4246,7 +4251,12 @@ mod tests {
         let ram = NoteRam::boxed();
         let mut rig = Rig::with(&ram, FOUR_BARS, [conditioned(60, 1)]);
         let jump = |rig: &mut Rig<'_>, anchor| {
-            rig.sequencer.play(Run { anchor, ..RUN }, false, &rig.notes);
+            rig.sequencer.play(
+                Run { anchor, ..RUN },
+                false,
+                rig.sequencer.times(),
+                &rig.notes,
+            );
         };
 
         assert_eq!(rig.starts(0), [(0, 1, 60, 0)]);
@@ -4261,11 +4271,68 @@ mod tests {
         jump(&mut rig, 1_552_000);
         assert_eq!(rig.starts(1_552_000), []);
         assert_eq!(rig.starts(1_936_000), [(0, 1, 60, 0)]);
-        // Given before the loop point ahead of its press was advanced to, as the audio part gets
-        // it at a chunk's start, it keeps the time of the press, time 6.
-        assert_eq!(rig.starts(2_319_999), []);
-        jump(&mut rig, 2_320_100);
-        assert_eq!(rig.starts(2_320_100), []);
+    }
+
+    /// A jump to tick 0 pressed 240 samples before `line`, a loop point, in `player`, which is at
+    /// the press, and applied by `audio` once it played 480 samples past `line`, as the audio part
+    /// may: the notes started in each of the 3 passes of `pass` samples from the press in both.
+    fn late_jump<'a>(
+        player: &mut Rig<'a>,
+        audio: &mut Rig<'a>,
+        line: u64,
+        pass: u64,
+    ) -> [Vec<usize>; 2] {
+        player.starts(line - 240);
+        audio.starts(line + 480);
+        let (run, times) = (
+            Run {
+                anchor: line - 240,
+                ..RUN
+            },
+            player.sequencer.times(),
+        );
+        [player, audio].map(|rig| {
+            rig.sequencer.play(run, false, times, &rig.notes);
+            (1..=3)
+                .map(|k| rig.starts(line - 241 + k * pass).len())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_late_jump_keeps_the_count_of_its_press() {
+        let (ram, other) = (NoteRam::boxed(), NoteRam::boxed());
+        let [mut player, mut audio] = [&ram, &other].map(|ram| Rig::new(ram, [conditioned(60, 1)]));
+
+        // Time 1 at the press, though the audio part played on into time 2.
+        assert_eq!(
+            late_jump(&mut player, &mut audio, 96_000, 96_000),
+            [[1, 0, 1], [1, 0, 1]]
+        );
+    }
+
+    #[test]
+    fn a_late_jump_past_a_meter_at_bar_0_counts_as_its_press() {
+        let (ram, other) = (NoteRam::boxed(), NoteRam::boxed());
+        let [mut player, mut audio] = [&ram, &other].map(|ram| {
+            let mut rig = Rig::with(ram, FOUR_BARS, [conditioned(60, 1)]);
+            // 2 bars from the loop point, which only the audio part reaches before the jump.
+            rig.sequencer.meter(
+                Meter {
+                    tick: 30_720,
+                    bar: 0,
+                    bars: 2,
+                    signature: FOUR_FOUR,
+                },
+                &rig.notes,
+            );
+            rig
+        });
+
+        assert_eq!(
+            late_jump(&mut player, &mut audio, 384_000, 192_000),
+            [[1, 0, 1], [1, 0, 1]]
+        );
     }
 
     #[test]
@@ -4282,6 +4349,7 @@ mod tests {
                 ..RUN
             },
             false,
+            1,
             &rig.notes,
         );
 

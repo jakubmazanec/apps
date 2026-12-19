@@ -341,7 +341,8 @@ fn stop_makes_the_waiting_pattern_current() {
                     tick: 0,
                     tempo: 12_000
                 },
-                count_in: false
+                count_in: false,
+                times: 1
             }
         )]
     );
@@ -379,7 +380,8 @@ fn a_jump_or_a_length_change_moves_the_switch() {
                         tick: 7_680,
                         tempo: 12_000
                     },
-                    count_in: false
+                    count_in: false,
+                    times: 1
                 }
             ),
             message(8, 150_000, waiting(30_720, 4))
@@ -436,7 +438,8 @@ fn a_switch_in_the_count_in_waits_for_the_first_beat() {
                         tick: 0,
                         tempo: 12_000
                     },
-                    count_in: true
+                    count_in: true,
+                    times: 1
                 }
             ),
             message(5, 10_000, waiting(7_680, 1))

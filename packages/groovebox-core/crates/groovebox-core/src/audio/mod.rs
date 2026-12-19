@@ -225,8 +225,12 @@ impl Audio {
                         self.voices.forget(file, &mut fades);
                         self.sounds.forget(file);
                     }
-                    MessageKind::Play { run, count_in } => {
-                        self.sequencer.play(run, count_in, notes);
+                    MessageKind::Play {
+                        run,
+                        count_in,
+                        times,
+                    } => {
+                        self.sequencer.play(run, count_in, times, notes);
                         self.slots.set_tempo(run.tempo);
                     }
                     MessageKind::Stop => self.sequencer.stop(|event| {
@@ -2482,6 +2486,7 @@ mod tests {
                 tempo: 12_000,
             },
             count_in: false,
+            times: 1,
         }
     }
 
@@ -2923,6 +2928,7 @@ mod tests {
                     tempo: 12_000,
                 },
                 count_in: true,
+                times: 1,
             },
         );
 

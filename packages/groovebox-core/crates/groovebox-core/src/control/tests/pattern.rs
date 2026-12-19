@@ -22,6 +22,7 @@ fn play(anchor: u64) -> MessageKind {
             tempo: 12_000,
         },
         count_in: false,
+        times: 1,
     }
 }
 

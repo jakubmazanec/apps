@@ -17,9 +17,10 @@ impl Control {
     /// and no lead, and while playing changes nothing but following (S7). SHIFT + PLAY starts from
     /// the start of the bar the step buttons show (`shown_bar`), and while playing jumps there at
     /// once with a new run anchored at the press (S8). Both follow the music from then on (S16).
-    /// The control part's own sequencer plays the same run. With REC armed and COUNT-IN at 1 bar
-    /// the start counts in: the pattern starts a bar after the press; with COUNT-IN off REC turns
-    /// on at the press. During the count-in both do nothing at all (S4), and neither does SHIFT +
+    /// The control part's own sequencer plays the same run, and both go on from its count of times
+    /// through at the press (`times`, S4). With REC armed and COUNT-IN at 1 bar the start counts
+    /// in: the pattern starts a bar after the press; with COUNT-IN off REC turns on at the press.
+    /// During the count-in both do nothing at all (S4), and neither does SHIFT +
     /// PLAY once the waiting switch is set (`switch_set`). A jump ends the held takes at the press
     /// (`end_takes`), as the new run's ticks do not continue the old one's (S11), and so every
     /// erase's removal goes up to the press (`end_erases`), while the erase goes on in the new run,
@@ -56,8 +57,17 @@ impl Control {
         self.end_takes(sample, versions, store);
         let erases = self.erases;
         self.end_erases(None, sample, true, messages);
-        self.send(sample, MessageKind::Play { run, count_in }, messages);
-        self.player.play(run, count_in, &store.reader());
+        let times = self.player.times();
+        self.send(
+            sample,
+            MessageKind::Play {
+                run,
+                count_in,
+                times,
+            },
+            messages,
+        );
+        self.player.play(run, count_in, times, &store.reader());
         self.ended = None;
         if self.queued.is_some() {
             self.requeue(sample, messages);
