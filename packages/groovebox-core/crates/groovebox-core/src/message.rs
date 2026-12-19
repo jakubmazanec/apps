@@ -18,8 +18,9 @@ pub const REPORT_QUEUE: usize = (MESSAGE_QUEUE + VERSION_QUEUE).next_power_of_tw
 pub const VERSION_QUEUE: usize = 64;
 /// The most messages the control part sends for one event, an input or a repeat. The worst events
 /// are channel pressure and REPEAT's release, which can change every repeat a source holds: 12
-/// pads on each of the 4 tracks and each track's held arpeggio (S19). A hit or a release sends at
-/// most one `Repeat`. A pad's release sends a `NoteOff` for each note of a 12-note chord, then
+/// pads on each of the 4 tracks and each track's held arpeggio (S19). A release sends at most one
+/// `Repeat`, and a hit two: a key joining an arpeggio and its velocity. A pad's release sends a
+/// `NoteOff` for each note of a 12-note chord, then
 /// either an `EndErase` or the shape and CHORD (S15), never both. The `EndErase` ends the erase
 /// that a second hit of the pad, with no release between, started under CANCEL. The shape and
 /// CHORD are stored when the release leaves no pad held while OK on Shape waits. The two never

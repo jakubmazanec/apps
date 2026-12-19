@@ -32,7 +32,7 @@ pub struct Take {
     pub curve: Option<Curve>,
 }
 
-/// What a source's note plays: its own notes, a repeat it holds, or nothing once repeat went off
+/// What a source's note plays: its own notes, a repeat it holds or nothing once repeat went off
 /// while it was held (S4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plays {

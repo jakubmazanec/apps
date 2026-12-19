@@ -1614,26 +1614,37 @@ impl Control {
             if self.buttons.is_held(Button::Repeat) {
                 self.buttons.used();
             }
-            // A hit on a pad whose repeat runs holds it at the hit's velocity, and a key joins the
-            // running arpeggio (S5, S6).
-            let change = match (id, self.player.repeating(id)) {
-                (_, None) => Some(RepeatChange::Start {
-                    sound,
-                    key: chord,
-                    velocity,
-                    kept: false,
-                    heard: sample.saturating_sub(u64::from(self.output_delay)),
-                }),
-                (RepeatId::Pad { .. }, Some(running)) => {
-                    (running.velocity != velocity).then_some(RepeatChange::Velocity(velocity))
+            match self.player.repeating(id) {
+                None => self.change_repeat(
+                    sample,
+                    id,
+                    RepeatChange::Start {
+                        sound,
+                        key: chord,
+                        velocity,
+                        kept: false,
+                        heard: sample.saturating_sub(u64::from(self.output_delay)),
+                    },
+                    messages,
+                ),
+                // A key joins the running arpeggio, and a hit holds the running repeat at its
+                // velocity (S5, S6, S9).
+                Some(running) => {
+                    if let RepeatId::Arp { .. } = id {
+                        self.change_repeat(
+                            sample,
+                            id,
+                            RepeatChange::Key {
+                                key: chord,
+                                down: true,
+                            },
+                            messages,
+                        );
+                    }
+                    if running.velocity != velocity {
+                        self.change_repeat(sample, id, RepeatChange::Velocity(velocity), messages);
+                    }
                 }
-                (RepeatId::Arp { .. }, Some(_)) => Some(RepeatChange::Key {
-                    key: chord,
-                    down: true,
-                }),
-            };
-            if let Some(change) = change {
-                self.change_repeat(sample, id, change, messages);
             }
             return;
         }
@@ -1695,7 +1706,7 @@ impl Control {
 
     /// A pad release or a MIDI note-off: it ends the note that the hit from `source` started, a
     /// `NoteOff` for each of its pitches' IDs whatever changed since, and puts in what it recorded
-    /// (`keep`), or lets go of the repeat it holds (`let_go_of_repeat`), or ends its erase
+    /// (`keep`), or lets go of the repeat it holds, or ends its erase
     /// (`end_erases`, S9). Once no pad is held, the shape OK on Shape
     /// waited for is stored (`store_shape`, S15), and the chord played becomes the last key, so a
     /// step tap enters it.
@@ -1717,7 +1728,24 @@ impl Control {
                         self.send(sample, MessageKind::NoteOff { note: NoteId(id) }, messages);
                     }
                 }
-                Plays::Repeat(id) => self.let_go_of_repeat(id, note.chord, sample, messages),
+                // A repeat that is kept or no longer runs takes nothing (S5).
+                Plays::Repeat(id)
+                    if self.player.repeating(id).is_none_or(|running| running.kept) => {}
+                // A pad's repeat ends once no source holds it, and an arpeggio takes the key out
+                // (S5, S6).
+                Plays::Repeat(id @ RepeatId::Pad { .. }) if self.notes.holds(id) => {}
+                Plays::Repeat(id @ RepeatId::Pad { .. }) => {
+                    self.change_repeat(sample, id, RepeatChange::End, messages);
+                }
+                Plays::Repeat(id @ RepeatId::Arp { .. }) => self.change_repeat(
+                    sample,
+                    id,
+                    RepeatChange::Key {
+                        key: note.chord,
+                        down: false,
+                    },
+                    messages,
+                ),
                 Plays::Nothing => {}
             }
             self.keep(source, note, sample, versions, store);
@@ -1751,30 +1779,10 @@ impl Control {
         self.send(sample, MessageKind::Repeat { repeat: id, change }, messages);
     }
 
-    /// A source that held repeat `id` playing `key` lets go of it: a pad's repeat ends once no
-    /// source holds it and an arpeggio takes the key out. One kept, or no longer running, takes
-    /// nothing (S5, S6).
-    fn let_go_of_repeat(
-        &mut self,
-        id: RepeatId,
-        key: Chord,
-        sample: u64,
-        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
-    ) {
-        if self.player.repeating(id).is_none_or(|running| running.kept) {
-            return;
-        }
-        match id {
-            RepeatId::Pad { .. } if self.notes.holds(id) => {}
-            RepeatId::Pad { .. } => self.change_repeat(sample, id, RepeatChange::End, messages),
-            RepeatId::Arp { .. } => {
-                self.change_repeat(sample, id, RepeatChange::Key { key, down: false }, messages)
-            }
-        }
-    }
-
-    /// On each track where hits no longer repeat (`repeating`), every source holding a repeat lets
-    /// go of it as at its release and stays held, sounding nothing (S4).
+    /// On each track where hits no longer repeat (`repeating`), every source holding a repeat that
+    /// is not kept lets go of it and stays held, sounding nothing (S4). A repeat ends once its last
+    /// source let go, an arpeggio too rather than losing its keys one by one, so a track's sources
+    /// send one message for each of its repeats (S19).
     fn repeat_off(&mut self, sample: u64, messages: &mut Producer<'_, Message, MESSAGE_QUEUE>) {
         let on = [0, 1, 2, 3].map(|track| self.repeating(track));
         for source in (0..PADS)
@@ -1784,10 +1792,15 @@ impl Control {
             if let Some(note) = self.notes.note(source)
                 && let Plays::Repeat(id) = note.plays
                 && !on[usize::from(id.track())]
+                && self
+                    .player
+                    .repeating(id)
+                    .is_none_or(|running| !running.kept)
             {
                 note.plays = Plays::Nothing;
-                let key = note.chord;
-                self.let_go_of_repeat(id, key, sample, messages);
+                if self.player.repeating(id).is_some() && !self.notes.holds(id) {
+                    self.change_repeat(sample, id, RepeatChange::End, messages);
+                }
             }
         }
     }

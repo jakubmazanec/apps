@@ -690,8 +690,9 @@ fn in_keys_mode_held_keys_join_one_arpeggio() {
 
     rig.press(100, Button::Repeat);
     rig.hit(6_500, 0, 100);
-    rig.hit(7_000, 4, 100);
-    rig.note_on(7_500, 67, 100);
+    // A key joining takes its hit's velocity, as a hit on a pad's repeat does.
+    rig.hit(7_000, 4, 80);
+    rig.note_on(7_500, 67, 80);
     rig.release(8_000, 0);
     rig.release(8_500, 4);
     rig.step(9_000);
@@ -704,6 +705,7 @@ fn in_keys_mode_held_keys_join_one_arpeggio() {
         [
             (6_500, HELD_ARP, start(sound, Chord::note(60), 100, 6_500)),
             (7_000, HELD_ARP, key(64, true)),
+            (7_000, HELD_ARP, RepeatChange::Velocity(80)),
             (7_500, HELD_ARP, key(67, true)),
             (8_000, HELD_ARP, key(60, false)),
             (8_500, HELD_ARP, key(64, false)),
@@ -711,6 +713,32 @@ fn in_keys_mode_held_keys_join_one_arpeggio() {
         ]
     );
     assert_eq!(rig.control.player.repeating(HELD_ARP), None);
+}
+
+#[test]
+fn letting_go_of_repeat_ends_an_arpeggio_of_many_keys_in_one_message() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    synth_playing(&mut rig);
+    rig.control.project.tracks[0].mode = PadMode::Keys;
+
+    // 53 keys: the 12 pads and 41 MIDI notes.
+    rig.press(100, Button::Repeat);
+    for pad in 0..12 {
+        rig.hit(200 + u64::from(pad), pad, 100);
+    }
+    for note in 12..53 {
+        rig.note_on(300 + u64::from(note), note, 100);
+    }
+    rig.step(1_000);
+    rig.sent();
+    // Room for exactly one event's messages.
+    rig.fill_the_message_queue();
+    rig.consumer.pop();
+    rig.let_go(2_000, Button::Repeat);
+    rig.step(2_001);
+
+    assert_eq!(repeats(&rig.sent()), [(2_000, HELD_ARP, RepeatChange::End)]);
 }
 
 #[test]
