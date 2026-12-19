@@ -1,13 +1,15 @@
 //! Held steps and the NOTE strip, whose encoders change the pitch, velocity, length and position
 //! of the selected sound's notes in the held steps' sixteenths. A pad or key hit adds a sound or
 //! pitch to the held steps or removes it from them. The NOTE panel changes the same four values of
-//! the notes in its cell (Workflow B).
+//! the notes in its cell (Workflow B). On their second page they change the notes' condition,
+//! hits and shape (Groove).
 
 use super::Control;
 use super::pages::ItemKind;
 use super::step_view::{grid_index, moved};
 use super::steps::{grid_keys, is_of, sixteenth};
 use super::view::StepCursor;
+use crate::extras::{CONDITIONS, Extras, SHAPES};
 use crate::input::{Button, STEPS};
 use crate::keys::Chord;
 use crate::message::{VERSION_QUEUE, Version};
@@ -31,6 +33,13 @@ pub struct Held {
     /// How many grid steps the notes lie from the sixteenths their steps showed at their press, or
     /// from the cell the NOTE panel opened on.
     pub position: (i32, i32),
+    /// CONDITION's keys and the hits (Groove S11).
+    pub condition: (u8, u8),
+    pub hits: (u8, u8),
+    /// SHAPE's keys of the notes with more than 1 hit, none while every note has 1.
+    pub shape: Option<(u8, u8)>,
+    /// How many ticks NUDGE moved the notes (Groove S13).
+    pub nudge: (i32, i32),
 }
 
 /// A length as answer 5 writes it: the shortened fraction of a whole note of 7,680 ticks, such as
@@ -247,17 +256,34 @@ impl Control {
                 .filter(|note| is_of(note, sound, pitch))
                 .map(|note| self.grabbed(note, &grab, store))
             {
+                let Extras {
+                    condition,
+                    hits,
+                    shape,
+                } = note.extras;
                 let held = summary.get_or_insert(Held {
                     pitch: (note.pitch, note.pitch),
                     velocity: (note.velocity, note.velocity),
                     length: (note.length, note.length),
                     position: (position, position),
+                    condition: (condition, condition),
+                    hits: (hits, hits),
+                    shape: None,
+                    nudge: (0, 0),
                 });
                 *held = Held {
                     pitch: spread(held.pitch, note.pitch),
                     velocity: spread(held.velocity, note.velocity),
                     length: spread(held.length, note.length),
                     position: spread(held.position, position),
+                    condition: spread(held.condition, condition),
+                    hits: spread(held.hits, hits),
+                    shape: if hits > 1 {
+                        Some(spread(held.shape.unwrap_or((shape, shape)), shape))
+                    } else {
+                        held.shape
+                    },
+                    nudge: held.nudge,
                 };
             }
         }
@@ -372,6 +398,9 @@ impl Control {
     /// a moved note never deletes another (owner's choice of 2026-12-15). Every held place moves as
     /// its notes do (`held`), so each stands for the ticks its notes moved to. The NOTE panel's
     /// cell moves with its notes too: POSITION moves the step cursor and, on ROLL, PITCH its row.
+    /// CONDITION, RATCHET and SHAPE move each note one place a click, SHIFT too, stopping it at its
+    /// own ends, 0 to 40, 1 to 8 and 0 to 2, as VELOCITY does; SHAPE moves none while every
+    /// edited note has 1 hit (Groove S11).
     pub(super) fn turn_held(
         &mut self,
         kind: ItemKind,
@@ -467,9 +496,17 @@ impl Control {
                 clicks * ((grid + 8) / 16) as i32
             }
             ItemKind::NoteLength => clicks * grid as i32,
+            ItemKind::NoteNudge => 0,
             _ => clicks,
         };
-        let velocity = |velocity: u8| (i32::from(velocity) + by).clamp(1, 127) as u8;
+        let (low, high): (u8, u8) = match kind {
+            ItemKind::NoteCondition => (0, CONDITIONS - 1),
+            ItemKind::NoteRatchet => (1, 8),
+            ItemKind::NoteShape => (0, SHAPES.len() as u8 - 1),
+            _ => (1, 127),
+        };
+        let counted = |value: u8| (i32::from(value) + by).clamp(low.into(), high.into()) as u8;
+        let unmoved = |range: (u8, u8)| (counted(range.0), counted(range.1)) == range;
         // A note is shorter than 2^31 ticks. Its range reaches its own length, so no turn moves it
         // against the turn (S18).
         let length = |length: u32| {
@@ -477,9 +514,10 @@ impl Control {
             (old + by).clamp(old.min(30), old.max(signature.bar_ticks() as i32)) as u32
         };
         if match kind {
-            ItemKind::NoteVelocity => {
-                (velocity(held.velocity.0), velocity(held.velocity.1)) == held.velocity
-            }
+            ItemKind::NoteVelocity => unmoved(held.velocity),
+            ItemKind::NoteCondition => unmoved(held.condition),
+            ItemKind::NoteRatchet => unmoved(held.hits),
+            ItemKind::NoteShape => held.shape.is_none_or(unmoved),
             ItemKind::NoteLength => (length(held.length.0), length(held.length.1)) == held.length,
             _ => by == 0,
         } {
@@ -540,7 +578,15 @@ impl Control {
                 }
                 // Grabbed notes never meet, even in a short last cell, as `taken` hops over where
                 // they would, so each reads its own velocity and length.
-                let now = self.grabbed(note, &grab, store);
+                let mut now = self.grabbed(note, &grab, store);
+                match kind {
+                    ItemKind::NoteVelocity => now.velocity = counted(now.velocity),
+                    ItemKind::NoteLength => now.length = length(now.length),
+                    ItemKind::NoteCondition => now.extras.condition = counted(now.extras.condition),
+                    ItemKind::NoteRatchet => now.extras.hits = counted(now.extras.hits),
+                    ItemKind::NoteShape => now.extras.shape = counted(now.extras.shape),
+                    _ => {}
+                }
                 let to = self.lands(&note, next.position, next.pitch);
                 let (added, replaced) = store.insert(
                     tree,
@@ -548,17 +594,7 @@ impl Control {
                         bar: to.bar,
                         place: to.place,
                         pitch: to.pitch,
-                        velocity: if kind == ItemKind::NoteVelocity {
-                            velocity(now.velocity)
-                        } else {
-                            now.velocity
-                        },
-                        length: if kind == ItemKind::NoteLength {
-                            length(now.length)
-                        } else {
-                            now.length
-                        },
-                        ..note
+                        ..now
                     },
                 );
                 self.hold_over(self.project.pattern, tree, added, store);

@@ -41,7 +41,7 @@ fn chord(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, [SoundNumber; 3]) {
 
 /// Whether the control part draws the strip as these items and the NOTE panel as the same items
 /// unnumbered, in a box over whatever lies under it with the cursor on item `cursor`.
-fn panel_shows(rig: &Rig<'_>, items: &[Option<ItemView>; 4], cursor: i32) -> bool {
+pub(super) fn panel_shows(rig: &Rig<'_>, items: &[Option<ItemView>; 4], cursor: i32) -> bool {
     let mut expected = Screen::new();
     expected.outline_rect(rect(178, 96, 124, 77), LINE);
     for (y, item) in (99..).step_by(18).zip(items) {
@@ -85,7 +85,8 @@ fn ok_on_a_cell_with_notes_opens_the_panel_on_pitch() {
             from: StepCursor {
                 bar: 0,
                 place: 3 * 480
-            }
+            },
+            nudge: 0
         })
     );
     assert_eq!(rig.control.track_tree(), before);
@@ -112,7 +113,8 @@ fn ok_on_a_cell_with_notes_opens_the_panel_on_pitch() {
             from: StepCursor {
                 bar: 0,
                 place: 3 * 480
-            }
+            },
+            nudge: 0
         })
     );
     assert_eq!(

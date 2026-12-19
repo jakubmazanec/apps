@@ -66,7 +66,7 @@ fn grown_by(rig: &mut Rig<'_>, sample: u64, button: Button) -> Option<Region> {
 }
 
 /// Holds COPY at `sample`, taps each of `arrows` in turn and lets go of COPY, stepped past.
-fn copy_over(rig: &mut Rig<'_>, sample: u64, arrows: &[Button]) {
+pub(super) fn copy_over(rig: &mut Rig<'_>, sample: u64, arrows: &[Button]) {
     rig.press(sample, Button::Copy);
     let mut at = sample + 10;
     for &arrow in arrows {

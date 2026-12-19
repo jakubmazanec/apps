@@ -97,6 +97,7 @@ impl Control {
             self.view.note_panel = Some(NotePanel {
                 item: 0,
                 from: place,
+                nudge: 0,
             });
             self.end_held_repeats();
             return;

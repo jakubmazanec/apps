@@ -22,6 +22,7 @@ use std::vec::Vec;
 
 mod copy;
 mod erase;
+mod extras;
 mod fx;
 mod holds;
 mod keys;

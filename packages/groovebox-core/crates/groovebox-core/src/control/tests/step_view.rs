@@ -1068,7 +1068,8 @@ fn ok_on_an_empty_cell_enters_and_on_notes_opens_the_panel() {
         rig.control.view.note_panel,
         Some(NotePanel {
             item: 0,
-            from: place(0, 4)
+            from: place(0, 4),
+            nudge: 0
         })
     );
     assert_eq!(notes_in(&rig, track_1(&rig)).len(), 1);
@@ -1453,7 +1454,8 @@ fn ok_and_cancel_act_on_the_notes_that_start_in_the_cell() {
         rig.control.view.note_panel,
         Some(NotePanel {
             item: 0,
-            from: place(0, 0)
+            from: place(0, 0),
+            nudge: 0
         })
     );
     rig.tap(30, Button::Cancel);
@@ -1858,9 +1860,8 @@ fn held_steps_on_one_sixteenth_edit_its_notes_once() {
 }
 
 /// Chooses 1 bar for a pattern of 2 on PATTERN's Bars page, where OK opens the Length picker and up
-/// is 1 bar, from sample 30 to 80, the held steps staying held.
+/// is 1 bar, from sample 50 to 80, the held steps staying held.
 fn shorten_to_1_bar(rig: &mut Rig<'_>) {
-    on_bars(rig, 30);
     rig.tap(50, Button::Ok);
     rig.tap(60, Button::Up);
     rig.tap(70, Button::Ok);
@@ -1875,12 +1876,14 @@ fn a_held_step_past_a_shortened_patterns_end_no_longer_counts() {
     let mut rig = shaped(&queue, 2, FOUR_FOUR, place(0, 0));
     let syn_1 = rig.synth_on(0);
     put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
+    // PAGE with steps held flips the NOTE strip, so the Bars page opens first.
+    on_bars(&mut rig, 0);
     // Step 1 held on its note in bar 1, step 3 on nothing in bar 2 (PAGE + step 2 opens the Bars
     // page).
-    rig.press(10, Button::Step(0));
-    rig.step(15);
+    rig.press(20, Button::Step(0));
+    rig.step(25);
     rig.control.view.steps.bar = 1;
-    rig.press(20, Button::Step(2));
+    rig.press(30, Button::Step(2));
     shorten_to_1_bar(&mut rig);
 
     rig.turn(90, 3, 1);
@@ -1897,6 +1900,7 @@ fn a_hit_under_a_step_held_past_a_shortened_patterns_end_adds_no_note() {
     let mut rig = shaped(&queue, 2, FOUR_FOUR, place(1, 0));
     rig.synth_on(0);
     let syn_2 = rig.synth_on(1);
+    on_bars(&mut rig, 0);
     rig.press(20, Button::Step(2));
     shorten_to_1_bar(&mut rig);
 
@@ -1916,14 +1920,15 @@ fn a_hit_under_a_step_held_past_a_narrowed_bars_end_adds_no_note() {
     let syn_1 = rig.synth_on(0);
     let syn_2 = rig.synth_on(1);
     put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
+    // PAGE with steps held flips the NOTE strip, so the Bars page opens first.
+    on_bars(&mut rig, 0);
     // POSITION moves step 1 and its note to the 15th sixteenth, which 3/4 has no room for.
-    rig.press(10, Button::Step(0));
-    rig.turn(20, 3, 14);
+    rig.press(20, Button::Step(0));
+    rig.turn(25, 3, 14);
     rig.step(30);
     assert_eq!(rig.control.held[0], place(0, 14));
     // On PATTERN's Bars page, the held step keeping the encoders for the NOTE strip, down and OK
     // open the Signature picker, where up is 3/4, and OK answers the question.
-    on_bars(&mut rig, 100);
     for (sample, button) in [
         (200, Button::Down),
         (210, Button::Ok),

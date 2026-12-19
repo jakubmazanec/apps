@@ -247,11 +247,14 @@ pub struct RollView {
 }
 
 /// The NOTE panel while it is open over STEP or ROLL (S13): its cursor, 0 (Pitch) to 3
-/// (Position), and the cell it opened on, from which Position counts.
+/// (Position), or on the second page 0 (Condition) to 3 (Nudge), and the cell it opened on, from
+/// which Position counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotePanel {
     pub item: usize,
     pub from: StepCursor,
+    /// The ticks NUDGE moved the cell's notes since the panel opened (Groove S12).
+    pub nudge: i32,
 }
 
 /// What the screen shows: the screen, the page each screen shows, the cursor of each page, the

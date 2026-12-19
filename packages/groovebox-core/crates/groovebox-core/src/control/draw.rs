@@ -1,7 +1,7 @@
 use super::bars::Change;
 use super::clipboard::Region;
 use super::held::write_length;
-use super::pages::{ItemDef, ItemKind, LIBRARY_METER, NOTE, Picture};
+use super::pages::{ItemDef, ItemKind, LIBRARY_METER, Picture};
 use super::problems::BOX_LINE_WIDTH;
 use super::record::Rec;
 use super::samples::{self, rows};
@@ -10,6 +10,7 @@ use super::view::{PatternAction, Picker, Question, Screen};
 use super::{Control, Entry, HeaderMessage, ShownNotes, Switch, To};
 use crate::audio::delay::ticks_in_use;
 use crate::budget;
+use crate::extras::{SHAPES, write_condition};
 use crate::font::ADVANCE;
 use crate::input::{Button, PADS};
 use crate::keys::Chord;
@@ -887,7 +888,7 @@ impl Control {
         if self.overlay().is_none()
             && self.view.picker.is_none()
             && self.view.question.is_none()
-            && (self.held_values.is_some() || self.encoder_items() != NOTE)
+            && (self.held_values.is_some() || self.encoder_items() != self.note_items())
         {
             for (((encoder, cell), name), value) in
                 (0..).zip(&mut cells).zip(&mut names).zip(&mut values)
@@ -903,9 +904,9 @@ impl Control {
             let (x, y) = draw_box(
                 canvas,
                 PANEL_ITEM_WIDTH + 2 * PANEL_INSET,
-                ITEM_PITCH * (NOTE.len() as i32 - 1) + ITEM_HEIGHT + 2 * PANEL_INSET,
+                ITEM_PITCH * (self.note_items().len() as i32 - 1) + ITEM_HEIGHT + 2 * PANEL_INSET,
             );
-            for (index, item) in NOTE.iter().enumerate() {
+            for (index, item) in self.note_items().iter().enumerate() {
                 let item_y = y + PANEL_INSET + ITEM_PITCH * index as i32;
                 let (mut name, mut value) = (Label::new(), Label::new());
                 scrolls |= draw_item(
@@ -1373,38 +1374,49 @@ impl Control {
                     .expect("writing to a label never fails");
                 ("Signature", value.as_str(), Bar::Track)
             }
+            // Shape means nothing while every edited note has 1 hit (Groove S11).
+            ItemKind::NoteShape if self.held_values.is_some_and(|held| held.shape.is_none()) => {
+                ("Shape", "–", Bar::Track)
+            }
             kind @ (ItemKind::NotePitch
             | ItemKind::NoteVelocity
             | ItemKind::NoteLength
-            | ItemKind::NotePosition) => {
+            | ItemKind::NotePosition
+            | ItemKind::NoteCondition
+            | ItemKind::NoteRatchet
+            | ItemKind::NoteShape
+            | ItemKind::NoteNudge) => {
                 let held = self.held_values.expect(
                     "the NOTE strip's items show only while the held steps have notes, and the \
                      NOTE panel's while its cell has",
                 );
+                let wide = |(low, high): (u8, u8)| (i32::from(low), i32::from(high));
                 let (name, (low, high)) = match kind {
-                    ItemKind::NotePitch => {
-                        ("Pitch", (i32::from(held.pitch.0), i32::from(held.pitch.1)))
-                    }
-                    ItemKind::NoteVelocity => (
-                        "Velocity",
-                        (i32::from(held.velocity.0), i32::from(held.velocity.1)),
-                    ),
+                    ItemKind::NotePitch => ("Pitch", wide(held.pitch)),
+                    ItemKind::NoteVelocity => ("Velocity", wide(held.velocity)),
                     // A note is shorter than 2^31 ticks.
                     ItemKind::NoteLength => {
                         ("Length", (held.length.0 as i32, held.length.1 as i32))
                     }
+                    ItemKind::NoteCondition => ("Condition", wide(held.condition)),
+                    ItemKind::NoteRatchet => ("Ratchet", wide(held.hits)),
+                    ItemKind::NoteShape => ("Shape", wide(held.shape.expect("a note has hits"))),
+                    ItemKind::NoteNudge => ("Nudge", held.nudge),
                     _ => ("Position", held.position),
                 };
-                let write = |shown: i32, value: &mut Label<VALUE_BYTES>| match kind {
-                    ItemKind::NotePitch => param::format(&ROOT_NOTE, shown, value),
-                    ItemKind::NoteVelocity => {
-                        write!(value, "{shown}").expect("writing to a label never fails");
-                    }
-                    ItemKind::NoteLength => {
-                        write_length(shown as u32, value).expect("writing to a label never fails")
-                    }
-                    _ => param::signed(shown, value).expect("writing to a label never fails"),
-                };
+                let write =
+                    |shown: i32, value: &mut Label<VALUE_BYTES>| match kind {
+                        ItemKind::NotePitch => param::format(&ROOT_NOTE, shown, value),
+                        ItemKind::NoteVelocity | ItemKind::NoteRatchet => {
+                            write!(value, "{shown}").expect("writing to a label never fails");
+                        }
+                        ItemKind::NoteLength => write_length(shown as u32, value)
+                            .expect("writing to a label never fails"),
+                        ItemKind::NoteCondition => write_condition(shown as u8, value)
+                            .expect("writing to a label never fails"),
+                        ItemKind::NoteShape => value.push_str(SHAPES[shown as usize]),
+                        _ => param::signed(shown, value).expect("writing to a label never fails"),
+                    };
                 // Values that differ show as the lowest and the highest, joined by an en dash.
                 write(low, value);
                 if high != low {
@@ -1419,6 +1431,8 @@ impl Control {
                         ItemKind::NotePitch | ItemKind::NoteVelocity if low == high => {
                             Bar::Fill(low as u64, 127)
                         }
+                        // Hits that agree fill it by their number in 8 (Groove S11).
+                        ItemKind::NoteRatchet if low == high => Bar::Fill(low as u64, 8),
                         _ => Bar::Track,
                     },
                 )
