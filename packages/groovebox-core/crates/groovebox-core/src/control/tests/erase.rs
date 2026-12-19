@@ -698,7 +698,7 @@ fn rolled(rig: &Rig<'_>, pitch: u8) -> Vec<i32> {
     };
     let row = &pixels[usize::from(rig.control.view.roll.top - pitch)];
     (0..16)
-        .filter(|&cell| row[(CELL * cell + NOTE_X) as usize] != BACKGROUND)
+        .filter(|&cell| row[(CELL * cell + NOTE_X) as usize] != RollPixel::NONE)
         .collect()
 }
 
@@ -887,7 +887,7 @@ fn a_note_reaching_into_the_view_leaves_while_the_music_is_out_of_view() {
                 }
                 ShownNotes::Roll(pixels) => pixels[usize::from(rig.control.view.roll.top - 60)]
                     .iter()
-                    .any(|&pixel| pixel != BACKGROUND),
+                    .any(|&pixel| pixel != RollPixel::NONE),
             };
             assert_eq!(shows, drawn, "{roll} {sample}");
         }

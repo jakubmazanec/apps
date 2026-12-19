@@ -904,9 +904,105 @@ fn roll_draws_notes_at_the_grids_scale() {
     };
     let row = pixels[usize::from(rig.control.view.roll.top - 60)];
     // From column 2's left line + 2, x 56, to 2 px before column 4's, x 68.
-    let bright = sound_color(bass, 127, true);
+    let bright = RollPixel::new(sound_color(bass, 127, true), false);
     assert!(row[18..=30].iter().all(|&color| color == bright));
-    assert_eq!([row[17], row[31]], [BACKGROUND; 2]);
+    assert_eq!([row[17], row[31]], [RollPixel::NONE; 2]);
+}
+
+/// The pixels of the row of `pitch`, as ROLL's latest redraw left them.
+fn pixels_of(rig: &Rig<'_>, pitch: u8) -> [RollPixel; ROLL_PIXELS] {
+    let ShownNotes::Roll(pixels) = &rig.control.shown_notes else {
+        panic!("ROLL shows");
+    };
+    pixels[usize::from(rig.control.view.roll.top - pitch)]
+}
+
+/// A note on `entered(0, ..)`'s first tick of `length` ticks with `condition` and `hits`.
+fn ratcheted(sound: SoundNumber, pitch: u8, length: u32, condition: u8, hits: u8) -> Note {
+    Note {
+        length,
+        extras: Extras {
+            condition,
+            hits,
+            shape: 0,
+        },
+        ..entered(0, sound, pitch)
+    }
+}
+
+#[test]
+fn a_ratchet_breaks_into_its_hits_where_they_fit() {
+    let queue = Queue::new();
+    let (mut rig, [bass, ..]) = on_t2(&queue);
+    rolled(
+        &mut rig,
+        &[
+            ratcheted(bass, 60, 1_920, 0, 4),
+            ratcheted(bass, 61, 480, 0, 4),
+            ratcheted(bass, 62, 480, 0, 3),
+            ratcheted(bass, 63, 480, 0, 2),
+            ratcheted(bass, 64, 480, 1, 1),
+        ],
+    );
+    let bright = RollPixel::new(sound_color(bass, 127, true), false);
+    let shown = |pitch| {
+        let row = pixels_of(&rig, pitch);
+        (0..ROLL_PIXELS)
+            .filter(|&x| row[x] != RollPixel::NONE)
+            .collect::<Vec<_>>()
+    };
+
+    // A 1/4 note of 4 hits starts them 8 px apart from its first pixel, 2: the 7th, 15th and
+    // 23rd pixels after it are left out.
+    assert_eq!(
+        shown(60),
+        (2..=30)
+            .filter(|x| ![9, 17, 25].contains(x))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        pixels_of(&rig, 60)[2..=8]
+            .iter()
+            .all(|&pixel| pixel == bright)
+    );
+    // A 1/16 note of 4 or 3 hits has a hit begin past its block's last pixel, so it stays whole.
+    for pitch in [61, 62] {
+        assert_eq!(shown(pitch), (2..=6).collect::<Vec<_>>(), "{pitch}");
+    }
+    // Of 2 hits it breaks once, 3 px after its first pixel.
+    assert_eq!(shown(63), [2, 3, 4, 6]);
+    // A note with a condition is drawn on rows 3 to 9, and one with 1 hit is whole.
+    assert_eq!(shown(64), (2..=6).collect::<Vec<_>>());
+    assert!(
+        pixels_of(&rig, 64)[2..=6]
+            .iter()
+            .all(|&pixel| pixel == RollPixel::new(bright.color(), true))
+    );
+    assert!(pixels_of(&rig, 60).iter().all(|&pixel| !pixel.short()));
+}
+
+#[test]
+fn a_ratchet_from_before_the_view_breaks_where_its_hits_are() {
+    let queue = Queue::new();
+    let (mut rig, [bass, ..]) = on_t2(&queue);
+    // The view starts at the second sixteenth.
+    rig.control.view.steps = StepCursor {
+        bar: 0,
+        place: 4 * 480,
+    };
+    rig.control.view.step_view.first_tick = 480;
+    rolled(&mut rig, &[ratcheted(bass, 60, 1_920, 0, 4)]);
+
+    // The note's hits begin at -6, 2, 10 and 18 px from the grid's left line and it ends at 22.
+    let row = pixels_of(&rig, 60);
+    assert_eq!(
+        (0..ROLL_PIXELS)
+            .filter(|&x| row[x] != RollPixel::NONE)
+            .collect::<Vec<_>>(),
+        [
+            0, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22
+        ]
+    );
 }
 
 #[test]

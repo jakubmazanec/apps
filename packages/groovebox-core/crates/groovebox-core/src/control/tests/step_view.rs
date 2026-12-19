@@ -8,6 +8,7 @@ use crate::control::lanes::Lane;
 use crate::control::step_view::{GRID_CELLS, LANES_SHOWN};
 use crate::control::steps::sixteenth;
 use crate::control::view::{NotePanel, StepCursor};
+use crate::extras::Extras;
 use crate::palette::{NOTE_LOUD, NOTE_MID, NOTE_SOFT};
 use crate::project::pool::{Engine, Sample};
 use crate::project::{FOUR_FOUR, Signature};
@@ -441,6 +442,8 @@ fn lanes_show_names_copies_missing_sounds_and_notes() {
         count: 1,
         start: 0,
         end: 480,
+        hits: 1,
+        short: false,
     });
     marks[0][1] = marks[0][0];
     // 1,440 ticks end 3 sixteenths after the cell's first tick.
@@ -449,6 +452,8 @@ fn lanes_show_names_copies_missing_sounds_and_notes() {
         count: 1,
         start: 0,
         end: 1_440,
+        hits: 1,
+        short: false,
     });
     assert_eq!(noted(&rig)[..13], marks);
     assert!(noted(&rig)[13..].iter().flatten().all(Option::is_none));
@@ -508,6 +513,8 @@ fn a_cell_shows_its_loudest_note_its_longest_tail_and_how_many_there_are() {
             start: 0,
             // The notes of 480, 960 and 700 ticks end at 480, 960 and 700: the latest is 960.
             end: 960,
+            hits: 1,
+            short: false,
         })
     );
     // Syn 2 has no pad: its lane is the first extra lane, 13th.
@@ -518,8 +525,58 @@ fn a_cell_shows_its_loudest_note_its_longest_tail_and_how_many_there_are() {
             count: 1,
             start: 0,
             end: 480,
+            hits: 1,
+            short: false,
         })
     );
+}
+
+#[test]
+fn a_cell_is_7_px_only_when_every_note_has_a_condition_and_a_comb_only_alone() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let syn_1 = rig.synth_on(0);
+    let note = |sixteenth, pitch, condition, hits| Note {
+        extras: Extras {
+            condition,
+            hits,
+            shape: 0,
+        },
+        ..entered(sixteenth, syn_1, pitch)
+    };
+    // Step 1 has a 1:2 note, step 2 a 1:2 and an Always note, step 3 a note of 3 hits, step 4 two
+    // notes of 3 hits and step 5 a 1:2 and a 50% note.
+    put(
+        &mut rig,
+        0,
+        0,
+        &[
+            note(0, 60, 1, 1),
+            note(1, 60, 1, 1),
+            note(1, 64, 0, 1),
+            note(2, 60, 0, 3),
+            note(3, 60, 0, 3),
+            note(3, 64, 0, 3),
+            note(4, 60, 1, 1),
+            note(4, 64, 38, 1),
+        ],
+    );
+
+    rig.tap(10, Button::T1);
+    rig.step(20);
+
+    let cells = noted(&rig)[0];
+    assert_eq!(
+        [0, 1, 2, 3, 4].map(|column| cells[column].map(|mark| (mark.count, mark.short))),
+        [
+            Some((1, true)),
+            Some((2, false)),
+            Some((1, false)),
+            Some((2, false)),
+            Some((2, true))
+        ]
+    );
+    assert_eq!([cells[0], cells[2]].map(|mark| mark.unwrap().hits), [1, 3]);
 }
 
 #[test]

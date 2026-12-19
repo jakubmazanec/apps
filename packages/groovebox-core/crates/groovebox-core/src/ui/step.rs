@@ -19,6 +19,8 @@ const LEFT: i32 = 1;
 pub const NOTE_X: i32 = 2;
 pub const NOTE_WIDTH: i32 = CELL - 3;
 const NOTE_HEIGHT: i32 = ROW_HEIGHT - 2;
+/// A note with a condition is 7 px tall, on its lane's rows 3 to 9 (S14).
+const SHORT_HEIGHT: u32 = 7;
 
 /// What a cell shows (S6): the notes of its lane's sound that start in its grid step, or for a
 /// lane's tail from the left, those that start before the first shown cell and reach into it.
@@ -34,6 +36,33 @@ pub struct Mark {
     /// The latest end of the notes, in layout ticks after their cell's first tick, dark cells
     /// too.
     pub end: u16,
+    /// The hits of the first note, which a cell of one note shows as a comb (S14).
+    pub hits: u8,
+    /// Whether every note has a condition other than Always: the block is 7 px tall (S14).
+    pub short: bool,
+}
+
+/// A pixel of ROLL's notes in one byte: a palette index in bits 0 to 6 and in bit 7 whether its
+/// note has a condition, so it is drawn 7 px tall (S15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RollPixel(pub u8);
+
+impl RollPixel {
+    /// No note: the grid shows.
+    pub const NONE: Self = Self(BACKGROUND.0);
+
+    pub fn new(color: Color, short: bool) -> Self {
+        assert!(color.0 < 0x80, "the palette index leaves bit 7 free");
+        Self(color.0 | (u8::from(short) << 7))
+    }
+
+    pub fn color(self) -> Color {
+        Color(self.0 & 0x7f)
+    }
+
+    pub fn short(self) -> bool {
+        self.0 >> 7 == 1
+    }
 }
 
 /// The pixel nearest to `ticks` at `column` ticks to `CELL` pixels, half up.
@@ -59,8 +88,8 @@ pub enum GridNotes<'a> {
     /// STEP's cells, and each lane's notes from before the first shown cell that reach into it as a
     /// mark of that cell's first tick, drawn as its tail alone from the grid's left line.
     Marks(&'a [[Option<Mark>; GRID_CELLS]], &'a [Option<Mark>]),
-    /// ROLL's colour of each pixel from the grid's left line, the background where no note is.
-    Pixels(&'a [[Color; ROLL_PIXELS]]),
+    /// ROLL's pixel of each lane from the grid's left line, none where no note is.
+    Pixels(&'a [[RollPixel; ROLL_PIXELS]]),
 }
 
 /// The cells to draw an outline around (S10): their first and last lane and column, counted from
@@ -94,9 +123,9 @@ pub struct StepPicture<'a> {
 /// Draws STEP's main area (S3 to S7): the cells from the first one, as many as the columns and the
 /// pattern have, with a tint on the dark cells and the page the step buttons show, then the lines
 /// that start at each cell's left edge and after the last one; the lanes with their labels,
-/// separators and notes, a `Pixels` lane's pixels on its rows + 1 to + 11; the cursor's outline
-/// and last the music. The outline lies in the accent 1 px outside the shown part of its cells,
-/// without the sides whose cells go on past the view's edge.
+/// separators and notes, a `Pixels` lane's pixels on its rows + 1 to + 11 or, when short, rows 3
+/// to 9; the cursor's outline and last the music. The outline lies in the accent 1 px outside the
+/// shown part of its cells, without the sides whose cells go on past the view's edge.
 pub fn draw_step(canvas: &mut impl Canvas, picture: &StepPicture) {
     let StepPicture {
         lanes,
@@ -162,12 +191,21 @@ pub fn draw_step(canvas: &mut impl Canvas, picture: &StepPicture) {
             let line = if lane.line_above { LINE } else { FAINT };
             canvas.hline(LEFT, y - 1, (GRID_END - LEFT + 1) as u32, line);
         }
+        // The top row and the height of a block, 7 px from row 3 when its notes have a condition.
+        let block_rows = |short: bool| {
+            if short {
+                (y + 3, SHORT_HEIGHT)
+            } else {
+                (y + 1, NOTE_HEIGHT as u32)
+            }
+        };
         let (marks, from_left) = match notes {
             GridNotes::Marks(marks, from_left) => (&marks[row], from_left[row]),
             GridNotes::Pixels(pixels) => {
-                for (x, &color) in (grid_left(columns)..).zip(&pixels[row]) {
-                    if color != BACKGROUND {
-                        canvas.vline(x, y + 1, NOTE_HEIGHT as u32, color);
+                for (x, &pixel) in (grid_left(columns)..).zip(&pixels[row]) {
+                    if pixel != RollPixel::NONE {
+                        let (top, height) = block_rows(pixel.short());
+                        canvas.vline(x, top, height, pixel.color());
                     }
                 }
                 continue;
@@ -197,7 +235,14 @@ pub fn draw_step(canvas: &mut impl Canvas, picture: &StepPicture) {
             let first =
                 (NOTE_X + pixel(u32::from(mark.start), column_ticks)).min(edge - NOTE_WIDTH + 1);
             let block = x(column) + first;
-            canvas.fill_rect(rect(block, y + 1, NOTE_WIDTH, NOTE_HEIGHT), color);
+            // A single note's hits leave gaps in its block: column 2 for 2 hits, columns 1 and 3
+            // for more.
+            let (top, height) = block_rows(mark.short);
+            for tooth in (0..NOTE_WIDTH).filter(|&tooth| {
+                !matches!((mark.count, mark.hits, tooth), (1, 2, 2) | (1, 3.., 1 | 3))
+            }) {
+                canvas.vline(block + tooth, top, height, color);
+            }
             // The tail runs on the block's middle rows from its right edge to the note's last
             // pixel, which is not past the grid's end, and is none when the block is longer.
             canvas.fill_rect(
@@ -315,6 +360,8 @@ mod tests {
             count,
             start: 0,
             end,
+            hits: 1,
+            short: false,
         }
     }
 
@@ -455,6 +502,127 @@ mod tests {
 
             assert_eq!(ink(&screen, NOTE_LOUD) < 5 * 11, digit, "count {count}");
         }
+    }
+
+    #[test]
+    fn a_mark_with_a_condition_draws_a_7_px_block() {
+        let short = Mark {
+            short: true,
+            ..note(100, 1, 0)
+        };
+        let screen = marked(0, short);
+
+        // The block's rows 3 to 9, y 20 to 26; its rows 1, 2, 10 and 11 stay as the grid has them.
+        assert!(filled(&screen, 24..=28, 20..=26, NOTE_LOUD));
+        assert_eq!(ink(&screen, NOTE_LOUD), 5 * 7);
+        assert_eq!(span(&screen, 0..=479, 18..=19, NOTE_LOUD), None);
+        assert_eq!(span(&screen, 0..=479, 27..=28, NOTE_LOUD), None);
+        // The count's digit still shows, on the block's 7 rows.
+        let three = marked(0, Mark { count: 3, ..short });
+        assert_eq!(
+            picture(&three, 24..=28, 20..=26, BACKGROUND),
+            [
+                ".###.", "#...#", "....#", "..##.", "....#", "#...#", ".###."
+            ]
+        );
+        // A long note's tail is as it was: 2 rows from the block's right edge.
+        let tail = marked(0, Mark { end: 960, ..short });
+        assert!(filled(&tail, 29..=36, 22..=23, NOTE_LOUD));
+        assert_eq!(ink(&tail, NOTE_LOUD), 5 * 7 + 8 * 2);
+    }
+
+    #[test]
+    fn a_single_note_with_hits_draws_a_comb() {
+        let comb = |count, hits, short| {
+            marked(
+                0,
+                Mark {
+                    count,
+                    hits,
+                    short,
+                    ..note(100, 1, 0)
+                },
+            )
+        };
+        let rows = |screen: &Screen, rows| picture(screen, 24..=28, rows, NOTE_LOUD);
+
+        // One hit is a plain block, 2 hits leave column 2 of the block out, 3 and more columns 1
+        // and 3, on all of the block's rows.
+        assert_eq!(rows(&comb(1, 1, false), 18..=28), ["#####"; 11]);
+        assert_eq!(rows(&comb(1, 2, false), 18..=28), ["##.##"; 11]);
+        for hits in [3, 4, 8] {
+            assert_eq!(
+                rows(&comb(1, hits, false), 18..=28),
+                ["#.#.#"; 11],
+                "{hits}"
+            );
+        }
+        // The teeth are as tall as a 7 px block.
+        assert_eq!(rows(&comb(1, 3, true), 18..=28)[2..9], ["#.#.#"; 7]);
+        assert_eq!(ink(&comb(1, 3, true), NOTE_LOUD), 3 * 7);
+        // Notes of a chord show their digit and no gap.
+        assert_eq!(rows(&comb(2, 4, false), 18..=19), ["#####"; 2]);
+        assert_eq!(
+            ink(&comb(2, 4, false), NOTE_LOUD),
+            ink(&comb(2, 1, false), NOTE_LOUD)
+        );
+    }
+
+    #[test]
+    fn the_gaps_of_a_comb_show_the_grid_under_them() {
+        // Column 7 of 64 starts at x 78 and its block, 2 px late, at x 80: 5 px over the line of
+        // column 8 at x 86 when it starts 300 ticks (5 px) into the cell.
+        let screen = marked(
+            7,
+            Mark {
+                start: 300,
+                end: 780,
+                hits: 3,
+                ..note(100, 1, 0)
+            },
+        );
+
+        // The block's columns 0, 2 and 4 are x 85, 87 and 89, and its column 1, x 86, is the
+        // faint beat line's.
+        assert_eq!(span(&screen, 85..=89, 18..=28, NOTE_LOUD), Some((85, 89)));
+        assert!(filled(&screen, 86..=86, 18..=28, FAINT));
+    }
+
+    #[test]
+    fn a_short_roll_pixel_draws_7_px() {
+        let lanes = [LaneView {
+            label: "",
+            color: DIM,
+            selected: false,
+            line_above: false,
+        }; 2];
+        let color = sound_color(SoundNumber(7), 127, true);
+        let mut pixels = [[RollPixel::NONE; ROLL_PIXELS]; 2];
+        pixels[1][2..=6].fill(RollPixel::new(color, true));
+        let screen = drawn(&StepPicture {
+            lanes: &lanes,
+            columns: ROLL_COLUMNS,
+            notes: GridNotes::Pixels(&pixels),
+            ..one_lane()
+        });
+        let left = grid_left(ROLL_COLUMNS) as usize;
+
+        // Row 1 lies on rows 31 to 43, and the pixels' rows 3 to 9 are 34 to 40.
+        assert!(filled(&screen, left + 2..=left + 6, 34..=40, color));
+        assert_eq!(ink(&screen, color), 5 * 7);
+    }
+
+    #[test]
+    fn a_roll_pixel_holds_its_colour_and_its_mark() {
+        let color = sound_color(SoundNumber(12), 127, true);
+
+        for short in [false, true] {
+            let pixel = RollPixel::new(color, short);
+
+            assert_eq!((pixel.color(), pixel.short()), (color, short));
+        }
+        assert_eq!(RollPixel::NONE.color(), BACKGROUND);
+        assert!(!RollPixel::NONE.short());
     }
 
     #[test]
@@ -716,8 +884,8 @@ mod tests {
             line_above: false,
         }; 2];
         let color = sound_color(SoundNumber(7), 127, true);
-        let mut pixels = [[BACKGROUND; ROLL_PIXELS]; 2];
-        pixels[1][2..=6].fill(color);
+        let mut pixels = [[RollPixel::NONE; ROLL_PIXELS]; 2];
+        pixels[1][2..=6].fill(RollPixel::new(color, false));
         let screen = drawn(&StepPicture {
             lanes: &lanes,
             columns: ROLL_COLUMNS,

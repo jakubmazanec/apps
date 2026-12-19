@@ -35,7 +35,7 @@ use crate::message::{
     MAX_MESSAGES_PER_EVENT, MAX_VERSIONS_PER_EVENT, MESSAGE_QUEUE, Message, MessageKind,
     NoteEngine, NoteId, SampleFile, Target, VERSION_QUEUE, Version,
 };
-use crate::palette::{BACKGROUND, RECORD, sound_color};
+use crate::palette::{RECORD, sound_color};
 use crate::param::{
     self, ARP_MODE, CHORD, Curve, END, ENTRIES, GRID, KEY, LOOP_END, LOOP_START, METRONOME, MUTE,
     OUTPUT_VOLUME, OWN_SHAPE, ParamId, QUANTIZE, RANGE, REPEAT, REPEAT_LENGTH, SCALE, START, SWING,
@@ -56,7 +56,7 @@ use crate::store::note::{Key, Note};
 use crate::store::{RESERVE, Store, Tree};
 use crate::swing::Swing;
 use crate::ui::layout::{LIST_VISIBLE, PICTURE};
-use crate::ui::step::{Mark, NOTE_WIDTH, NOTE_X, pixel};
+use crate::ui::step::{Mark, NOTE_WIDTH, NOTE_X, RollPixel, pixel};
 use crate::ui::text::SCROLL_PIXEL;
 use crate::ui::tiles::{Tile, TileState};
 use bars::{Change, Cut, LENGTHS, Trim};
@@ -225,9 +225,9 @@ enum ShownNotes {
         [[Option<Mark>; GRID_CELLS]; LANES_SHOWN],
         [Option<Mark>; LANES_SHOWN],
     ),
-    /// The colour of each pixel of ROLL's shown rows, by row from the top and then from the grid's
-    /// left line to its closing line (S9).
-    Roll([[Color; ROLL_PIXELS]; LANES_SHOWN]),
+    /// Each pixel of ROLL's shown rows, by row from the top and then from the grid's left line to
+    /// its closing line (S9).
+    Roll([[RollPixel; ROLL_PIXELS]; LANES_SHOWN]),
 }
 
 /// The control part: it turns stamped inputs into numbered messages for the audio part. It keeps
@@ -1135,12 +1135,16 @@ impl Control {
                         count: 1,
                         start,
                         end,
+                        hits: note.extras.hits,
+                        short: note.extras.condition != 0,
                     },
                     Some(before) => Mark {
                         velocity: before.velocity.max(note.velocity),
                         count: before.count.saturating_add(1),
                         start: before.start.min(start),
                         end: before.end.max(end),
+                        hits: before.hits,
+                        short: before.short && note.extras.condition != 0,
                     },
                 });
             }
@@ -1160,7 +1164,7 @@ impl Control {
             };
             let closing =
                 left + CELL * ROLL_COLUMNS.min(cells(bars, signature, column) - first_cell) as i32;
-            let mut pixels = [[BACKGROUND; ROLL_PIXELS]; LANES_SHOWN];
+            let mut pixels = [[RollPixel::NONE; ROLL_PIXELS]; LANES_SHOWN];
             // The other sounds' notes first, then the selected sound's on top (S7).
             for on_top in [false, true] {
                 // shortcut: reads every note before the view to find the ones that reach into it;
@@ -1204,8 +1208,47 @@ impl Control {
                         continue;
                     };
                     let last = (end.min(closing) - NOTE_X).max(first + NOTE_WIDTH - 1);
-                    pixels[row][(first - left) as usize..=(last - left) as usize]
-                        .fill(sound_color(note.sound, note.velocity, on_top));
+                    // Where hit `hit` begins, placed as the note's first pixel is (S15).
+                    let hits = u32::from(note.extras.hits);
+                    let begin = |hit: u32| {
+                        let tick = u32::from(note.bar) * signature.bar_ticks()
+                            + u32::from(note.place)
+                            + hit * note.length / hits;
+                        let at = StepCursor {
+                            bar: (tick / signature.bar_ticks()) as u16,
+                            place: (tick % signature.bar_ticks()) as u16,
+                        };
+                        x(layout(at, signature)) + NOTE_X
+                    };
+                    // The bar breaks before each later hit, leaving the pixel before it out, when
+                    // every hit keeps at least 1 px of the whole note, not only of the view's part.
+                    let parts = if (1..hits).all(|hit| begin(hit) - 2 >= begin(hit - 1))
+                        && begin(hits - 1) <= (end - NOTE_X).max(begin(0) + NOTE_WIDTH - 1)
+                    {
+                        hits
+                    } else {
+                        1
+                    };
+                    for part in 0..parts {
+                        let from = if part == 0 {
+                            first
+                        } else {
+                            begin(part).max(first)
+                        };
+                        let to = if part + 1 < parts {
+                            (begin(part + 1) - 2).min(last)
+                        } else {
+                            last
+                        };
+                        if from <= to {
+                            pixels[row][(from - left) as usize..=(to - left) as usize].fill(
+                                RollPixel::new(
+                                    sound_color(note.sound, note.velocity, on_top),
+                                    note.extras.condition != 0,
+                                ),
+                            );
+                        }
+                    }
                 }
             }
             self.shown_notes = ShownNotes::Roll(pixels);
