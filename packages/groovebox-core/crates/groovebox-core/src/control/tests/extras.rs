@@ -353,6 +353,22 @@ fn the_panel_flips_between_the_same_two_pages() {
     assert!(panel_shows(&rig, &first_page(), 0));
 }
 
+#[test]
+fn flipping_the_panel_ends_held_repeats() {
+    // + held on Pitch through the PAGE that flips the panel would go on raising Condition.
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.synth_on(0);
+    rig.tap(10, Button::Step(0));
+    rig.tap(100, Button::Ok);
+    rig.press(200, Button::Plus);
+    rig.tap(300, Button::Page);
+    rig.step(200 + REPEAT_DELAY + 5 * REPEAT_EVERY);
+
+    assert_eq!(notes(&rig)[0].pitch, 61);
+    assert_eq!(extras(&rig), [Extras::NEW]);
+}
+
 /// The second page of a note as a tap enters it, Nudge showing `nudge`.
 fn nudged(nudge: &str) -> [Option<ItemView<'_>>; 4] {
     let mut page = second_page("Always", hits("1", 1), "–");
@@ -514,6 +530,10 @@ fn the_panel_nudges_its_cell_and_the_cursor_stays() {
     rig.turn(at, 3, 3);
     rig.step(at + 10);
     assert_eq!(starts(&rig), [1_930]);
+
+    // The edit goes on from its first tree, where the notes still lie on the grid step.
+    taps(&mut rig, at + 20, Button::Plus, false, 1);
+    assert_eq!(starts(&rig), [1_940]);
 }
 
 #[test]

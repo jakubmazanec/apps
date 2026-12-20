@@ -58,9 +58,9 @@ input 78400 press cancel
 input 80000 release cancel
 # PLAY starts bar 1 at its press, 81,600, and the 1-bar pattern loops every 96,000 samples. SHIFT +
 # PLAY in the fourth time through, at 417,600, jumps back to the start of the bar and leaves the
-# count at 4: the next passes are times 4 to 8, and the rest of this one is lost. 1:2 plays on
-# times 5 and 7, 2:4 on time 6, and the chances toss their coins for each pass. STOP comes before
-# the loop restarts at 897,600.
+# count at 4: the next passes are times 4 to 8, and the rest of this one is lost. From the jump on,
+# 1:2 plays on times 5 and 7, 2:4 on time 6 and the chances toss their coins for each pass. STOP
+# comes before the loop restarts at 897,600.
 input 81600 press play
 input 83200 release play
 input 416000 press shift

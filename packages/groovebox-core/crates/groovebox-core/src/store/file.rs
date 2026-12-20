@@ -425,8 +425,13 @@ mod tests {
         let track_3 = build(
             &mut store,
             [Note {
-                length: 0x7FFF_FFFF,
+                length: 0x1F_FFFF,
                 velocity: 127,
+                extras: Extras {
+                    condition: 40,
+                    hits: 8,
+                    shape: 2,
+                },
                 ..note(3, 0x7FFF, u32::MAX, 127)
             }],
         );

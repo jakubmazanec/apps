@@ -74,12 +74,6 @@ mod tests {
     use super::*;
     use std::string::String;
 
-    fn written(key: u8) -> String {
-        let mut text = String::new();
-        write_condition(key, &mut text).unwrap();
-        text
-    }
-
     fn plays_on(key: u8) -> std::vec::Vec<u32> {
         (1..=8).filter(|&times| plays(key, times, 99)).collect()
     }
@@ -98,7 +92,9 @@ mod tests {
             (38, "50%"),
             (40, "10%"),
         ] {
-            assert_eq!(written(key), text, "key {key}");
+            let mut written = String::new();
+            write_condition(key, &mut written).unwrap();
+            assert_eq!(written, text, "key {key}");
         }
     }
 

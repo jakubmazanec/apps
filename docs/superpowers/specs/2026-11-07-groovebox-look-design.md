@@ -363,11 +363,11 @@ wide; 11 px tall in the 13 px row, with no tail and no count. It ends just after
 the grid's scale, so a note that runs on into the next bar ends where that bar shows it while one
 that ends with its bar ends there. A note that starts before the first shown cell runs in from the
 grid's left line, and nothing is drawn past the grid's end, as on STEP. A note with a condition is
-drawn on its row's rows 3 to 9 (Groove). A ratcheted note's bar breaks where it fits: hit k,
-counting from 1, begins at the pixel of the tick start + k × length / hits, placed as the note's
-first pixel is, and the pixel before it is left out, when every hit keeps at least 1 px; otherwise
-the bar stays whole. At 1/16 a 1/4 note of 4 hits shows four parts, and a 1/16 note of 4 hits stays
-whole.
+drawn on its row's rows 3 to 9 (Groove). A ratcheted note's bar breaks where it fits: each hit
+after the first begins at the pixel of the tick start + k × length / hits, k being the number of
+hits before it, placed as the note's first pixel is, and the pixel before it is left out, when
+every hit keeps at least 1 px; otherwise the bar stays whole. At 1/16 a 1/4 note of 4 hits shows
+four parts, and a 1/16 note of 4 hits stays whole.
 
 ![ROLL](./2026-11-07-groovebox-look/roll.png)
 
@@ -415,9 +415,11 @@ whole.
   the box. The items carry no encoder numbers, which belong to a page's items. The bar under a
   single Pitch or Velocity fills by its value out of 127; otherwise it is the bare track, as in the
   NOTE strip. Its second page (Groove), flipped with PAGE, holds Condition, Ratchet, Shape and
-  Nudge, written as on the NOTE strip's second page. The strip shows the same four items, since the
-  encoders hold them while the panel is open. `note-panel.png` sits 1 px higher and fills Length's
-  and Position's bars, which this text overrules.
+  Nudge, written as on the NOTE strip's second page; the bar under Ratchet fills by its hits out of
+  8 when the cell's notes agree, as on the strip, and under the others it is the bare track. The
+  strip shows the same four items, since the encoders hold them while the panel is open.
+  `note-panel.png` sits 1 px higher and fills Length's and Position's bars, which this text
+  overrules.
 
 ![MENU held](./2026-11-07-groovebox-look/menu-held.png)
 ![PAGE held on SOUND](./2026-11-07-groovebox-look/page-held.png)

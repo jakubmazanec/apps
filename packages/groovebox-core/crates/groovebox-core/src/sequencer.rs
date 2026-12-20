@@ -87,7 +87,8 @@ pub struct Sounding {
 /// A note's start or end, or a beat, `first` at a bar's start (S7) and `count_in` in the bar
 /// before the pattern's start (S4), or a note of a repeat's step: `note` at the grid position it
 /// counts for, whose straight tick is `tick`, of the run or, stopped, counted from the repeat's
-/// first step (S8), or a ratcheted note's later hit (S6).
+/// first step (S8), or a ratcheted note's later hit (S6). A `Start`'s `note` carries its first
+/// hit's velocity, so a Rising or Falling ratchet's differs from the stored note's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Start {
@@ -1438,7 +1439,7 @@ mod tests {
         signature: Signature { beats: 3, unit: 4 },
     };
 
-    /// A start of a track at a place, a later hit of a track, or an end at its sample.
+    /// A start of a track at a place, a later hit of a track or an end at its sample.
     #[derive(Debug, PartialEq)]
     enum Heard {
         Start(u8, u16),

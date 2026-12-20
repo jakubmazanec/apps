@@ -2116,9 +2116,9 @@ impl Control {
     /// the NOTE panel is open the controls act as with a picker open, but the arrows, - and + move
     /// its cursor and change its item (`nudge`). They do so with SHIFT held too, though not under
     /// PADS/KEYS, which takes them. OK is taken. SHIFT + CANCEL does nothing. SHIFT + PLAY acts. A
-    /// tap of CANCEL closes the panel (`release`, S12). Opening and closing it take the held
-    /// arrows, - and + (`end_held_repeats`). While the NOTE strip shows for held steps or the NOTE
-    /// panel is open, PAGE flips their page (`extras_page`) and is taken, so no tiles show and
+    /// tap of CANCEL closes the panel (`release`, S12). Opening, closing and flipping it take the
+    /// held arrows, - and + (`end_held_repeats`). While the NOTE strip shows for held steps or the
+    /// NOTE panel is open, PAGE flips their page (`extras_page`) and is taken, so no tiles show and
     /// steps pressed meanwhile join the held ones (Groove S9, S10).
     ///
     /// Otherwise the arrows, - and + nudge (`nudge`), OK taps the tempo (`tap_tempo`, S10) while
@@ -2534,6 +2534,10 @@ impl Control {
             {
                 self.buttons.take(button);
                 self.extras_page = !self.extras_page;
+                // On the strip - and + nudge on either page, so their repeats may go on.
+                if panel {
+                    self.end_held_repeats();
+                }
             }
             Button::T1
             | Button::T2
@@ -3906,8 +3910,8 @@ impl Control {
 
     /// Takes every held arrow, - and +, so they stop repeating and act again only after a new
     /// press. Their repeats would otherwise carry on into what changed under them: the tiles of a
-    /// counted MENU or PAGE, the sound picker as it opens or closes, the NOTE panel as it opens
-    /// or closes and the cursor as COPY lets go of the region its arrows grew.
+    /// counted MENU or PAGE, the sound picker as it opens or closes, the NOTE panel as it opens,
+    /// closes or flips and the cursor as COPY lets go of the region its arrows grew.
     fn end_held_repeats(&mut self) {
         for held in REPEATING {
             self.buttons.take(held);
