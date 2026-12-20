@@ -16,7 +16,9 @@ voices = 32
 # 2026-12-19 to the worst case with every pad of every track kept repeating at 1/64 and three kept
 # arpeggios of 140 keys at Range 4, 20,117,869, plus 10 % and rounded up. Raised on 2026-12-20 to the
 # worst case with a chord of 16 notes of 8 hits on T1 as well, 22,425,958, plus 10 % and rounded up.
-worst_batch_operations = 24_668_554
+# Raised on 2026-12-21 to the worst case with that chord recorded 1 tick long, so all 128 of its
+# hits start in the busiest batch, 41,947,271, plus 10 % and rounded up (owner's choice).
+worst_batch_operations = 46_141_999
 sample_ram = 64_000_000
 library_files = 4_096
 library_folders = 1_024
