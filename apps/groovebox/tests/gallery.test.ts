@@ -32,6 +32,7 @@ describe('the gallery', () => {
         [
           'arp/',
           'bars/',
+          'conditions/',
           'copy-paste/',
           'delay/',
           'erase/',
@@ -45,6 +46,7 @@ describe('the gallery', () => {
           'pattern-list/',
           'picker-while-playing/',
           'projects/',
+          'ratchet/',
           'record/',
           'record-loose/',
           'reopen/',

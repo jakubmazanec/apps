@@ -321,6 +321,23 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
   {title: 'STEP with kept hats', frame: 'repeat/frame-268800.png', approved: 'step-playing.png'},
   {title: "PATTERN's Repeat page", frame: 'arp/frame-24064.png'},
   {title: 'The Repeat page keeping an arpeggio', frame: 'arp/frame-774400.png'},
+  {
+    title: "The NOTE strip's second page",
+    frame: 'ratchet/frame-38400.png',
+    approved: 'note-strip.png',
+  },
+  {title: 'STEP with ratchets', frame: 'ratchet/frame-57600.png', approved: 'step-stopped.png'},
+  {title: 'ROLL with ratchets', frame: 'ratchet/frame-64000.png', approved: 'roll.png'},
+  {
+    title: 'STEP with conditions',
+    frame: 'conditions/frame-57600.png',
+    approved: 'note-strip.png',
+  },
+  {
+    title: "The NOTE panel's second page",
+    frame: 'conditions/frame-76800.png',
+    approved: 'note-panel.png',
+  },
   {title: 'Every glyph of the font', frame: 'gallery/font.png', approved: 'font.png'},
   {
     title: 'Every named colour of the palette',

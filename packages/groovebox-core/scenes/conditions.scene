@@ -1,0 +1,72 @@
+groovebox-scene 1
+# Conditions on the factory project's T3 at 120 BPM: a bar is 96,000 samples and a sixteenth 6,000.
+# A hit on pad 2 selects Pluck, and taps of steps 13, 9, 5 and 1 enter four notes of a sixteenth
+# in the 1-bar pattern and leave the cursor on step 1.
+input 1600 press t3
+input 3200 release t3
+input 4800 pad-hit 1 100
+input 6400 pad-release 1
+input 8000 press step-13
+input 9600 release step-13
+input 11200 press step-9
+input 12800 release step-9
+input 14400 press step-5
+input 16000 release step-5
+input 17600 press step-1
+input 19200 release step-1
+# Step 1 held and a press of PAGE flip the NOTE strip to its second page, where encoder 1 is
+# Condition. Each click moves it on one place: 1:2 is 1 click, 2:4 is 7, 50% is 38 and 25% is 39.
+input 20800 press step-1
+input 22400 press page
+input 24000 release page
+input 25600 turn encoder-1 1
+input 27200 release step-1
+input 28800 press step-5
+input 30400 turn encoder-1 7
+input 32000 release step-5
+input 33600 press step-9
+input 35200 turn encoder-1 38
+input 36800 release step-9
+input 38400 press step-13
+input 40000 turn encoder-1 39
+input 41600 release step-13
+# Step 9 held and − pressed three times nudge its note 30 ticks early, so its cell is the one before.
+# Frame: STEP with the 7 px blocks of the conditions and Nudge "−30" on the strip.
+input 43200 press step-9
+input 44800 press minus
+input 46400 release minus
+input 48000 press minus
+input 49600 release minus
+input 51200 press minus
+input 52800 release minus
+frame 57600
+input 59200 release step-9
+# Step 1 held and PAGE put the strip, and with it the NOTE panel, back on their first page. OK on
+# step 1's cell opens the panel on it, and PAGE flips it to its second page.
+# Frame: the NOTE panel's second page.
+input 60800 press step-1
+input 62400 press page
+input 64000 release page
+input 65600 release step-1
+input 67200 press ok
+input 68800 release ok
+input 70400 press page
+input 72000 release page
+frame 76800
+# A tap of CANCEL closes the panel.
+input 78400 press cancel
+input 80000 release cancel
+# PLAY starts bar 1 at its press, 81,600, and the 1-bar pattern loops every 96,000 samples. SHIFT +
+# PLAY in the fourth time through, at 417,600, jumps back to the start of the bar and leaves the
+# count at 4: the next passes are times 4 to 8, and the rest of this one is lost. 1:2 plays on
+# times 5 and 7, 2:4 on time 6, and the chances toss their coins for each pass. STOP comes before
+# the loop restarts at 897,600.
+input 81600 press play
+input 83200 release play
+input 416000 press shift
+input 417600 press play
+input 419200 release play
+input 420800 release shift
+input 896000 press stop
+input 897600 release stop
+end 912000

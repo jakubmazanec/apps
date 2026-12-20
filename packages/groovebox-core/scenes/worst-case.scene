@@ -18,7 +18,8 @@ file samples/pad.wav ours 220 10 2
 # keys at Range 4 on T1, T2 and T4, the batch starts 63 repeat notes and counts 20,117,869. From
 # the 14,255,512 that the scene without them counts once an arpeggio's octaves are listed in one
 # pass, the pads add 4,423,140 and the arpeggios 1,275,046, 937,678 of it for their keys after the
-# first.
+# first. The chord of 16 notes of 8 hits on T1 then adds 2,212,195, 1,951,307 for the 16 notes
+# starting and 260,888 for their hits: 22,425,958, where 20,213,763 was measured without it.
 input 3200 press menu
 input 4800 press step-3
 input 6400 release step-3
@@ -99,6 +100,45 @@ input 249600 press step-15
 input 251200 release step-15
 input 252800 press step-16
 input 254400 release step-16
+# T1's step 1 gets a chord of 16 notes of pad at Ratchet 8. With step 1 held, the hits of pads 2 to
+# 12 in KEYS mode add C#4 to B4 beside the C4 that its tap entered, MIDI notes 72 to 75 add C5 to
+# D#5, and PAGE and encoder 2 turned up 7 clicks give all 16 notes 8 hits. The 35 inputs come 2
+# samples apart. The busiest batch starts the first hit of each note.
+input 254402 press step-1
+input 254404 press page
+input 254406 release page
+input 254408 pad-hit 1 100
+input 254410 pad-release 1
+input 254412 pad-hit 2 100
+input 254414 pad-release 2
+input 254416 pad-hit 3 100
+input 254418 pad-release 3
+input 254420 pad-hit 4 100
+input 254422 pad-release 4
+input 254424 pad-hit 5 100
+input 254426 pad-release 5
+input 254428 pad-hit 6 100
+input 254430 pad-release 6
+input 254432 pad-hit 7 100
+input 254434 pad-release 7
+input 254436 pad-hit 8 100
+input 254438 pad-release 8
+input 254440 pad-hit 9 100
+input 254442 pad-release 9
+input 254444 pad-hit 10 100
+input 254446 pad-release 10
+input 254448 pad-hit 11 100
+input 254450 pad-release 11
+input 254452 note-on 72 100
+input 254454 note-off 72
+input 254456 note-on 73 100
+input 254458 note-off 73
+input 254460 note-on 74 100
+input 254462 note-off 74
+input 254464 note-on 75 100
+input 254466 note-off 75
+input 254468 turn encoder-2 7
+input 254470 release step-1
 input 256000 press tempo
 input 256800 release tempo
 # Sample page: Loop on, so a note of pad goes round pad.wav instead of ending with it and sounds
