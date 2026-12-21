@@ -1,3 +1,4 @@
+import {useEffect, useRef, useState} from 'react';
 import {type MetaFunction} from 'react-router';
 
 import {STATES} from '../gallery/states.js';
@@ -22,8 +23,65 @@ function urlOf(path: string) {
   return url;
 }
 
-// Every picture at 2 CSS pixels per screen pixel. The page scrolls
+// A picture at 2 x 2 device pixels a screen pixel at every display scale: the canvas is 960 x 544
+// device px, and its backing store is its own box in device px, so the browser never rescales it
+function Picture({src, label, ratio}: {src: string; label: string; ratio: number}) {
+  let canvas = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    let element = canvas.current as HTMLCanvasElement;
+    let picture = new Image();
+    picture.src = src;
+    let observer = new ResizeObserver(([entry]) => {
+      let size = entry?.devicePixelContentBoxSize[0];
+
+      if (size !== undefined) {
+        void picture.decode().then(() => {
+          element.width = size.inlineSize;
+          element.height = size.blockSize;
+          let context = element.getContext('2d') as CanvasRenderingContext2D;
+          context.imageSmoothingEnabled = false;
+          context.drawImage(picture, 0, 0, 2 * picture.width, 2 * picture.height);
+        });
+      }
+    });
+    observer.observe(element, {box: 'device-pixel-content-box'});
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [src]);
+
+  return (
+    <canvas
+      ref={canvas}
+      className="max-w-none shrink-0"
+      style={{width: 960 / ratio, height: 544 / ratio}}
+    >
+      {label}
+    </canvas>
+  );
+}
+
+// Every picture at 2 device pixels per screen pixel. The page scrolls
 export default function Gallery() {
+  let [ratio, setRatio] = useState(1);
+
+  // The window sends no resize when only the display scale changes
+  useEffect(() => {
+    let query = matchMedia('(resolution: 1dppx)');
+    let follow = () => {
+      setRatio(window.devicePixelRatio);
+      query = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      query.addEventListener('change', follow, {once: true});
+    };
+    follow();
+
+    return () => {
+      query.removeEventListener('change', follow);
+    };
+  }, []);
+
   return (
     <main className="min-h-screen w-max min-w-full bg-[#f0f0ec] p-4">
       <h1 className="text-xl">Screen gallery</h1>
@@ -36,18 +94,18 @@ export default function Gallery() {
         <section key={state.frame} className="mt-6">
           <h2>{state.title}</h2>
           <div className="mt-2 flex gap-4">
-            <img
-              alt={state.title}
-              className="h-[544px] w-[960px] max-w-none shrink-0 [image-rendering:pixelated]"
+            <Picture
+              label={state.title}
+              ratio={ratio}
               src={urlOf(`../../../../packages/groovebox-core/scenes/${state.frame}`)}
             />
             {state.approved === undefined ? null : (
-              <img
+              <Picture
                 src={urlOf(
                   `../../../../docs/superpowers/specs/2026-11-07-groovebox-look/${state.approved}`,
                 )}
-                alt={`${state.title}, as Look drew it`}
-                className="h-[544px] w-[960px] max-w-none shrink-0 [image-rendering:pixelated]"
+                label={`${state.title}, as Look drew it`}
+                ratio={ratio}
               />
             )}
           </div>
