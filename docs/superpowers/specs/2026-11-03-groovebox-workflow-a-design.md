@@ -32,8 +32,8 @@ about other specs" lists what this spec expects from them.
 - **Two routes, both shallow.** Buttons cover what you do while playing. The screens reach
   everything, including what also has a button.
 - **No menu diving.** Every screen is two presses away from anywhere. A screen never opens another
-  screen; the only second levels are a picker and a question, which close once you have answered,
-  and Workflow B's NOTE panel.
+  screen; the only second levels are a picker, a question and the context menu, which close once you
+  are done with them.
 - **The screen is the interface; the encoders are shortcuts.** Everything on a screen can be reached
   with the arrows and used with OK and CANCEL, and values change with − and +. The encoders are
   shortcuts for up to four items of the page, named in code; the strip shows those items and nothing
@@ -57,12 +57,12 @@ The sections below mark which points the owner chose.
 | Variants      | COPY on the PAD page gives the pad its own copy of a shared sound                                                                                                         |
 | Names         | Automatic in part 1                                                                                                                                                       |
 | Sample picker | The highlighted sample plays from RAM through the preview player; nothing loads, nothing is refused; the library meter at the top                                         |
-| POOL          | Overview and housekeeping, with the library meter; highlighting a sound selects it; its actions are in its list and pickers, the strip is empty                           |
+| POOL          | Overview and housekeeping, with the library meter; highlighting a sound selects it; its actions are in its list and context menu, the strip is empty                      |
 | Effects       | A CHAIN page plus one page per slot, holding all of its effect's settings                                                                                                 |
 | Mute          | SHIFT + T1–T4, from any screen                                                                                                                                            |
 | Volume        | A dedicated fifth encoder: output volume after the soft clipper, a device setting                                                                                         |
 | Octave        | PADS/KEYS held + up or down in KEYS mode                                                                                                                                  |
-| Projects      | Autosave, like the EP-133; NEW in PROJECT's list, OPEN, COPY and DELETE in a project's picker; the strip is empty                                                         |
+| Projects      | Autosave, like the EP-133; NEW in PROJECT's list, OPEN, COPY and DELETE in a project's context menu; the strip is empty                                                   |
 | Copying       | Projects on PROJECT; bars, patterns and notes are Workflow B's                                                                                                            |
 | Velocity      | One switch: from how the pads are hit, or none                                                                                                                            |
 | Pressure      | Stored in notes from part 1                                                                                                                                               |
@@ -90,7 +90,7 @@ Where the controls sit on the panel is the Look spec's job.
 - **PADS mode.** Hitting a pad plays its sound and selects both the pad and the sound **(owner's
   choice)**. While a step is held the pad sounds but does not select; while CANCEL or COPY is held
   it neither sounds nor selects and only points at its sound (Workflow B). With a picker, a question
-  or the NOTE panel open, CANCEL and COPY belong to what is open, and a pad acts as it does there
+  or a context menu open, CANCEL and COPY belong to what is open, and a pad acts as it does there
   (see "Pickers and questions"). Hitting an empty pad selects it too, with the same exceptions.
   Nothing sounds, and the track then has no selected sound **(owner's choice)**; see "The PAD page".
   A new project starts with pad 1 selected on every track. Notes the sequencer plays never change
@@ -139,8 +139,9 @@ Where the controls sit on the panel is the Look spec's job.
 - **Direct buttons.** ROLL keeps its own button. STEP has none and is MENU + 1 (Look). No other
   screen gets one in part 1; giving one a button later is a small code change.
 - **No hierarchy.** A screen never opens another screen. The only second levels are a picker, opened
-  from an item and closed once you have picked, a question, answered with OK or CANCEL, and Workflow
-  B's NOTE panel, opened with OK from a cell with notes on STEP or ROLL.
+  from an item and closed once you have picked, a question, answered with OK or CANCEL, and the
+  context menu, opened with OK or SHIFT + OK on a cell with notes on STEP or ROLL or on a list row,
+  and closed by running an action or with CANCEL.
 
 ### What every screen shows
 
@@ -176,16 +177,21 @@ Where the controls sit on the panel is the Look spec's job.
   parameters, actions, effect slots and list entries. Holding an arrow repeats it; the core times
   the repeats, so replays match.
 - **How the cursor moves (owner's choice).** Up and down move it one item and stop at the ends. Left
-  and right do nothing on a page of one column and move along a row of tiles. In a picker, up, down,
-  − and + move one row, and left and right move one picker page of 16 rows, or 15 under the sample
-  picker's top line, stopping at the ends. SHIFT + the arrows do nothing outside STEP and ROLL.
+  and right do nothing on a page of one column and move along a row of tiles. In a picker, which
+  chooses a value, up, down, − and + move one row, and left and right move one picker page of 16
+  rows, or 15 under the sample picker's top line, stopping at the ends. SHIFT + the arrows do
+  nothing outside STEP and ROLL.
 - **Each page remembers its cursor (owner's choice)** until the project closes; it is not saved. An
   item that vanishes moves the cursor to the nearest item above it, where it stays.
 - **OK** uses the item under the cursor: it opens the item's picker, flips a switch, runs an action
-  or chooses a list entry.
-- **CANCEL** backs out: it closes a picker, goes up a folder or answers "no" to a question. On STEP
-  and ROLL cells it removes notes; held with a pad, a key or a track button it erases and clears;
-  SHIFT + CANCEL undoes (Workflow B).
+  or chooses a list entry. On a list row it opens the row's context menu.
+- **SHIFT + OK** opens the context menu of what the cursor is on **(owner's choice)**, on every
+  screen where that target has one ([Context menu](./2026-12-22-groovebox-context-menu-design.md)).
+  Where OK opens a context menu, both do the same; where the target has none, SHIFT + OK does
+  nothing **(approved proposal)**.
+- **CANCEL** backs out: it closes a picker or a context menu, goes up a folder or answers "no" to a
+  question. On STEP and ROLL cells it removes notes; held with a pad, a key or a track button it
+  erases and clears; SHIFT + CANCEL undoes (Workflow B).
 - **− and +** change the value under the cursor by one click, at once. SHIFT + − or + moves 16 times
   finer, and holding repeats. A click is the item's click size, the same step an encoder makes,
   whether or not an encoder holds the item; on an item that opens a picker they do nothing.
@@ -202,16 +208,22 @@ Where the controls sit on the panel is the Look spec's job.
   arrows and − and + move the highlight; OK chooses; CANCEL backs out. The encoders do nothing and
   the strip is empty: a picker is a list, and a list holds nothing for them. See "Sounds and pads"
   for the details.
+- **A context menu** lists what can be done with what the cursor is on, a value to change or an
+  action to run on each line ([Context menu](./2026-12-22-groovebox-context-menu-design.md)). Up and
+  down move between the lines, − and + change a value line, OK runs an action line, CANCEL closes it
+  and PAGE does nothing. The encoders hold four lines that the menu names, none in a list row's
+  menu, where the strip is empty.
 - **A question,** such as "DELETE KICK?", is answered only with OK or CANCEL. Encoders 1 to 4 do
   nothing there, and neither do − and +; the strip is empty, so a stray press cannot confirm a
   delete. The volume encoder still sets the output volume **(owner's choice)**.
-- **While a picker or a question is open the music carries on and you can keep playing (owner's
-  choice);** controls that would leave it or change something else wait. Pads and keys sound, and
-  are recorded when recording, but do not select: a new selection would change what the picker is
-  for. PLAY, STOP and REC work, SHIFT + T1–T4 mutes and unmutes, and the volume encoder sets the
-  output volume. Every other control does nothing until the picker or question is closed: T1–T4 on
-  their own, MENU, PAGE, ROLL, PADS/KEYS, TEMPO, REPEAT, COPY, the step buttons and every other
-  combination. They do not close the picker and do not answer the question.
+- **While a picker, a question or a context menu is open the music carries on and you can keep
+  playing (owner's choice);** controls that would leave it or change something else wait. Pads and
+  keys sound, and are recorded when recording, but do not select: a new selection would change what
+  is open. PLAY, STOP and REC work, SHIFT + T1–T4 mutes and unmutes, and the volume encoder sets the
+  output volume. Every other control, apart from those the context menu uses, does nothing until
+  what is open is closed: T1–T4 on their own, MENU, PAGE, ROLL, PADS/KEYS, TEMPO, REPEAT, COPY, the
+  step buttons and every other combination. They do not close the picker or the menu and do not
+  answer the question.
 
 Rejected: buttons that lead elsewhere closing the picker the way CANCEL does (a stray press would
 throw the choice away, and would answer a question "no" without saying so) and pads and keys going
@@ -222,7 +234,8 @@ silent (playing would stop the moment a list opens).
 The cursor on STEP and ROLL is Workflow B's, and so is what the arrows and − and + do there. The
 strip there shows the encoders' items of the SOUND screen's current page, whose screen route is the
 SOUND screen itself. While a step is held the strip is Workflow B's NOTE strip instead, and while
-TEMPO is held its timing strip; their screen routes are the NOTE panel and PATTERN's TIMING page.
+TEMPO is held its timing strip; their screen routes are the cell's context menu and PATTERN's TIMING
+page.
 
 ### Alternatives rejected
 
@@ -411,7 +424,7 @@ All pickers work the same way:
   never takes a voice from the music. It plays only when the arrows or − and + move the highlight
   onto a file. Moving the highlight stops the preview playing, and onto a file the new file's
   starts; a folder row and ".." play nothing. Nothing else starts it: not opening the list; not
-  coming back to it from the picker with DELETE or from a question; not a delete that moves the
+  coming back to it from a file's context menu or from a question; not a delete that moves the
   cursor; not moving onto the file being deleted while its delete runs. OK or CANCEL stops it; STOP
   while stopped silences it too (Workflow B). Leaving SAMPLES fades a preview still playing out, as
   OK and CANCEL do; holding MENU or PAGE without choosing a screen does not stop it. Previewing
@@ -441,11 +454,12 @@ They belonged to the per-project budget, which Foundation replaced with one libr
   "…" so that the label takes at most half the row **(owner's choice)**. It plays silence until its
   sample parameter picks a file (Project model).
 - Highlighting a sound selects it (see "Selection").
-- **OK on a sound** opens a picker of one row, "Delete", as SAMPLES' file picker does; OK on it
-  opens the question, and CANCEL closes either. **OK on REMOVE UNUSED** removes every sound that no
-  pad and no note uses, a sound selected on POOL that sits on no pad included. Both tidy the pool
-  only: a sample stays in the library, and in RAM, until it is deleted on the SAMPLES screen
-  (Project model), so neither frees sample RAM **(owner's choice)**. Both ask a question first:
+- **OK or SHIFT + OK on a sound** opens its context menu, with Delete alone, as a file's on SAMPLES
+  does; OK on Delete opens the question, and CANCEL closes either. **OK on REMOVE UNUSED** removes
+  every sound that no pad and no note uses, a sound selected on POOL that sits on no pad included.
+  Both tidy the pool only: a sample stays in the library, and in RAM, until it is deleted on the
+  SAMPLES screen (Project model), so neither frees sample RAM **(owner's choice)**. Both ask a
+  question first:
   - DELETE's reads "Delete Kick?", then, dim, how many pads and notes use the sound, counting every
     track, such as "On 2 pads, 24 notes", with "On 1 pad" for one, then, dim, "OK deletes, Cancel
     keeps". For a sound nothing uses the count line is left out, as SAMPLES' question leaves out its
@@ -455,7 +469,7 @@ They belonged to the per-project budget, which Foundation replaced with one libr
     pressed. With no unused sound there is no question: the header says "No unused sounds" in the
     accent until the next button press **(owner's choice)**.
 - POOL is a list, so the encoders hold nothing and the strip is empty. DELETE is reached only
-  through the sound's picker, REMOVE UNUSED only as the list's first entry.
+  through the sound's context menu, REMOVE UNUSED only as the list's first entry.
 - Deleting a sound that is in use removes its notes and empties its pads too. A sound is used when
   it is on any pad of any track or played by any note of any pattern (Project model).
 - **What a delete does.** The sound leaves the pool, and its number is never reused. Every pad that
@@ -509,11 +523,12 @@ overview, and moving a slot needs a hidden gesture.
 ## Mix and volume
 
 - **Mute (owner's choice).** SHIFT + T1–T4 flips that track's mute from any screen, at the press,
-  with a picker or a question open, under MENU or PAGE and while steps are held; the current track
-  does not change. Muted tracks are marked on their track buttons and in the header. Muting lets
-  tails ring out (Sound): a note sounding at the mute keeps its end and plays its release, and notes
-  that come due while muted are not caught up after the unmute. Pads and keys you play on a muted
-  track still sound and are recorded as usual; only the pattern is silenced **(owner's choice)**.
+  with a picker, a question or a context menu open, under MENU or PAGE and while steps are held; the
+  current track does not change. Muted tracks are marked on their track buttons and in the header.
+  Muting lets tails ring out (Sound): a note sounding at the mute keeps its end and plays its
+  release, and notes that come due while muted are not caught up after the unmute. Pads and keys you
+  play on a muted track still sound and are recorded as usual; only the pattern is silenced
+  **(owner's choice)**.
 - **MIX screen,** one page **(owner's choice)** with no name, so the header reads "Mix" and PAGE
   shows one tile, "1": the four track levels, then Sound's master level, the mix's own setting
   before the soft clipper, saved with the project. The encoders hold the four track levels, 1 to 4;
@@ -556,7 +571,7 @@ brings each project's own loudness back on load.
   next number **(owner's choice)**.
 - **PROJECT screen.** The list starts with NEW, then the projects, with the open one marked.
   - **OK on NEW** makes a new, empty project and opens it.
-  - **OK on a project** opens a picker with OPEN, COPY and DELETE.
+  - **OK or SHIFT + OK on a project** opens its context menu, with OPEN, COPY and DELETE.
   - **OPEN** opens the project and keeps you on PROJECT, with the opened project marked "open"; the
     rest of its view comes back from its view file, while start-up still opens on the screen that
     file names **(owner's choice, 2026-12-05)**. A project that can't be opened leaves you in the
@@ -565,7 +580,7 @@ brings each project's own loudness back on load.
   - **COPY** keeps a copy of the highlighted project; you carry on in the project you have open.
   - **DELETE** asks a question first. The open project cannot be deleted.
   - PROJECT is a list, so the encoders hold nothing and the strip is empty. OPEN, COPY and DELETE
-    are reached only through the project's picker, NEW only as the list's first entry.
+    are reached only through the project's context menu, NEW only as the list's first entry.
 - **A device holds up to 999 projects (owner's choice, 2026-12-05).** With 999 listed, NEW and COPY
   make nothing and say "999 projects at most" in red.
 - **Names are automatic:** PROJECT 1, PROJECT 2; NEW and COPY take the next number, and a number is
@@ -607,35 +622,36 @@ one level of undo and redo, SHIFT + CANCEL.
 
 The starting bindings, written in code (Foundation) and expected to change:
 
-| Control                     | Action                                                                                                                                      |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| T1–T4                       | Select the track                                                                                                                            |
-| SHIFT + T1–T4               | Mute or unmute the track                                                                                                                    |
-| PADS/KEYS                   | Switch the current track's pad mode, when you let go; held, shows KEY, SCALE, CHORD and OCTAVE on encoders 1 to 4                           |
-| ROLL                        | Show that screen                                                                                                                            |
-| MENU held + step _n_        | Show screen _n_                                                                                                                             |
-| PAGE held + step _n_        | Show page _n_ of the current screen                                                                                                         |
-| Arrows                      | Move the cursor; in pickers, up and down a row, left and right a page; on STEP and ROLL, Workflow B's                                       |
-| OK                          | Use the item under the cursor; in a picker, choose; in a question, yes                                                                      |
-| CANCEL                      | Back out: close a picker, go up a folder; in a question, no; on STEP and ROLL, Workflow B's                                                 |
-| − and +                     | Change the value under the cursor by one click; in a picker, move one row                                                                   |
-| SHIFT + − or +              | The same, 16 times finer for smooth values                                                                                                  |
-| PADS/KEYS held + up or down | Octave up or down, in KEYS mode                                                                                                             |
-| SHIFT + up or down          | On STEP and ROLL, Workflow B's                                                                                                              |
-| Encoders 1–4, turn          | Change the items they hold on the page, shown in the strip; nothing in a picker or a question                                               |
-| SHIFT + encoder turn        | The same, 16 times finer for smooth values                                                                                                  |
-| Encoder press               | OK on the item it holds; nothing in a picker or a question                                                                                  |
-| Volume encoder              | Output volume                                                                                                                               |
-| Pads                        | PADS mode: play and select; KEYS mode: play the selected sound's note or chord; under a held step, CANCEL or COPY, Workflow B's             |
-| Step buttons                | Workflow B's, unless MENU or PAGE is held                                                                                                   |
-| REC, PLAY, STOP, TEMPO      | Workflow B's                                                                                                                                |
-| REPEAT                      | Repeat the pads while held; a tap switches the current track's REPEAT; held, shows GRID, MODE, RANGE and LENGTH on encoders 1 to 4 (Groove) |
-| SHIFT + REPEAT + pads       | Keep them repeating, or stop them (Groove)                                                                                                  |
+| Control                     | Action                                                                                                                                         |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1–T4                       | Select the track                                                                                                                               |
+| SHIFT + T1–T4               | Mute or unmute the track                                                                                                                       |
+| PADS/KEYS                   | Switch the current track's pad mode, when you let go; held, shows KEY, SCALE, CHORD and OCTAVE on encoders 1 to 4                              |
+| ROLL                        | Show that screen                                                                                                                               |
+| MENU held + step _n_        | Show screen _n_                                                                                                                                |
+| PAGE held + step _n_        | Show page _n_ of the current screen                                                                                                            |
+| Arrows                      | Move the cursor; in pickers, up and down a row, left and right a page; on STEP and ROLL, Workflow B's                                          |
+| OK                          | Use the item under the cursor; on a list row, open its context menu; in a picker, choose; in a context menu, run an action; in a question, yes |
+| SHIFT + OK                  | Open the context menu of what the cursor is on                                                                                                 |
+| CANCEL                      | Back out: close a picker or a context menu, go up a folder; in a question, no; on STEP and ROLL, Workflow B's                                  |
+| − and +                     | Change the value under the cursor by one click; in a picker, move one row                                                                      |
+| SHIFT + − or +              | The same, 16 times finer for smooth values                                                                                                     |
+| PADS/KEYS held + up or down | Octave up or down, in KEYS mode                                                                                                                |
+| SHIFT + up or down          | On STEP and ROLL, Workflow B's                                                                                                                 |
+| Encoders 1–4, turn          | Change the items they hold on the page, shown in the strip; in a context menu, the lines it names; nothing in a picker or a question           |
+| SHIFT + encoder turn        | The same, 16 times finer for smooth values                                                                                                     |
+| Encoder press               | OK on the item it holds; nothing in a picker, a question or a context menu                                                                     |
+| Volume encoder              | Output volume                                                                                                                                  |
+| Pads                        | PADS mode: play and select; KEYS mode: play the selected sound's note or chord; under a held step, CANCEL or COPY, Workflow B's                |
+| Step buttons                | Workflow B's, unless MENU or PAGE is held                                                                                                      |
+| REC, PLAY, STOP, TEMPO      | Workflow B's                                                                                                                                   |
+| REPEAT                      | Repeat the pads while held; a tap switches the current track's REPEAT; held, shows GRID, MODE, RANGE and LENGTH on encoders 1 to 4 (Groove)    |
+| SHIFT + REPEAT + pads       | Keep them repeating, or stop them (Groove)                                                                                                     |
 
 Workflow B uses SHIFT + left or right to jump a page, SHIFT + CANCEL to undo, SHIFT + step to switch
-patterns and SHIFT + COPY to paste. SHIFT + OK, SHIFT + pad and SHIFT + encoder press stay free:
-SHIFT + OK and SHIFT + an encoder press do nothing, and a pad hit with SHIFT held plays like any
-other, since pads always play (Workflow B).
+patterns and SHIFT + COPY to paste. SHIFT + OK opens the context menu. SHIFT + pad and SHIFT +
+encoder press stay free: SHIFT + an encoder press does nothing, and a pad hit with SHIFT held plays
+like any other, since pads always play (Workflow B).
 
 A button that also does something while held acts as a tap only when you let go, and only if the
 press was short and no other control was used meanwhile: CANCEL, COPY, TEMPO, REPEAT, PADS/KEYS and
@@ -661,9 +677,9 @@ the step buttons (Workflow B).
 - A screen without pages shows 16 empty tiles under PAGE with no step lit, and every step does
   nothing. A screen with one page shows one tile.
 
-While a picker or a question is open, only the arrows, OK, CANCEL, − and +, the pads, PLAY, STOP,
-REC, SHIFT + T1–T4 and the volume encoder do anything, and the pads do not select; see "Pickers and
-questions".
+While a picker, a question or a context menu is open, only the arrows, OK, CANCEL, − and +, the
+pads, PLAY, STOP, REC, SHIFT + T1–T4 and the volume encoder do anything, in a context menu also
+encoders 1–4, and the pads do not select; see "Pickers and questions".
 
 ## Testing
 
@@ -680,8 +696,8 @@ On top of Foundation's testing:
 - **Drift scenes** that drive the panel only: from the factory project, on its empty T4, NEW SYNTH
   on a pad, NEW SAMPLE through the sample picker, page changes, effect types and slot moves, mutes,
   the volume encoder and octave shifts, with frames captured at fixed points.
-- **The screen gallery** shows every screen, the MENU tiles, the page tabs and every picker in fixed
-  states.
+- **The screen gallery** shows every screen, the MENU tiles, the page tabs, every picker and the
+  context menus in fixed states.
 
 ## Changes to the part 1 overview
 

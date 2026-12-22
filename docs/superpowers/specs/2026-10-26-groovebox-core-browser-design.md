@@ -94,9 +94,9 @@ spec's later features, in one place.
 - **Milestone 3 is planned in four plans (decided):** playing a pattern; timing and bars; the STEP
   view; then mix, mute and track effects.
 - **Milestone 4 is planned in four plans (decided):** recording, which is REC, the count-in,
-  quantize, overdub and notes with their velocity, length and pressure; then ROLL and the NOTE
-  panel; then undo and redo for everything built by then, with UNDO LOST and the undo budget; then
-  erasing, clearing and copying of bars, sounds' notes and tracks, each with its undo. Whole
+  quantize, overdub and notes with their velocity, length and pressure; then ROLL and the cell's
+  context menu; then undo and redo for everything built by then, with UNDO LOST and the undo budget;
+  then erasing, clearing and copying of bars, sounds' notes and tracks, each with its undo. Whole
   patterns' clear, copy and paste come with the pattern list in Milestone 5.
 
 ## Subparts
@@ -164,8 +164,8 @@ milestone **(decided)**. What each milestone contains is **(my call)**:
 3. **A looping pattern:** transport, tempo and the metronome, time signatures and length, the
    PATTERN screen's TIMING and BARS pages, step entry and the NOTE strip, the STEP view, track level
    and mute, track effects.
-4. **Play it in:** live recording, quantize, overdub and the count-in, the ROLL view and the NOTE
-   panel, undo, erasing, clearing and copying.
+4. **Play it in:** live recording, quantize, overdub and the count-in, the ROLL view and the cell's
+   context menu, undo, erasing, clearing and copying.
 5. **Keep it:** several patterns and switching between them, the pattern list, autosave, and NEW,
    OPEN and COPY of projects.
 
@@ -327,8 +327,8 @@ patterns should work, so everything here is a starting point and expected to cha
   pitches on ROLL. The cursor is a cell; the step buttons show the cursor's bar and follow the music
   while playing **(decided)**.
 - **Notes are entered** with the step buttons or with OK on a cell, removed with a tap or CANCEL,
-  and edited on the NOTE strip while a step is held or in the NOTE panel **(decided)**. Pressure is
-  recorded but not edited in version 1 **(decided)**.
+  and edited on the NOTE strip while a step is held or in the cell's context menu **(decided)**.
+  Pressure is recorded but not edited in version 1 **(decided)**.
 - **Recording:** REC drops in and out while playing and arms when stopped; overdub; quantize snaps
   to the nearest grid position for good **(decided)**.
 - **One level of undo** with SHIFT + CANCEL. CANCEL held with a pad or a track button erases and
@@ -464,8 +464,9 @@ Spec: [Look and panel](./2026-11-07-groovebox-look-design.md). In short:
 - **Cell:** one row by one grid step on STEP or ROLL; what the cursor stands on there.
 - **NOTE strip:** the strip while a step is held, showing its notes' pitch, velocity, length and
   position.
-- **NOTE panel:** the second level opened from a cell, listing the same four values for the arrows
-  and − and +.
+- **Context menu:** the second level opened with OK or SHIFT + OK on what the cursor is on, a cell's
+  notes or a row of the pattern, project, POOL or SAMPLES list: one list of values to change and
+  actions to run.
 - **Region:** the beats and the lanes or pitches that COPY held with the arrows copies.
 - **Clipboard:** the last copy: a sound's bar, a region, pads' notes, a track or a pattern.
 - **Following:** the view moving along with the music while playing.

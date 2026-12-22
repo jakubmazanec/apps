@@ -240,12 +240,12 @@ removable, the user never sees files.
   library the way the sample picker does: by folder, each file with its length and size, the
   highlighted file playing once from RAM through Sound's preview player exactly as in the picker,
   with the library meter: how full the library is, the same number as on POOL and in the picker. OK
-  on a file opens a picker with DELETE; a question comes first, "Delete clap.wav?", then "2 sounds
-  use it" or "1 sound uses it" when sounds of the open project play the file, then "OK deletes,
-  Cancel keeps". Deleting frees the file's share of storage and of sample RAM; it is the one way
-  sample RAM is freed. SAMPLES is a list, so the encoders hold nothing and the strip is empty, as on
-  POOL and PROJECT; DELETE is reached only through the file's picker. Sounds that used the file, in
-  this or any other project, show as MISSING afterwards.
+  or SHIFT + OK on a file opens its context menu with DELETE; a question comes first, "Delete
+  clap.wav?", then "2 sounds use it" or "1 sound uses it" when sounds of the open project play the
+  file, then "OK deletes, Cancel keeps". Deleting frees the file's share of storage and of sample
+  RAM; it is the one way sample RAM is freed. SAMPLES is a list, so the encoders hold nothing and
+  the strip is empty, as on POOL and PROJECT; DELETE is reached only through the file's context
+  menu. Sounds that used the file, in this or any other project, show as MISSING afterwards.
 - **In the browser,** how the device's storage is imitated is an implementation choice inside
   Foundation's storage interface: the browser's private storage for the site, which the shell asks
   to keep permanently. Nothing else about the browser shows through, and no browser feature shapes
@@ -492,9 +492,9 @@ Both are decided when the question opens, and Cancel changes nothing. A paste co
 replaces in the same way against the budget alone: when they are over it, it asks "Can't undo. Paste
 on T1?", and otherwise it asks nothing and keeps its undo. A pattern's delete counts its four trees
 against the budget as a clear does: it always asks, and opens its line with "Can't undo." when they
-are over it. A recording pass, a held step and the NOTE panel cannot ask: such an action stays
-undoable as long as it fits, and if memory runs out during it, its undo is dropped first and the
-header shows UNDO LOST.
+are over it. A recording pass, a held step and the cell's context menu cannot ask: such an action
+stays undoable as long as it fits, and if memory runs out during it, its undo is dropped first and
+the header shows UNDO LOST.
 
 **The clipboard keeps hold, it does not copy.** COPY makes the clipboard hold the whole tree it
 copies from and what was copied of it: a bar of one sound, a region (its beats and its sounds or
@@ -516,16 +516,16 @@ snapshot and free blocks.
 up frees memory, that is when one of its tracks holds notes and they differ from the live ones: the
 kept version of an action that has ended (the redo version after an undo), silently, since the
 change replaces it anyway; then that of the action going on, with the question for a deliberate
-action and UNDO LOST during recording, a held step or the NOTE panel; then the action is refused:
-step entry and paste say NOT ENOUGH MEMORY, a paste being all or nothing and saying "Not enough
-memory. Undo lost" when its undo went first; recording keeps the pad sounding but stores nothing and
-shows FULL until the pass ends or an undo or redo clears it; a pressure curve that does not fit is
-dropped before its note. The first step is silent; the lost undo and the refusals are shown in the
-header. The action going on then lasts without undo, so a press of SHIFT + CANCEL after it says
-"Nothing to undo". **The clipboard is never taken away** for memory; only deleting a sound whose
-notes it holds empties it (see "Deleting a sound in use"). A length or signature change frees memory
-only without undo; with it, the question makes sure it fits, and its removal makes the same check as
-any change.
+action and UNDO LOST during recording, a held step or the cell's context menu; then the action is
+refused: step entry and paste say NOT ENOUGH MEMORY, a paste being all or nothing and saying "Not
+enough memory. Undo lost" when its undo went first; recording keeps the pad sounding but stores
+nothing and shows FULL until the pass ends or an undo or redo clears it; a pressure curve that does
+not fit is dropped before its note. The first step is silent; the lost undo and the refusals are
+shown in the header. The action going on then lasts without undo, so a press of SHIFT + CANCEL after
+it says "Nothing to undo". **The clipboard is never taken away** for memory; only deleting a sound
+whose notes it holds empties it (see "Deleting a sound in use"). A length or signature change frees
+memory only without undo; with it, the question makes sure it fits, and its removal makes the same
+check as any change.
 
 ## The files and their format
 
@@ -798,10 +798,10 @@ meter drops, only after the sound side reports, the handshake the note store use
 choice)**; sounds of the open project that use it turn MISSING when the delete ends, and other
 projects find out when they are opened. A delete the storage refuses counts as done all the same:
 the file leaves the library and the RAM but comes back at the next start-up **(owner's choice)**.
-Deletes run one at a time: while one runs, OK on a file opens nothing and moving onto the file being
-deleted plays nothing, with no message **(owner's choice)**. If storage says the file is already
-gone, the delete counts as done **(owner's choice)**. REMOVE UNUSED on POOL removes sounds from the
-project and never touches a file or sample RAM.
+Deletes run one at a time: while one runs, OK or SHIFT + OK on a file opens nothing and moving onto
+the file being deleted plays nothing, with no message **(owner's choice)**. If storage says the file
+is already gone, the delete counts as done **(owner's choice)**. REMOVE UNUSED on POOL removes
+sounds from the project and never touches a file or sample RAM.
 
 **The library meter** is one number, how full the library is: the converted size of every file in
 the library against the sample RAM, such as "41.2 of 64 MB", where a MB is 1,000,000 bytes and the
@@ -849,8 +849,8 @@ from a bullet below, the target spec's current text holds.
 
 - A **SAMPLES screen** at MENU + 10 lists the library by folder with each file's length and size and
   the library meter; the highlighted file plays once through the preview player, as in the picker;
-  OK opens a picker with DELETE, after a question that names the file and, when the open project
-  uses it, counts its sounds; the strip is empty, as on POOL and PROJECT.
+  OK opens a context menu with DELETE, after a question that names the file and, when the open
+  project uses it, counts its sounds; the strip is empty, as on POOL and PROJECT.
 - **POOL's DELETE** question counts pads and notes ("DELETE KICK? ON 2 PADS, 24 NOTES") and removes
   them with the sound. "Used" has one definition (see "The project and its parts").
 - **The MISSING mark** on POOL, on the STEP lane and in the header, with a one-line notice on

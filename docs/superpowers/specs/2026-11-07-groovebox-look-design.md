@@ -22,12 +22,12 @@ are the first screen gallery and the first expected frames of the drift tests.
 ## What Look decides
 
 The display part and what the browser imitates; the font; the rules every screen is drawn by; the
-colours; how each screen, picker, question and panel is drawn; the panel layout with every control;
-the lights; how the mouse, the computer keyboard and USB MIDI drive the controls; how sample files
-get in; the development meters; and the screen gallery. It does not decide what the screens mean
-(Workflows A and B) or what they store (the Project model). "Changes to the other specs" lists what
-this spec alters in the earlier ones; "Assumptions about parts 3 and 4" lists what it hands to the
-hardware.
+colours; how each screen, picker, question and context menu is drawn; the panel layout with every
+control; the lights; how the mouse, the computer keyboard and USB MIDI drive the controls; how
+sample files get in; the development meters; and the screen gallery. It does not decide what the
+screens mean (Workflows A and B) or what they store (the Project model). "Changes to the other
+specs" lists what this spec alters in the earlier ones; "Assumptions about parts 3 and 4" lists what
+it hands to the hardware.
 
 ## Decisions at a glance
 
@@ -39,7 +39,7 @@ hardware.
 | Look           | Minimal and flat: black, no bevels, no shading, lines only where they carry meaning (owner's choice)                                                                                                    |
 | Spacing        | Every element sized to its content, 1 px gaps, free space between elements, 3 px around the capitals, text rows 13 px (owner's choice)                                                                  |
 | Cursor         | An orange outline 1 px outside the item, everywhere; the inverted orange block means only "selected" (owner's choice)                                                                                   |
-| Parameter item | Name left, value right, a 2 px bar under them; the same in the strip, on a page and in a panel (owner's choice); on a page, an item an encoder holds carries the encoder's number                       |
+| Parameter item | Name left, value right, a 2 px bar under them; the same in the strip, on a page and in a context menu (owner's choice); on a page or a menu, an item an encoder holds carries the encoder's number      |
 | Page           | Its items in one column at the left, as many as the page has, scrolling when they do not fit; the strip repeats the items the encoders hold                                                             |
 | Colour         | Black, three greys, one orange accent, red for recording and errors; twelve sound colours that belong to the sound, not the pad (owner's choice)                                                        |
 | Header         | One row: where you are at the left, the transport at the right, the page named after the screen; messages replace the transport group (accepted for now)                                                |
@@ -145,9 +145,10 @@ column of STEP ("Žluťoučký k…") **(my call: 12)**.
   on the capitals whatever it contains.
 - **A parameter item** looks the same everywhere: name at the left (dim), value at the right
   (bright), 3 px inside; under them, after 1 px, a 2 px bar across the item (a faint track, the
-  accent fill), then 1 px; 17 px tall. In the strip, on a screen's page and in the NOTE panel alike.
-  The fill's width is the value's share of the bar's width rounded to the nearest pixel, for every
-  bar including the library meter's **(owner's choice)**. An empty item draws nothing. On a page, an
+  accent fill), then 1 px; 17 px tall. In the strip, on a screen's page and in a context menu alike;
+  a menu's action line is as tall, with no value or bar **(my call)**. The fill's width is the
+  value's share of the bar's width rounded to the nearest pixel, for every bar including the library
+  meter's **(owner's choice)**. An empty item draws nothing. On a page and in a context menu, an
   item an encoder holds shows the encoder's number before its name, dim, the way the MENU and PAGE
   tiles carry their numbers; items without an encoder leave that column blank, so the names stay
   aligned **(owner's choice)**. The strip needs no mark: its cells sit under the encoders.
@@ -249,21 +250,15 @@ Rejected: every item spread evenly across the width (the groups get lost); a two
 A 1 px line, then four cells of equal width (120, 120, 119, 119 px), each holding the parameter item
 its encoder holds, when it holds one: name at the left, value at the right, 3 px inside, the 2 px
 bar under them; 19 px in all, at the bottom of every screen. An empty cell draws nothing, and where
-the encoders hold nothing (a list screen, a picker, a question) all four are empty; the line and the
-19 px stay, so the main area never changes height **(owner's choice)**. The NOTE strip (Pitch,
-Velocity, Length, Position), the timing strip (Tempo, Grid, Swing, Quantize), the keys strip (Key,
-Scale, Chord, Octave) while PADS/KEYS is held and the repeat strip (Grid, Mode, Range, Length) while
-REPEAT is held are the same cells with other items. Where the held notes differ, a NOTE strip value
-is a range: the lowest and the highest joined by an en dash, such as "C3–E3", "60–100", "1/16–1/8"
-and "−1–+2", the minus being the signed values' minus sign. The bar under a single Pitch or Velocity
-fills by its value out of 127; under a range, under Length and under Position it is the bare track
-(`note-strip.png`). The NOTE strip's second page (Groove) holds Condition, Ratchet, Shape and Nudge.
-Condition reads "Always", "3:4" or "50%", Ratchet the number of hits, Shape "Flat", "Rising" or
-"Falling" and Nudge a signed count of ticks, as Position reads grid steps: "+0", "+30", "−10". Where
-the held notes differ, the range runs from the lowest to the highest in the list: "Always–1:2",
-"2–4", "Flat–Rising". Shape reads "–" while every held note has 1 hit, and otherwise shows the
-shapes of the notes with more than 1 hit. The bar under Ratchet fills by its hits out of 8 when the
-held notes agree; under the others it is the bare track.
+the encoders hold nothing (a list screen, a picker, a question, a list row's context menu) all four
+are empty; the line and the 19 px stay, so the main area never changes height **(owner's choice)**.
+The NOTE strip (Pitch, Velocity, Length, Position), the timing strip (Tempo, Grid, Swing, Quantize),
+the keys strip (Key, Scale, Chord, Octave) while PADS/KEYS is held and the repeat strip (Grid, Mode,
+Range, Length) while REPEAT is held are the same cells with other items. Where the held notes
+differ, a NOTE strip value is a range: the lowest and the highest joined by an en dash, such as
+"C3–E3", "60–100", "1/16–1/8" and "−1–+2", the minus being the signed values' minus sign. The bar
+under a single Pitch or Velocity fills by its value out of 127; under a range, under Length and
+under Position it is the bare track (`note-strip.png`).
 
 ![STEP while a step is held](./2026-11-07-groovebox-look/note-strip.png)
 ![STEP while TEMPO is held](./2026-11-07-groovebox-look/timing-strip.png)
@@ -408,25 +403,36 @@ four parts, and a 1/16 note of 4 hits stays whole.
   and 9 damaged"; a pattern line too wide for the box becomes a count, such as "23 patterns damaged"
   **(owner's choice, 2026-12-05)**; any other line wider than 464 px is cut with "…". OK or CANCEL
   closes it **(owner's choice)**.
-- **The NOTE panel** is a box over the main area of STEP or ROLL, as a question's is: 124 × 77 px at
-  x 178, in the middle of the main area (y 96), filled black with a 1 px outline in the line grey.
-  It holds the cell's four values as parameter items, 118 px wide and 18 px apart from (181, 99),
-  the cursor on one as an outline around the item; the cell's own outline stays where it shows under
-  the box. The items carry no encoder numbers, which belong to a page's items. The bar under a
-  single Pitch or Velocity fills by its value out of 127; otherwise it is the bare track, as in the
-  NOTE strip. Its second page (Groove), flipped with PAGE, holds Condition, Ratchet, Shape and
-  Nudge, written as on the NOTE strip's second page; the bar under Ratchet fills by its hits out of
-  8 when the cell's notes agree, as on the strip, and under the others it is the bare track. The
-  strip shows the same four items, since the encoders hold them while the panel is open.
-  `note-panel.png` sits 1 px higher and fills Length's and Position's bars, which this text
-  overrules.
+- **A context menu** ([Context menu](./2026-12-22-groovebox-context-menu-design.md)), a cell's or a
+  list row's, is a box over the main area, as a question's is: filled black with a 1 px outline in
+  the line grey, 166 px wide at x 157, centred, its lines 18 px apart, starting 3 px inside the box
+  **(owner's choice)**. It is 18 × lines + 5 px tall (149 for eight), centred in the main area (rows
+  15 to 252), a half pixel going down (y 60 for eight lines). It shows 12 lines at most; a longer
+  menu scrolls a line at a time as the cursor moves **(approved proposal)**. Every line is a page's
+  item, 160 px wide **(owner's choice)**: a line an encoder holds shows the encoder's number before
+  its name, dim, and the others leave that column blank, so the cell's menu reads "1 Pitch" to "4
+  Position", then Condition, Ratchet, Shape and Nudge with the column blank, and a list row's lines
+  all leave it blank. An action line has its name in the text colour after the blank column, with no
+  value or bar **(my call)**; where a menu has both, values come before actions **(my call)**. The
+  cursor is the outline around one line, and the outline of the cell or row the menu is for stays
+  where it shows under the box. On list screens the box sits over the list, the rows around it
+  visible **(my call)**. The strip shows the four lines the cell's encoders hold, and is empty for a
+  list row's menu. Condition reads "Always", "3:4" or "50%", Ratchet the number of hits, Shape
+  "Flat", "Rising" or "Falling" and Nudge a signed count of ticks, as Position reads grid steps:
+  "+0", "+30", "−10". Where the notes differ, the range runs from the lowest to the highest in the
+  list: "Always–1:2", "2–4", "Flat–Rising". Shape reads "–" while every note has 1 hit, and
+  otherwise shows the shapes of the notes with more than 1 hit. The bar under a single Pitch or
+  Velocity fills by its value out of 127 and the bar under Ratchet by its hits out of 8 when the
+  cell's notes agree; otherwise it is the bare track, as in the NOTE strip. `note-panel.png`
+  predates this design (a 124 px box of four values with no encoder numbers, sitting 1 px higher and
+  filling Length's and Position's bars), which this text overrules.
 
 ![MENU held](./2026-11-07-groovebox-look/menu-held.png)
 ![PAGE held on SOUND](./2026-11-07-groovebox-look/page-held.png)
 ![The sound picker](./2026-11-07-groovebox-look/picker-sound.png)
 ![The sample picker](./2026-11-07-groovebox-look/picker-sample.png)
 ![A question](./2026-11-07-groovebox-look/question.png)
-![The NOTE panel](./2026-11-07-groovebox-look/note-panel.png)
+![A cell's values, drawn before the context menu](./2026-11-07-groovebox-look/note-panel.png)
 
 ## The other screens
 
@@ -492,11 +498,11 @@ shows the filter's curve with a faint line at the cutoff. Richer graphics come l
   "old format" in red; the strip empty. The cursor is not saved with the view. Showing PROJECT puts
   it on the open project's row, as POOL's lands on the selection; after OPEN it is on the opened
   project's row; after an OPEN that failed, on the broken project's row; after COPY it stays; after
-  DELETE it moves to the row that took the deleted one's place, or to the last row. OK on a project
-  opens a picker with Open, Copy and Delete, always all three. Open does nothing on the open project
-  and on an old-format one, Copy on an old-format one and Delete on the open project, and every
-  action does nothing while a switch, a copy or a delete runs, or after storage failed while
-  opening, when nothing is saved until the next start.
+  DELETE it moves to the row that took the deleted one's place, or to the last row. OK or SHIFT + OK
+  on a project opens its context menu with Open, Copy and Delete, always all three. Open does
+  nothing on the open project and on an old-format one, Copy on an old-format one and Delete on the
+  open project, and every action does nothing while a switch, a copy or a delete runs, or after
+  storage failed while opening, when nothing is saved until the next start.
 - **PATTERN**: five pages, Timing, Bars, Patterns, Repeat and Keys (headers "Pattern Timing",
   "Pattern Bars", "Pattern Patterns", "Pattern Repeat" and "Pattern Keys"); Timing, PAGE + 1, holds
   Tempo on encoder 1, Grid on 2, Swing on 3 and Quantize on 4, a switch that OK flips; Bars, PAGE +
@@ -724,10 +730,10 @@ stamp. The core decides taps and holds; the shell never does.
 The gallery (Foundation) shows every screen in fixed states. Its first states are the 27 screens in
 `2026-11-07-groovebox-look/`: STEP playing, stopped, queued in Keys mode, with a message, in 7/8 and
 in 5/4; ROLL; SOUND's Pad, Sample, Filter and Volume envelope pages; FX Chain; MIX; POOL; PROJECT;
-PATTERN's Patterns page; SAMPLES; MENU held; PAGE held; the sound and sample pickers; a question;
-the NOTE panel; the NOTE strip; the timing strip; the palette; the font test. The first
-implementation of each screen is compared against its picture by eye, and the drift tests' expected
-frames are first recorded from the implementation that matches.
+PATTERN's Patterns page; SAMPLES; MENU held; PAGE held; the sound and sample pickers; a question; a
+cell's context menu (`note-panel.png`, drawn before it); the NOTE strip; the timing strip; the
+palette; the font test. The first implementation of each screen is compared against its picture by
+eye, and the drift tests' expected frames are first recorded from the implementation that matches.
 
 ## Testing
 

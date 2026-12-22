@@ -147,7 +147,7 @@ My proposals, approved:
 - **The REPEAT switch belongs to the track:** REPEAT's light shows the current track's state.
 - **Something kept running** with SHIFT + REPEAT blinks its pad light with the beat, keeps the
   velocity its repeats had when you let go. STOP ends everything kept running.
-- **With a picker or a question open** REPEAT does nothing, as TEMPO does.
+- **With a picker, a question or a context menu open** REPEAT does nothing, as TEMPO does.
 
 **A kept arpeggio (owner's choice, 2026-12-18):** while a track's arpeggio is kept running, SHIFT +
 REPEAT + any key stops it and starts nothing; the next SHIFT + REPEAT + keys starts a new one.
@@ -346,7 +346,7 @@ to come; the one sounding plays to its end.
 2 teeth for 2 hits and 3 teeth for 3 or more. On ROLL, where a note is drawn at its real length, the
 bar breaks into its hits where they fit (my call: when each hit gets at least 1 px with a 1 px gap,
 otherwise the bar stays whole). A chord with a ratchet shows its digit instead of the comb. The
-exact count is on the NOTE strip.
+exact count is on the RATCHET line of the cell's context menu.
 
 Rejected: ratchets as an edit that writes real notes (changing the count later would fail for slow
 rolls, and recording with REPEAT already gives real notes); hits splitting one grid step (changing
@@ -354,18 +354,18 @@ the grid would change every ratchet); no SHAPE.
 
 ### Nudge: moving a note slightly off the grid
 
-- **Hold a note's step and press − or +, or turn NUDGE (owner's choice),** as on the EP-133, OP-XY
-  and OP-Z.
+- **Hold a note's step and press − or + (owner's choice),** as on the EP-133, OP-XY and OP-Z, or
+  change NUDGE in the cell's context menu.
 - **A note still belongs to the step whose sixteenth it starts in (owner's choice),** so a note
   nudged earlier than its step's start moves to the step before, as loose recorded hits already do.
-  The NOTE strip follows the note, as it does for POSITION (Workflow B).
+  The edit follows the note, as it does for POSITION (Workflow B).
 - **Sizes (approved proposal):** a click moves the notes 10 ticks, about 2.6 ms at 120 BPM, and 1
-  tick with SHIFT. NUDGE reads how far the notes moved since the step went down, such as "+30".
+  tick with SHIFT. NUDGE reads how far the notes moved since the menu opened, such as "+30".
 - My call: a nudge stops at the pattern's first and last tick and hops over a taken tick, as
   POSITION hops over a taken spot (Workflow B).
 
 My calls: a click hops over taken ticks, counting only free ones; NUDGE and POSITION each count only
-their own moves, so a nudge leaves POSITION at "+0"; the panel's cell keeps its grid step and the
+their own moves, so a nudge leaves POSITION at "+0"; the menu's cell keeps its grid step and the
 cursor stays.
 
 Rejected: a note belonging to its nearest step (it would change how STEP, the step lights, taps,
@@ -375,23 +375,21 @@ erasing and copying find notes, and draw notes left of their cell).
 
 **(owner's choice)**
 
-- **The NOTE strip gets a second page:** while holding a step, a tap of PAGE flips the strip from
-  PITCH, VELOCITY, LENGTH and POSITION to CONDITION, RATCHET, SHAPE and NUDGE, and another tap flips
-  it back. The next step you hold opens on the page you used last.
-- **The NOTE panel** (OK on a cell) gets the same two pages, flipped with PAGE.
+- **In the cell's context menu** ([Context menu](./2026-12-22-groovebox-context-menu-design.md)),
+  one list: PITCH, VELOCITY, LENGTH, POSITION, CONDITION, RATCHET, SHAPE and NUDGE.
+- **The NOTE strip shows the first four only:** it has no second page, no page used last is kept,
+  and a held step + PAGE does nothing.
 - **New notes,** step-entered or recorded, start at Always, 1 hit and Flat (approved proposal).
   Copying, pasting and undo carry these settings with the notes.
 
-**Differing values (owner's choice, 2026-12-19):** CONDITION, RATCHET and SHAPE move every held note
-by the same number of places, each stopping at its list's ends, as VELOCITY does.
+**Differing values (owner's choice, 2026-12-19):** CONDITION, RATCHET and SHAPE move every note of
+the cell by the same number of places, each stopping at its list's ends, as VELOCITY does.
 
-My calls: PAGE flips the strip at its press; the page used last is shared by the strip and the
-panel; SHAPE shows "–" while every held note has 1 hit; − and + nudge on every screen while the
-strip shows for held steps, whichever page it shows.
+My calls: a press of PAGE under a held step is still taken; SHAPE shows "–" while every note has 1
+hit; − and + nudge on every screen while the strip shows for held steps.
 
 Rejected: each encoder's push swapping its cell between two values (pairs nobody can guess); a
-gesture per extra, such as hold step + REPEAT taps for hits (CONDITION would end up in the panel
-only).
+gesture per extra, such as hold step + REPEAT taps for hits (CONDITION would end up in a menu only).
 
 ## Randomization
 
@@ -467,15 +465,15 @@ Applied by the plans, each with the part it builds:
 - **Workflow A:** REPEAT among the controls and bindings; holding PADS/KEYS shows KEY, SCALE, CHORD
   and OCTAVE; KEYS mode with scales and chords; SOUND's RANDOM page.
 - **Workflow B:** GRID and SWING per track, with GRID's values; swing; note repeat and the
-  arpeggiator; the REPEAT and KEYS pages on PATTERN; the step extras, NUDGE and the NOTE strip's and
-  panel's second page; tap tempo moves from "Rejected" to the TEMPO button; "one long view at a
-  fixed scale" becomes a fixed scale for each grid; the "Later" list loses what Groove builds.
+  arpeggiator; the REPEAT and KEYS pages on PATTERN; the step extras, NUDGE and where they are
+  edited; tap tempo moves from "Rejected" to the TEMPO button; "one long view at a fixed scale"
+  becomes a fixed scale for each grid; the "Later" list loses what Groove builds.
 - **Project model:** GRID, SWING, CHORD, the shape and the REPEAT settings per track; KEY and SCALE
   per project; the RANDOM amounts per sound; CONDITION, RATCHET and SHAPE in each note; the format
   change.
-- **Look:** REPEAT; the scales of STEP and ROLL for each grid; the comb; the 7 px block; the NOTE
-  strip's second page; the strips of REPEAT and PADS/KEYS; the REPEAT, KEYS and RANDOM pages; the
-  header's note with a scale; a kept-running pad's blinking light.
+- **Look:** REPEAT; the scales of STEP and ROLL for each grid; the comb; the 7 px block; the context
+  menu's lines for the extras; the strips of REPEAT and PADS/KEYS; the REPEAT, KEYS and RANDOM
+  pages; the header's note with a scale; a kept-running pad's blinking light.
 
 ## Testing
 
@@ -483,8 +481,8 @@ As in version 1:
 
 - **Unit tests** for every rule above.
 - **Picture scenes** for the gallery: STEP and ROLL at 1/32, 1/64 and the triplet grids; the comb
-  and the 7 px block; the NOTE strip's second page; the strips of REPEAT and PADS/KEYS; KEYS mode
-  with a scale; the REPEAT, KEYS and RANDOM pages.
+  and the 7 px block; the extras in the cell's context menu; the strips of REPEAT and PADS/KEYS;
+  KEYS mode with a scale; the REPEAT, KEYS and RANDOM pages.
 - **Sound scenes:** swing; note repeat with pressure; the arpeggiator in each mode; ratchets with
   each shape; conditions over several times through; randomization.
 - **The worst case,** the busiest moment measured against the processing budget, gains many notes of
