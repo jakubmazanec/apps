@@ -62,6 +62,11 @@ pub const PAGE_FIRST: i32 = 17;
 pub const ITEM_PITCH: i32 = 18;
 pub const PAGE_VISIBLE: usize = 13;
 
+/// A context menu's lines, which are a page's items: how many fit in the main area and how far
+/// inside its box they lie, room for the cursor's outline between them.
+pub const CONTEXT_MENU_VISIBLE: usize = 12;
+pub const CONTEXT_MENU_INSET: i32 = 3;
+
 /// A page's picture area at the right of its items, as (x, y, width, height).
 pub const PICTURE: (i32, i32, i32, i32) = (164, 16, 315, 236);
 
@@ -133,6 +138,10 @@ mod tests {
         assert!(above_meter(SAMPLES_VISIBLE));
         assert!(!above_meter(SAMPLES_VISIBLE + 1));
         assert_eq!(METER_Y, 235);
+        // A context menu's box, centred in the main area.
+        let boxed = |lines| ITEM_PITCH * lines as i32 - 1 + 2 * CONTEXT_MENU_INSET;
+        assert!(boxed(CONTEXT_MENU_VISIBLE) <= MAIN_BOTTOM - MAIN_TOP + 1);
+        assert!(boxed(CONTEXT_MENU_VISIBLE + 1) > MAIN_BOTTOM - MAIN_TOP + 1);
     }
 
     #[test]

@@ -487,7 +487,7 @@ fn following_moves_to_the_new_pattern_and_otherwise_keeps_the_bar() {
 }
 
 #[test]
-fn a_held_step_or_the_open_panel_keeps_the_pattern_until_let_go() {
+fn a_held_step_or_the_open_menu_keeps_the_pattern_until_let_go() {
     // Pattern 1's note in bar 4, sixteenth 5.
     let note = |synth| Note {
         bar: 3,
@@ -518,7 +518,7 @@ fn a_held_step_or_the_open_panel_keeps_the_pattern_until_let_go() {
     rig.step(395_010);
     assert_eq!(rig.control.project.pattern, 1);
 
-    // The NOTE panel opened with OK on the note's cell in bar 4.
+    // The context menu opened with OK on the note's cell in bar 4.
     let queue = Queue::new();
     let mut rig = playing_4_bars(&queue);
     let synth = rig.synth_on(0);
@@ -528,7 +528,7 @@ fn a_held_step_or_the_open_panel_keeps_the_pattern_until_let_go() {
     shift_step(&mut rig, 200_000, 1);
     rig.tap(380_000, Button::Ok);
     rig.step(380_010);
-    assert!(rig.control.view.note_panel.is_some());
+    assert!(rig.control.view.context_menu.is_some());
     rig.step(384_200);
     versions(&mut rig);
     assert_eq!((rig.control.project.pattern, rig.control.playing), (0, 1));
@@ -546,7 +546,7 @@ fn a_held_step_or_the_open_panel_keeps_the_pattern_until_let_go() {
     picture(&rig.control);
     rig.tap(395_000, Button::Cancel);
     rig.step(395_010);
-    assert_eq!(rig.control.view.note_panel, None);
+    assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(rig.control.project.pattern, 1);
 }
 

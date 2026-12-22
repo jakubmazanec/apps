@@ -1,17 +1,20 @@
-//! The NOTE panel: OK on a cell with notes opens it over STEP or ROLL, and its four items edit the
-//! cell's notes as the NOTE strip edits a held step's (Workflow B, Look).
+//! The cell's context menu: OK or SHIFT + OK on a cell with notes opens it over STEP or ROLL, and
+//! its eight lines edit the cell's notes, the first four as the NOTE strip edits a held step's
+//! (Workflow B, Look).
 
+use super::extras::{cell_lines, extras_lines};
 use super::pattern::{count, entered, fill_until, notes_in, put, versions};
 use super::roll::{at_cell, on_t2, row, taps};
 use super::step_view::note_strip;
-use super::timing::playing_4_bars;
+use super::timing::{playing_4_bars, strip_shows};
 use super::*;
+use crate::control::context_menu::ContextMenu;
 use crate::control::step_view::place_of;
 use crate::project::{FOUR_FOUR, Signature};
 use crate::store::note::Note;
 use crate::ui::layout::rect;
 use crate::ui::test_pixels::MOVED;
-use view::{NotePanel, StepCursor};
+use view::{Cursor, Question, StepCursor};
 
 /// A note of `sound` at `pitch` and velocity 100 in sixteenth `step` of bar `bar` (from 0).
 fn soft(bar: u16, step: u16, sound: SoundNumber, pitch: u8) -> Note {
@@ -39,39 +42,64 @@ fn chord(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, [SoundNumber; 3]) {
     (rig, sounds)
 }
 
-/// Whether the control part draws the strip as these items and the NOTE panel as the same items
-/// unnumbered, in a box over whatever lies under it with the cursor on item `cursor`.
-pub(super) fn panel_shows(rig: &Rig<'_>, items: &[Option<ItemView>; 4], cursor: i32) -> bool {
+/// Whether the control part draws the strip as the first four of `lines` and the cell's menu as
+/// `lines`, a page's items in a box over whatever lies under it, with the cursor on line `cursor`.
+pub(super) fn menu_shows(rig: &Rig<'_>, lines: &[ItemView; 8], cursor: i32) -> bool {
     let mut expected = Screen::new();
-    expected.outline_rect(rect(178, 96, 124, 77), LINE);
-    for (y, item) in (99..).step_by(18).zip(items) {
-        draw_item(&mut expected, 181, y, 118, &item.unwrap(), false, None);
+    expected.outline_rect(rect(157, 60, 166, 149), LINE);
+    for (y, line) in (63..).step_by(18).zip(lines) {
+        draw_item(&mut expected, 160, y, 160, line, true, None);
     }
-    draw_cursor(&mut expected, 181, 99 + 18 * cursor, 118, 17);
-    draw_strip(&mut expected, items);
+    draw_cursor(&mut expected, 160, 63 + 18 * cursor, 160, 17);
+    draw_strip(&mut expected, &[0, 1, 2, 3].map(|line| Some(lines[line])));
     let actual = picture(&rig.control);
     let shows = |x, y| actual.pixel(x, y) == expected.pixel(x, y);
-    (178..302).all(|x| (96..173).all(|y| shows(x, y)))
+    (157..323).all(|x| (60..209).all(|y| shows(x, y)))
         && (0..WIDTH).all(|x| (STRIP_LINE as usize..HEIGHT).all(|y| shows(x, y)))
 }
 
-/// The chord's items: C3 to E3 at velocity 100, a sixteenth long, `position` from its cell.
-fn chord_items(position: &str) -> [Option<ItemView<'_>>; 4] {
-    note_strip(
+/// The lines of notes a sixteenth long and with no extras: Pitch and Velocity as given, `position`
+/// from their cell.
+fn lines<'a>(
+    pitch: (&'a str, Bar),
+    velocity: (&'a str, Bar),
+    position: &'a str,
+) -> [ItemView<'a>; 8] {
+    cell_lines(
+        note_strip(pitch, velocity, "1/16", position),
+        extras_lines("Always", ("1", Bar::Fill(1, 8)), "–", "+0"),
+    )
+}
+
+/// The chord's lines: C3 to E3 at velocity 100, `position` from its cell.
+fn chord_lines(position: &str) -> [ItemView<'_>; 8] {
+    lines(
         ("C3–E3", Bar::Track),
         ("100", Bar::Fill(100, 127)),
-        "1/16",
         position,
     )
 }
 
+/// The line the open menu's cursor is on.
+fn line(rig: &Rig<'_>) -> usize {
+    rig.control.view.menu_cursor().unwrap().item
+}
+
+/// The velocity and length of each note of the current track.
+fn values(rig: &Rig<'_>) -> Vec<(u8, u32)> {
+    notes(rig)
+        .iter()
+        .map(|note| (note.velocity, note.length))
+        .collect()
+}
+
 #[test]
-fn ok_on_a_cell_with_notes_opens_the_panel_on_pitch() {
+fn ok_on_a_cell_with_notes_opens_its_menu_on_pitch() {
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = chord(&queue);
     let before = rig.control.track_tree();
 
-    // - is held from before OK: it stops repeating once the panel opens, where it would lower the
+    // - is held from before OK: it stops repeating once the menu opens, where it would lower the
     // pitch.
     rig.press(100, Button::Minus);
     rig.tap(200, Button::Ok);
@@ -79,15 +107,18 @@ fn ok_on_a_cell_with_notes_opens_the_panel_on_pitch() {
     rig.step(200 + REPEAT_DELAY + 10 * REPEAT_EVERY);
 
     assert_eq!(
-        rig.control.view.note_panel,
-        Some(NotePanel {
-            item: 0,
+        rig.control.view.context_menu,
+        Some(ContextMenu::Cell {
             from: StepCursor {
                 bar: 0,
                 place: 3 * 480
             },
             nudge: 0
         })
+    );
+    assert_eq!(
+        rig.control.view.menu_cursor(),
+        Some(Cursor { item: 0, scroll: 0 })
     );
     assert_eq!(rig.control.track_tree(), before);
     assert_eq!(
@@ -107,15 +138,18 @@ fn ok_on_a_cell_with_notes_opens_the_panel_on_pitch() {
     rig.step(110);
 
     assert_eq!(
-        rig.control.view.note_panel,
-        Some(NotePanel {
-            item: 0,
+        rig.control.view.context_menu,
+        Some(ContextMenu::Cell {
             from: StepCursor {
                 bar: 0,
                 place: 3 * 480
             },
             nudge: 0
         })
+    );
+    assert_eq!(
+        rig.control.view.menu_cursor(),
+        Some(Cursor { item: 0, scroll: 0 })
     );
     assert_eq!(
         rig.control.held_values.map(|held| held.pitch),
@@ -127,14 +161,14 @@ fn ok_on_a_cell_with_notes_opens_the_panel_on_pitch() {
 }
 
 #[test]
-fn the_panel_shows_its_cells_notes() {
+fn the_menu_shows_its_cells_notes() {
     let queue = Queue::new();
     let (mut rig, _) = chord(&queue);
 
     rig.tap(100, Button::Ok);
     rig.step(110);
 
-    assert!(panel_shows(&rig, &chord_items("+0"), 0));
+    assert!(menu_shows(&rig, &chord_lines("+0"), 0));
 
     // ROLL at E3.
     let queue = Queue::new();
@@ -144,12 +178,11 @@ fn the_panel_shows_its_cells_notes() {
     rig.tap(100, Button::Ok);
     rig.step(110);
 
-    assert!(panel_shows(
+    assert!(menu_shows(
         &rig,
-        &note_strip(
+        &lines(
             ("E3", Bar::Fill(52, 127)),
             ("100", Bar::Fill(100, 127)),
-            "1/16",
             "+0"
         ),
         0
@@ -162,28 +195,21 @@ fn the_arrows_minus_plus_and_the_encoders_edit_it() {
     let (mut rig, [bass, ..]) = chord(&queue);
     rig.tap(100, Button::Ok);
     rig.step(110);
-    let item = |rig: &Rig<'_>| rig.control.view.note_panel.unwrap().item;
-    let values = |rig: &Rig<'_>| -> Vec<(u8, u32)> {
-        notes_in(rig, rig.control.track_tree())
-            .iter()
-            .map(|note| (note.velocity, note.length))
-            .collect()
-    };
 
     // Down twice: Length, where + adds a sixteenth and SHIFT + - takes a fine click off.
     let at = taps(&mut rig, 200, Button::Down, false, 2);
-    assert_eq!(item(&rig), 2);
+    assert_eq!(line(&rig), 2);
     let at = taps(&mut rig, at, Button::Plus, false, 1);
     assert_eq!(values(&rig), [(100, 960), (100, 960)]);
     let at = taps(&mut rig, at, Button::Minus, true, 1);
     assert_eq!(values(&rig), [(100, 930), (100, 930)]);
     assert_eq!(versions(&mut rig).len(), 2);
 
-    // Down past Position stays on Position, and up past Pitch on Pitch.
-    let at = taps(&mut rig, at, Button::Down, false, 2);
-    assert_eq!(item(&rig), 3);
-    let at = taps(&mut rig, at, Button::Up, false, 4);
-    assert_eq!(item(&rig), 0);
+    // Down past Nudge stays on Nudge, and up past Pitch on Pitch.
+    let at = taps(&mut rig, at, Button::Down, false, 6);
+    assert_eq!(line(&rig), 7);
+    let at = taps(&mut rig, at, Button::Up, false, 8);
+    assert_eq!(line(&rig), 0);
 
     // Left, right and SHIFT + down do nothing.
     let view = rig.control.view;
@@ -194,11 +220,11 @@ fn the_arrows_minus_plus_and_the_encoders_edit_it() {
     assert_eq!(rig.control.view, view);
     assert_eq!(rig.control.track_tree(), tree);
 
-    // Encoder 2 changes Velocity and puts the panel's cursor on it.
+    // Encoder 2 changes Velocity and puts the menu's cursor on it.
     rig.turn(at, 1, 5);
     rig.step(at + 10);
     assert_eq!(values(&rig), [(105, 930), (105, 930)]);
-    assert_eq!(item(&rig), 1);
+    assert_eq!(line(&rig), 1);
     versions(&mut rig);
 
     // - held: a click at its press, after 400 ms another and then one every 50 ms.
@@ -218,41 +244,41 @@ fn the_arrows_minus_plus_and_the_encoders_edit_it() {
 }
 
 #[test]
-fn the_name_under_the_panels_cursor_scrolls_from_where_it_landed() {
-    // Lengths of 17 and 19 256ths leave Length no room for its name.
+fn the_name_under_the_menus_cursor_scrolls_from_where_it_landed() {
+    // Lengths a tick short of a whole note and a tick past it leave Length no room for its name.
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = on_t2(&queue);
     let long = |pitch, length| Note {
         length,
         ..soft(0, 3, bass, pitch)
     };
-    put(&mut rig, 0, 1, &[long(48, 510), long(52, 570)]);
+    put(&mut rig, 0, 1, &[long(48, 7_679), long(52, 7_681)]);
     rig.control.view.steps = StepCursor {
         bar: 0,
         place: 3 * 480,
     };
     rig.tap(100, Button::Ok);
-    // The Length item in the panel, `scroll` samples after the cursor landed on it or shortened
+    // The Length line in the menu, `scroll` samples after the cursor landed on it or shortened
     // with "…" without.
     let length = |rig: &Rig<'_>, scroll: Option<u64>| {
         let mut expected = Screen::new();
         draw_item(
             &mut expected,
-            181,
-            135,
-            118,
+            160,
+            99,
+            160,
             &ItemView {
-                encoder: None,
+                encoder: Some(3),
                 name: "Length",
-                value: "17/256–19/256",
+                value: "7679/7680–7681/7680",
                 bar: Bar::Track,
                 alert: false,
             },
-            false,
+            true,
             scroll,
         );
         let actual = picture(&rig.control);
-        (181..299).all(|x| (135..152).all(|y| actual.pixel(x, y) == expected.pixel(x, y)))
+        (160..320).all(|x| (99..116).all(|y| actual.pixel(x, y) == expected.pixel(x, y)))
     };
 
     // Down twice lands on Length at sample 211.
@@ -287,9 +313,9 @@ fn position_carries_the_cell_and_the_view_with_the_notes() {
     let at = taps(&mut rig, at, Button::Plus, false, 1);
     assert_eq!(notes_in(&rig, rig.control.track_tree()), notes(1, 0));
     assert_eq!(rig.control.view.steps, StepCursor { bar: 1, place: 0 });
-    assert!(panel_shows(&rig, &chord_items("+1"), 3));
+    assert!(menu_shows(&rig, &chord_lines("+1"), 3));
 
-    // Back twice: the same notes, one before the cell the panel opened on.
+    // Back twice: the same notes, one before the cell the menu opened on.
     taps(&mut rig, at, Button::Minus, false, 2);
     assert_eq!(notes_in(&rig, rig.control.track_tree()), notes(0, 14));
     assert_eq!(
@@ -299,7 +325,7 @@ fn position_carries_the_cell_and_the_view_with_the_notes() {
             place: 14 * 480
         }
     );
-    assert!(panel_shows(&rig, &chord_items("\u{2212}1"), 3));
+    assert!(menu_shows(&rig, &chord_lines("\u{2212}1"), 3));
     assert_eq!(count(&rig, bass), 2);
 
     // Onto the view's last column: the view moves a beat.
@@ -356,7 +382,7 @@ fn pitch_on_roll_carries_the_row_and_stops_at_the_ends() {
         [entered(3, bass, 55)]
     );
     assert_eq!(row(&rig), (55, 56));
-    assert_eq!(rig.control.view.note_panel.unwrap().item, 0);
+    assert_eq!(line(&rig), 0);
 
     // F#9 up 5 stops at G9, and C#-1 down 5 at C-1, the row with it.
     for (pitch, clicks, to, top) in [(126, 5, 127, 127), (1, -5, 0, 15)] {
@@ -377,7 +403,7 @@ fn pitch_on_roll_carries_the_row_and_stops_at_the_ends() {
 }
 
 #[test]
-fn on_roll_the_panel_edits_only_its_rows_note_of_a_chord() {
+fn on_roll_the_menu_edits_only_its_rows_note_of_a_chord() {
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = chord(&queue);
     at_cell(&mut rig, 52, 3);
@@ -422,7 +448,7 @@ fn a_moved_note_hops_over_the_one_it_would_land_on() {
 
 #[test]
 fn pitch_hops_over_a_taken_pitch() {
-    // ROLL's panel on C4 of a chord of C4 and E4: four clicks up pass E4 and land on F4.
+    // ROLL's menu on C4 of a chord of C4 and E4: four clicks up pass E4 and land on F4.
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = on_t2(&queue);
     put(
@@ -450,7 +476,7 @@ fn pitch_hops_over_a_taken_pitch() {
 }
 
 #[test]
-fn cancel_closes_the_panel_on_its_cell() {
+fn cancel_closes_the_menu_on_its_cell() {
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = chord(&queue);
     rig.tap(100, Button::Ok);
@@ -461,7 +487,7 @@ fn cancel_closes_the_panel_on_its_cell() {
     versions(&mut rig);
     let view = rig.control.view;
 
-    // SHIFT + CANCEL is taken: nothing changes and the panel stays.
+    // SHIFT + CANCEL is taken: nothing changes and the menu stays.
     rig.press(300, Button::Shift);
     rig.tap(310, Button::Cancel);
     rig.let_go(320, Button::Shift);
@@ -472,7 +498,7 @@ fn cancel_closes_the_panel_on_its_cell() {
     // A tap closes it with the cursor on the cell the notes moved to, and removes none.
     rig.tap(400, Button::Cancel);
     rig.step(410);
-    assert_eq!(rig.control.view.note_panel, None);
+    assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(
         rig.control.view.steps,
         StepCursor {
@@ -486,8 +512,8 @@ fn cancel_closes_the_panel_on_its_cell() {
 }
 
 #[test]
-fn closing_the_panel_ends_held_repeats() {
-    // Down held through the CANCEL that closes the panel would repeat on STEP into Sub's lane.
+fn closing_the_menu_ends_held_repeats() {
+    // Down held through the CANCEL that closes the menu would repeat on STEP into Sub's lane.
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = chord(&queue);
     rig.tap(100, Button::Ok);
@@ -495,13 +521,13 @@ fn closing_the_panel_ends_held_repeats() {
     rig.tap(300, Button::Cancel);
     rig.step(200 + REPEAT_DELAY + 5 * REPEAT_EVERY);
 
-    assert_eq!(rig.control.view.note_panel, None);
+    assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(rig.track().selected_sound, Some(bass));
     assert_eq!(rig.control.cursor_lane(), 0);
 }
 
 #[test]
-fn the_panel_stops_following_and_play_follows_once_it_closes() {
+fn the_menu_stops_following_and_play_follows_once_it_closes() {
     // Bar 2 starts at sample 96,100 and bar 4 at 288,100. STEP's 55 columns show bar 4's eighth
     // sixteenth, cell 55, only once the view moves a beat.
     let queue = Queue::new();
@@ -516,9 +542,9 @@ fn the_panel_stops_following_and_play_follows_once_it_closes() {
     rig.tap(1_000, Button::Ok);
     rig.step(1_010);
     assert!(!rig.control.view.following);
-    assert!(rig.control.view.note_panel.is_some());
+    assert!(rig.control.view.context_menu.is_some());
 
-    // The music in bar 2: the cursor and the step buttons stay on bar 1, and the panel edits it.
+    // The music in bar 2: the cursor and the step buttons stay on bar 1, and the menu edits it.
     let at_1 = StepCursor {
         bar: 0,
         place: 7 * 480,
@@ -536,7 +562,7 @@ fn the_panel_stops_following_and_play_follows_once_it_closes() {
         }]
     );
 
-    // PLAY follows again, and bar 1 stays while the panel is open, the view too as bar 4 plays.
+    // PLAY follows again, and bar 1 stays while the menu is open, the view too as bar 4 plays.
     rig.tap(100_200, Button::Play);
     rig.step(100_210);
     assert!(rig.control.view.following);
@@ -544,12 +570,12 @@ fn the_panel_stops_following_and_play_follows_once_it_closes() {
     rig.step(288_200);
     assert_eq!(rig.control.cursor_at(288_200), at_1);
     assert_eq!(rig.control.view.step_view.first_tick, 0);
-    assert!(rig.control.view.note_panel.is_some());
+    assert!(rig.control.view.context_menu.is_some());
 
     // CANCEL: the cursor is in the bar playing, and the view moves to show it.
     rig.tap(288_300, Button::Cancel);
     rig.step(288_310);
-    assert_eq!(rig.control.view.note_panel, None);
+    assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(
         rig.control.cursor_at(288_310),
         StepCursor {
@@ -561,12 +587,21 @@ fn the_panel_stops_following_and_play_follows_once_it_closes() {
 }
 
 #[test]
-fn the_panel_takes_the_controls_a_picker_takes() {
+fn the_menu_takes_the_controls_a_picker_takes() {
     let queue = Queue::new();
     let (mut rig, _) = chord(&queue);
     rig.tap(100, Button::Ok);
-    // The panel's cursor on Length, where OK would put it back on Pitch by opening it again.
-    let at = taps(&mut rig, 200, Button::Down, false, 2);
+    // The notes a grid step from the cell it opened on, which OK would lose by opening it again.
+    let at = taps(&mut rig, 200, Button::Down, false, 3);
+    let at = taps(&mut rig, at, Button::Plus, false, 1);
+    versions(&mut rig);
+    let menu = |rig: &Rig<'_>| {
+        (
+            rig.control.view.context_menu,
+            rig.control.view.menu_cursor(),
+        )
+    };
+    let open = menu(&rig);
     let view = rig.control.view;
     let tree = rig.control.track_tree();
     rig.sent();
@@ -595,7 +630,7 @@ fn the_panel_takes_the_controls_a_picker_takes() {
     assert_eq!(rig.sent(), []);
     assert_eq!(versions(&mut rig), []);
 
-    // PLAY, STOP and REC act, and SHIFT + T1 mutes T1, the panel staying open.
+    // PLAY, STOP and REC act, and SHIFT + T1 mutes T1, the menu staying open.
     rig.tap(10_000, Button::Play);
     rig.step(10_010);
     assert!(rig.control.player.run().is_some());
@@ -610,9 +645,9 @@ fn the_panel_takes_the_controls_a_picker_takes() {
     rig.let_go(40_020, Button::Shift);
     rig.step(40_030);
     assert!(rig.control.project.tracks[0].muted());
-    assert_eq!(rig.control.view.note_panel, view.note_panel);
+    assert_eq!(menu(&rig), open);
 
-    // Under PADS/KEYS, which the panel takes, an arrow, - or + is taken and does not repeat.
+    // Under PADS/KEYS, which the menu takes, an arrow, - or + is taken and does not repeat.
     rig.press(50_000, Button::PadsKeys);
     rig.press(50_010, Button::Up);
     rig.tap(50_020, Button::Plus);
@@ -620,13 +655,13 @@ fn the_panel_takes_the_controls_a_picker_takes() {
     rig.let_go(81_220, Button::Up);
     rig.let_go(81_230, Button::PadsKeys);
     rig.step(70_000 + REPEAT_DELAY);
-    assert_eq!(rig.control.view.note_panel, view.note_panel);
+    assert_eq!(menu(&rig), open);
     assert_eq!(rig.control.track_tree(), tree);
     assert_eq!(rig.track().mode, PadMode::Pads);
 }
 
 #[test]
-fn a_pad_sounds_but_selects_and_edits_nothing_while_the_panel_is_open() {
+fn a_pad_sounds_but_selects_and_edits_nothing_while_the_menu_is_open() {
     let queue = Queue::new();
     let (mut rig, [bass, sub, _]) = on_t2(&queue);
     // The chord, with step 1 held on Bass's C4 in sixteenth 0 before OK.
@@ -660,8 +695,8 @@ fn a_pad_sounds_but_selects_and_edits_nothing_while_the_panel_is_open() {
     assert_eq!(notes_in(&rig, rig.control.track_tree()), notes);
     assert_eq!(versions(&mut rig), []);
 
-    // The panel's values are its cell's, not the held step's.
-    assert!(panel_shows(&rig, &chord_items("+0"), 0));
+    // The menu's values are its cell's, not the held step's.
+    assert!(menu_shows(&rig, &chord_lines("+0"), 0));
 
     // While recording the hit is recorded.
     rig.control.settings.set(COUNT_IN.id, 0);
@@ -683,7 +718,7 @@ fn a_pad_sounds_but_selects_and_edits_nothing_while_the_panel_is_open() {
 }
 
 #[test]
-fn a_turn_in_the_panel_under_the_reserve_changes_nothing() {
+fn a_turn_in_the_menu_under_the_reserve_changes_nothing() {
     let queue = Queue::new();
     let (mut rig, _) = chord(&queue);
     rig.tap(100, Button::Ok);
@@ -701,7 +736,7 @@ fn a_turn_in_the_panel_under_the_reserve_changes_nothing() {
 }
 
 #[test]
-fn the_panel_draws_a_box_with_its_four_items_and_the_cursor() {
+fn the_cells_menu_draws_eight_lines_as_a_pages_items() {
     let queue = Queue::new();
     let (mut rig, _) = chord(&queue);
 
@@ -709,14 +744,202 @@ fn the_panel_draws_a_box_with_its_four_items_and_the_cursor() {
     rig.step(110);
 
     let screen = picture(&rig.control);
-    assert!(outlined(&screen, 178, 96, 124, 77, LINE));
-    assert!(outlined(&screen, 180, 98, 120, 19, ACCENT));
+    assert!(outlined(&screen, 157, 60, 166, 149, LINE));
+    assert!(outlined(&screen, 159, 62, 162, 19, ACCENT));
     // Black inside, over STEP's lane lines, which show outside it.
-    assert!(filled(&screen, 179..=179, 97..=171, BACKGROUND));
-    assert!(filled(&screen, 181..=298, 170..=171, BACKGROUND));
-    assert_eq!(screen.pixel(177, 100), FAINT);
-    // The items unnumbered from (181, 99) 18 px apart; the strip shows the same four.
-    assert!(panel_shows(&rig, &chord_items("+0"), 0));
+    assert!(filled(&screen, 158..=158, 61..=207, BACKGROUND));
+    assert_eq!(screen.pixel(156, 100), FAINT);
+    // The lines numbered as a page's items from (160, 63) 18 px apart; the strip shows the first
+    // four.
+    assert!(menu_shows(&rig, &chord_lines("+0"), 0));
+}
+
+#[test]
+fn shift_ok_opens_the_menu_ok_opens() {
+    for shift in [false, true] {
+        let queue = Queue::new();
+        let (mut rig, _) = chord(&queue);
+        let before = rig.control.track_tree();
+        if shift {
+            rig.press(100, Button::Shift);
+        }
+
+        rig.tap(200, Button::Ok);
+        rig.step(210);
+
+        let opened = Some(ContextMenu::Cell {
+            from: StepCursor {
+                bar: 0,
+                place: 1_440,
+            },
+            nudge: 0,
+        });
+        assert_eq!(rig.control.view.context_menu, opened, "{shift}");
+        assert_eq!(rig.control.track_tree(), before, "{shift}");
+        assert_eq!(versions(&mut rig), [], "{shift}");
+        if !shift {
+            continue;
+        }
+
+        // SHIFT is still held: an arrow does nothing and + is a fine click.
+        rig.tap(300, Button::Down);
+        rig.step(310);
+        assert_eq!(line(&rig), 0);
+        rig.control.view.move_in_menu(2);
+        rig.tap(400, Button::Plus);
+        rig.step(410);
+        assert_eq!(values(&rig), [(100, 510), (100, 510)]);
+        assert_eq!(rig.control.view.context_menu, opened);
+    }
+}
+
+#[test]
+fn shift_ok_does_nothing_without_a_target() {
+    // An empty cell, where OK alone adds a note.
+    let queue = Queue::new();
+    let (mut rig, _) = on_t2(&queue);
+    taps(&mut rig, 100, Button::Ok, true, 1);
+    assert_eq!(rig.control.view.context_menu, None);
+    assert_eq!(notes(&rig), []);
+    assert_eq!(versions(&mut rig), []);
+
+    // The menu open on Length, its notes a grid step from the cell it opened on, which opening it
+    // again would lose.
+    let queue = Queue::new();
+    let (mut rig, _) = chord(&queue);
+    rig.tap(100, Button::Ok);
+    rig.turn(200, 3, 1);
+    rig.step(210);
+    rig.control.view.move_in_menu(2);
+    let view = rig.control.view;
+    taps(&mut rig, 300, Button::Ok, true, 1);
+    assert_eq!(rig.control.view, view);
+
+    // A picker or a question over the chord's cell.
+    for (picker, question) in [
+        (Some((Picker::Sound, Cursor { item: 0, scroll: 0 })), None),
+        (None, Some(Question::RemoveUnused)),
+    ] {
+        let queue = Queue::new();
+        let (mut rig, _) = chord(&queue);
+        rig.control.view.picker = picker;
+        rig.control.view.question = question;
+        rig.step(10);
+        let view = rig.control.view;
+        taps(&mut rig, 100, Button::Ok, true, 1);
+        assert_eq!(rig.control.view, view);
+    }
+
+    for held in [Button::Menu, Button::Page, Button::Tempo] {
+        let queue = Queue::new();
+        let (mut rig, _) = chord(&queue);
+        rig.press(50, held);
+        taps(&mut rig, 100, Button::Ok, true, 1);
+        assert_eq!(rig.control.view.context_menu, None, "{held:?}");
+        assert_eq!(rig.control.tapped, 0, "{held:?}");
+    }
+}
+
+#[test]
+fn the_menu_opens_on_the_line_used_last() {
+    let queue = Queue::new();
+    let (mut rig, [bass, ..]) = on_t2(&queue);
+    put(
+        &mut rig,
+        0,
+        1,
+        &[soft(0, 0, bass, 48), soft(0, 1, bass, 48)],
+    );
+    rig.tap(100, Button::Ok);
+    let at = taps(&mut rig, 200, Button::Down, false, 5);
+    let at = taps(&mut rig, at, Button::Cancel, false, 1);
+
+    // The next cell.
+    let at = taps(&mut rig, at, Button::Right, false, 1);
+    let at = taps(&mut rig, at, Button::Ok, false, 1);
+    assert_eq!(line(&rig), 5);
+
+    rig.turn(at, 1, 1);
+    rig.step(at + 5);
+    assert_eq!(line(&rig), 1);
+    let at = taps(&mut rig, at + 10, Button::Cancel, false, 1);
+
+    // It opens on Velocity while + is held from before, which stops repeating.
+    rig.press(at, Button::Plus);
+    rig.tap(at + 10, Button::Ok);
+    rig.step(at + REPEAT_DELAY + 5 * REPEAT_EVERY);
+    assert_eq!(line(&rig), 1);
+    assert_eq!(values(&rig), [(100, 480), (101, 480)]);
+}
+
+#[test]
+fn page_does_nothing_in_the_menu_or_under_a_held_step() {
+    let queue = Queue::new();
+    let (mut rig, _) = chord(&queue);
+    rig.tap(100, Button::Ok);
+    rig.step(110);
+    let view = rig.control.view;
+    taps(&mut rig, 200, Button::Page, false, 1);
+    assert_eq!(rig.control.view, view);
+
+    // On STEP and on SOUND, where PAGE alone shows the pages' tiles.
+    for screen in [0, 2] {
+        let queue = Queue::new();
+        let mut rig = Rig::new(&queue);
+        rig.synth_on(0);
+        rig.tap(10, Button::Step(0));
+        rig.menu(50, screen);
+        rig.press(100, Button::Step(0));
+
+        rig.press(200, Button::Page);
+        rig.step(210);
+        assert!(
+            strip_shows(
+                &rig.control,
+                &note_strip(
+                    ("C4", Bar::Fill(60, 127)),
+                    ("127", Bar::Fill(127, 127)),
+                    "1/16",
+                    "+0"
+                )
+            ),
+            "{screen}"
+        );
+        assert!(rig.control.tiles().is_none(), "{screen}");
+
+        // A step pressed meanwhile joins the held ones.
+        rig.press(220, Button::Step(4));
+        rig.step(230);
+        assert_eq!(
+            rig.control
+                .held_steps()
+                .map(|(step, _)| step)
+                .collect::<Vec<_>>(),
+            [0, 4],
+            "{screen}"
+        );
+    }
+}
+
+#[test]
+fn a_held_step_does_not_count_in_the_menu() {
+    let queue = Queue::new();
+    let (mut rig, _, at) = on_t1(&queue, 480);
+    put(&mut rig, 0, 0, &[at(0, 0)]);
+    rig.press(50, Button::Step(0));
+    rig.tap(100, Button::Ok);
+    let at_velocity = taps(&mut rig, 200, Button::Down, false, 1);
+
+    // Outside the menu - would nudge the held note.
+    taps(&mut rig, at_velocity, Button::Minus, false, 1);
+
+    assert_eq!(
+        notes(&rig),
+        [Note {
+            velocity: 126,
+            ..at(0, 0)
+        }]
+    );
 }
 
 /// A rig on T1's STEP at grid `grid` with Syn 1 on pad 1 and selected, and Syn 1's note at C4 as a
@@ -859,7 +1082,7 @@ fn length_moves_a_grid_step_a_click_and_a_sixteenth_of_it_with_shift() {
 }
 
 #[test]
-fn the_panel_moves_its_cell_a_grid_step() {
+fn the_menu_moves_its_cell_a_grid_step() {
     let queue = Queue::new();
     let (mut rig, _, at) = on_t1(&queue, 240);
     put(&mut rig, 0, 0, &[at(0, 240)]);
@@ -871,12 +1094,11 @@ fn the_panel_moves_its_cell_a_grid_step() {
 
     assert_eq!(notes(&rig), [at(0, 480)]);
     assert_eq!(rig.control.view.steps, StepCursor { bar: 0, place: 480 });
-    assert!(panel_shows(
+    assert!(menu_shows(
         &rig,
-        &note_strip(
+        &lines(
             ("C4", Bar::Fill(60, 127)),
             ("127", Bar::Fill(127, 127)),
-            "1/16",
             "+1"
         ),
         3
@@ -941,7 +1163,7 @@ fn position_moves_only_the_grabbed_notes() {
 }
 
 #[test]
-fn the_panel_moves_only_its_notes() {
+fn the_menu_moves_only_its_notes() {
     let queue = Queue::new();
     let (mut rig, _, at) = on_t1(&queue, 480);
     let d4 = |place| Note {
@@ -956,12 +1178,11 @@ fn the_panel_moves_only_its_notes() {
 
     assert_eq!(notes(&rig), [d4(480), at(0, 960)]);
     assert_eq!(rig.control.view.steps, StepCursor { bar: 0, place: 960 });
-    assert!(panel_shows(
+    assert!(menu_shows(
         &rig,
-        &note_strip(
+        &lines(
             ("C4", Bar::Fill(60, 127)),
             ("127", Bar::Fill(127, 127)),
-            "1/16",
             "+2"
         ),
         3
@@ -1103,7 +1324,7 @@ fn on_7_8(rig: &mut Rig<'_>, bars: u16) {
 
 #[test]
 fn notes_hop_over_a_short_last_cell_they_would_meet_in() {
-    // The panel on the cell at 5,760 with notes at 6,160 and 6,260: one click would stop both at
+    // The menu on the cell at 5,760 with notes at 6,160 and 6,260: one click would stop both at
     // the bar's last tick, one on the other. In two bars they hop on into bar 2, and in one bar
     // nothing is left past that cell.
     for (bars, moved) in [(2, [(1, 400), (1, 500)]), (1, [(0, 6_160), (0, 6_260)])] {

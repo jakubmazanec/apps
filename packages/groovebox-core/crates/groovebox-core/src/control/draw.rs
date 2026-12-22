@@ -1,7 +1,7 @@
 use super::bars::Change;
 use super::clipboard::Region;
 use super::held::write_length;
-use super::pages::{ItemDef, ItemKind, LIBRARY_METER, Picture};
+use super::pages::{ItemDef, ItemKind, LIBRARY_METER, NOTE, Picture};
 use super::problems::BOX_LINE_WIDTH;
 use super::record::Rec;
 use super::samples::{self, rows};
@@ -29,10 +29,10 @@ use crate::screen::{Canvas, HEIGHT, WIDTH};
 use crate::ui::frame::{Piece, draw_header, draw_strip};
 use crate::ui::item::{Bar, ItemView, draw_cursor, draw_item};
 use crate::ui::layout::{
-    CHAIN_FIRST, FLOPPY_WIDTH, HEADER_RIGHT, ITEM_HEIGHT, ITEM_PITCH, LIST_VISIBLE, METER_Y,
-    METRONOME_WIDTH, PAGE_FIRST, PAGE_VISIBLE, PAGE_WIDTH, PAGE_X, PICTURE, PIECE_GAP,
-    RECORD_WIDTH, ROW_FIRST, ROW_PITCH, ROW_WIDTH, ROW_X, SAMPLES_VISIBLE, TEXT_INSET, TEXT_X,
-    rect,
+    CHAIN_FIRST, CONTEXT_MENU_INSET, CONTEXT_MENU_VISIBLE, FLOPPY_WIDTH, HEADER_RIGHT, ITEM_HEIGHT,
+    ITEM_PITCH, LIST_VISIBLE, METER_Y, METRONOME_WIDTH, PAGE_FIRST, PAGE_VISIBLE, PAGE_WIDTH,
+    PAGE_X, PICTURE, PIECE_GAP, RECORD_WIDTH, ROW_FIRST, ROW_PITCH, ROW_WIDTH, ROW_X,
+    SAMPLES_VISIBLE, TEXT_INSET, TEXT_X, rect,
 };
 use crate::ui::list::{Row, draw_rows};
 use crate::ui::plot::draw_line;
@@ -55,10 +55,6 @@ const ROWS: i32 = BOTTOM_ROW - TOP_ROW;
 const VALUE_BYTES: usize = 35;
 /// The most bytes an item's name takes when it is written into a label: "Track 3 muted".
 const TRACK_NAME_BYTES: usize = 13;
-/// The width of the NOTE panel's items and how far inside its box they lie, room for the cursor's
-/// outline between them (S14).
-const PANEL_ITEM_WIDTH: i32 = 118;
-const PANEL_INSET: i32 = 3;
 
 impl Control {
     /// Draws the whole picture from the state of the control part alone, whatever the canvas held
@@ -98,9 +94,9 @@ impl Control {
     /// every track, if any, as "On 2 pads" (S12), and its notes in every pattern, if any, as "On 2
     /// pads, 24 notes" or "24 notes" (S21); Remove unused counts the unused sounds as it is
     /// drawn (S13); Delete notes counts the notes a length or signature no longer fits, as "Delete
-    /// 24 notes?", with no count line (S12). The NOTE panel shows over STEP or ROLL in a box placed
-    /// as a question's, its four items unnumbered under each other with the cursor around one
-    /// (S14). The strip shows the items that the encoders hold
+    /// 24 notes?", with no count line (S12). A context menu shows over the main area in a box
+    /// placed as a question's, its lines drawn as a page's items under each other with the cursor
+    /// around one, 12 at most (S14). The strip shows the items that the encoders hold
     /// (`encoder_items`), also on SAMPLES and POOL while TEMPO, PADS/KEYS, REPEAT or a step is
     /// held, and nothing while MENU or PAGE is held, a picker or a question is open or the held
     /// steps have no notes of the selected sound (`held_values`, S12).
@@ -888,7 +884,7 @@ impl Control {
         if self.overlay().is_none()
             && self.view.picker.is_none()
             && self.view.question.is_none()
-            && (self.held_values.is_some() || self.encoder_items() != self.note_items())
+            && (self.held_values.is_some() || self.encoder_items() != NOTE)
         {
             for (((encoder, cell), name), value) in
                 (0..).zip(&mut cells).zip(&mut names).zip(&mut values)
@@ -900,32 +896,30 @@ impl Control {
                     .map(|item| self.item_view(item, name, value));
             }
         }
-        if let Some(panel) = self.view.note_panel {
+        if let Some((menu, cursor)) = self.view.context_menu.zip(self.view.menu_cursor()) {
+            let shown = menu.lines().min(CONTEXT_MENU_VISIBLE) as i32;
             let (x, y) = draw_box(
                 canvas,
-                PANEL_ITEM_WIDTH + 2 * PANEL_INSET,
-                ITEM_PITCH * (self.note_items().len() as i32 - 1) + ITEM_HEIGHT + 2 * PANEL_INSET,
+                PAGE_WIDTH + 2 * CONTEXT_MENU_INSET,
+                ITEM_PITCH * (shown - 1) + ITEM_HEIGHT + 2 * CONTEXT_MENU_INSET,
             );
-            for (index, item) in self.note_items().iter().enumerate() {
-                let item_y = y + PANEL_INSET + ITEM_PITCH * index as i32;
+            let x = x + CONTEXT_MENU_INSET;
+            for (row, (index, item)) in
+                (0..shown).zip(menu.values().iter().enumerate().skip(cursor.scroll))
+            {
+                let y = y + CONTEXT_MENU_INSET + ITEM_PITCH * row;
                 let (mut name, mut value) = (Label::new(), Label::new());
                 scrolls |= draw_item(
                     canvas,
-                    x + PANEL_INSET,
-                    item_y,
-                    PANEL_ITEM_WIDTH,
+                    x,
+                    y,
+                    PAGE_WIDTH,
                     &self.item_view(item, &mut name, &mut value),
-                    false,
-                    (index == panel.item).then_some(elapsed),
+                    true,
+                    (index == cursor.item).then_some(elapsed),
                 );
-                if index == panel.item {
-                    draw_cursor(
-                        canvas,
-                        x + PANEL_INSET,
-                        item_y,
-                        PANEL_ITEM_WIDTH,
-                        ITEM_HEIGHT,
-                    );
+                if index == cursor.item {
+                    draw_cursor(canvas, x, y, PAGE_WIDTH, ITEM_HEIGHT);
                 }
             }
         }
@@ -1388,7 +1382,7 @@ impl Control {
             | ItemKind::NoteNudge) => {
                 let held = self.held_values.expect(
                     "the NOTE strip's items show only while the held steps have notes, and the \
-                     NOTE panel's while its cell has",
+                     menu's lines while its cell has",
                 );
                 let wide = |(low, high): (u8, u8)| (i32::from(low), i32::from(high));
                 let (name, (low, high)) = match kind {

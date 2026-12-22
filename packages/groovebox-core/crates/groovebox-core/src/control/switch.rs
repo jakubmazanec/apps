@@ -156,7 +156,7 @@ impl Control {
         }
     }
 
-    /// Unless a step is held or the NOTE panel is open, the playing pattern becomes the current
+    /// Unless a step is held or the cell's menu is open, the playing pattern becomes the current
     /// one while it is listed, else the waiting one while that is (S20), the cursor's bar stays
     /// inside its length (S7) and each sound's notes on each of its tracks are counted again (S8,
     /// S17).
@@ -170,7 +170,7 @@ impl Control {
         };
         if self.project.pattern == followed
             || self.held_steps().next().is_some()
-            || self.view.note_panel.is_some()
+            || self.in_cell_menu()
         {
             return;
         }

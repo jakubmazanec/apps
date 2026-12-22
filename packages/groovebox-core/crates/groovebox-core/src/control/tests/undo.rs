@@ -1,6 +1,7 @@
 //! SHIFT + CANCEL takes back the last action on the notes and a second press puts it back: a step
-//! tap, OK or CANCEL on a cell, everything under one hold of the steps, the NOTE panel from open to
-//! close and a whole recording pass. At 120 BPM in 4/4 a beat is 24,000 samples and a tick 12.5.
+//! tap, OK or CANCEL on a cell, everything under one hold of the steps, the cell's context menu
+//! from open to close and a whole recording pass. At 120 BPM in 4/4 a beat is 24,000 samples and a
+//! tick 12.5.
 
 use super::library::row;
 use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
@@ -298,14 +299,14 @@ fn with_a_picker_or_a_question_open_shift_cancel_is_cancel() {
 }
 
 #[test]
-fn with_the_panel_open_or_a_step_held_shift_cancel_does_nothing() {
+fn with_the_menu_open_or_a_step_held_shift_cancel_does_nothing() {
     let queue = Queue::new();
     let (mut rig, syn_1, _) = two_synths(&queue);
     rig.tap(100, Button::Step(4));
-    // The cursor is on the tapped note, whose panel OK opens.
+    // The cursor is on the tapped note, whose menu OK opens.
     rig.tap(200, Button::Ok);
     rig.step(210);
-    assert!(rig.control.view.note_panel.is_some());
+    assert!(rig.control.view.context_menu.is_some());
     versions(&mut rig);
     let view = rig.control.view;
 
@@ -380,7 +381,7 @@ fn a_hold_that_changed_nothing_leaves_the_action_before_undoable() {
 }
 
 #[test]
-fn the_panel_from_open_to_close_is_one_action() {
+fn the_menu_from_open_to_close_is_one_action() {
     let queue = Queue::new();
     let (mut rig, syn_1, _) = two_synths(&queue);
     put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
@@ -389,7 +390,7 @@ fn the_panel_from_open_to_close_is_one_action() {
     rig.turn(300, 1, -5);
     rig.tap(400, Button::Cancel);
     rig.step(500);
-    assert_eq!(rig.control.view.note_panel, None);
+    assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(
         on(&rig, 0),
         [Note {
@@ -1147,8 +1148,8 @@ fn a_hit_under_a_held_step_short_of_room_drops_the_edits_undo() {
 }
 
 #[test]
-fn a_take_under_the_panel_short_of_room_drops_the_edits_undo() {
-    // Under a held step a hit goes into its notes and records nothing; under the panel it records.
+fn a_take_under_the_menu_short_of_room_drops_the_edits_undo() {
+    // Under a held step a hit goes into its notes and records nothing; under the menu it records.
     let queue = Queue::new();
     let (mut rig, syn_1, _) = recording(&queue);
     put(&mut rig, 0, 0, &[entered(12, syn_1, 60)]);

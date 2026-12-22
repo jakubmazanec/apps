@@ -1,4 +1,5 @@
 use super::bars::Change;
+use super::context_menu::ContextMenu;
 use super::pages::{MENU, PageDef};
 use super::roll::HIGHEST;
 use super::samples::Row;
@@ -11,7 +12,7 @@ use crate::project::Project;
 use crate::project::pool::SoundNumber;
 use crate::project::track::{MAX_OCTAVE, PadMode};
 use crate::storage::Path;
-use crate::ui::layout::{LIST_VISIBLE, PAGE_VISIBLE, SAMPLES_VISIBLE};
+use crate::ui::layout::{CONTEXT_MENU_VISIBLE, LIST_VISIBLE, PAGE_VISIBLE, SAMPLES_VISIBLE};
 use crate::ui::tiles::{Tile, TileState};
 
 /// The screens of the device that exist so far. A new project opens on STEP.
@@ -78,8 +79,8 @@ impl Screen {
     }
 }
 
-/// The cursor of a page or the highlight of a picker: the item or row it is on and the first one
-/// the page's column or the picker shows.
+/// The cursor of a page or a context menu or the highlight of a picker: the item, line or row it is
+/// on and the first one the page's column, the menu or the picker shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cursor {
     pub item: usize,
@@ -246,22 +247,11 @@ pub struct RollView {
     pub shows: (u8, Option<SoundNumber>),
 }
 
-/// The NOTE panel while it is open over STEP or ROLL (S13): its cursor, 0 (Pitch) to 3
-/// (Position), or on the second page 0 (Condition) to 3 (Nudge), and the cell it opened on, from
-/// which Position counts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NotePanel {
-    pub item: usize,
-    pub from: StepCursor,
-    /// The ticks NUDGE moved the cell's notes since the panel opened (Groove S12).
-    pub nudge: i32,
-}
-
 /// What the screen shows: the screen, the page each screen shows, the cursor of each page, the
 /// folder and cursor of SAMPLES and of the sample picker, POOL's cursor, the Patterns page's,
-/// PROJECT's, the step cursor, STEP's view, ROLL's, whether it follows the music, FX Chain's slot
-/// and a picker, a question or the NOTE panel while one is open. They are kept while the control
-/// part lives and the view file keeps those S15 lists.
+/// PROJECT's, the step cursor, STEP's view, ROLL's, whether it follows the music, FX Chain's slot,
+/// a picker, a question or a context menu while one is open and the cursor of each kind of menu.
+/// They are kept while the control part lives and the view file keeps those S15 lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct View {
     pub screen: Screen,
@@ -292,8 +282,11 @@ pub struct View {
     pub picker: Option<(Picker, Cursor)>,
     /// The question while it is open over the middle of the main area of `screen`.
     pub question: Option<Question>,
-    /// The NOTE panel while it is open over the middle of the main area of STEP or ROLL.
-    pub note_panel: Option<NotePanel>,
+    /// The context menu while it is open over the middle of the main area of `screen`.
+    pub context_menu: Option<ContextMenu>,
+    /// The cursor of each kind of context menu (`ContextMenu::kind`), kept after a menu closes, so
+    /// that the next of its kind opens on the line used last.
+    pub menu_cursors: [Cursor; ContextMenu::KINDS],
 }
 
 impl View {
@@ -301,8 +294,8 @@ impl View {
     /// first item, SAMPLES and the sample picker at the top level, POOL's cursor on Remove unused
     /// for T1 with no sound selected, the Patterns page's and PROJECT's on New, the step cursor on
     /// bar 1, step 1, STEP's view at its first cell and lane, ROLL's cursor on C4 under its top row
-    /// G4 with no sound centred on, not following, FX Chain on slot 1 and no picker, question or
-    /// NOTE panel open.
+    /// G4 with no sound centred on, not following, FX Chain on slot 1, no picker, question or
+    /// context menu open and every menu's cursor on its first line.
     pub const fn new() -> Self {
         Self {
             screen: Screen::Step,
@@ -330,7 +323,8 @@ impl View {
             fx_slot: 0,
             picker: None,
             question: None,
-            note_panel: None,
+            context_menu: None,
+            menu_cursors: [Cursor { item: 0, scroll: 0 }; ContextMenu::KINDS],
         }
     }
 
@@ -394,6 +388,23 @@ impl View {
                 scroll: scrolled(row, scroll, LIST_VISIBLE),
             },
         ));
+    }
+
+    /// The cursor of the context menu while one is open.
+    pub fn menu_cursor(&self) -> Option<Cursor> {
+        self.context_menu.map(|menu| self.menu_cursors[menu.kind()])
+    }
+
+    /// Puts the open context menu's cursor on line `line`, and scrolls the menu as far as it must
+    /// to keep the line on the screen.
+    pub fn move_in_menu(&mut self, line: usize) {
+        if let Some(menu) = self.context_menu {
+            let cursor = &mut self.menu_cursors[menu.kind()];
+            *cursor = Cursor {
+                item: line,
+                scroll: scrolled(line, cursor.scroll, CONTEXT_MENU_VISIBLE),
+            };
+        }
     }
 
     /// Writes the view file, which keeps the parts of the view and of `project` that S15 lists.
@@ -529,7 +540,7 @@ impl Default for View {
 /// The first item a column shows once its cursor is on item `cursor`, when it showed item `scroll`
 /// first before and `visible` items fit. The column moves only as far as it must: one item when
 /// the cursor passes the last item fully shown, and up to the cursor when the cursor goes above
-/// the first. Pages and pickers scroll this way.
+/// the first. Pages, context menus and pickers scroll this way.
 pub fn scrolled(cursor: usize, scroll: usize, visible: usize) -> usize {
     scroll.clamp((cursor + 1).saturating_sub(visible), cursor)
 }
@@ -748,6 +759,32 @@ mod tests {
         );
         assert_eq!(view.page(Screen::Sound), 0);
         assert_eq!(view.cursor(Screen::Sound, 0), top);
+    }
+
+    #[test]
+    fn a_context_menu_scrolls_once_its_cursor_passes_the_12_lines_it_shows() {
+        let mut view = View::new();
+        view.context_menu = Some(ContextMenu::Cell {
+            from: view.steps,
+            nudge: 0,
+        });
+
+        view.move_in_menu(11);
+        assert_eq!(
+            view.menu_cursor(),
+            Some(Cursor {
+                item: 11,
+                scroll: 0
+            })
+        );
+        view.move_in_menu(12);
+        assert_eq!(
+            view.menu_cursor(),
+            Some(Cursor {
+                item: 12,
+                scroll: 1
+            })
+        );
     }
 
     /// A new project to copy into a `Box`: a debug build of a call of `Project::new` needs more

@@ -20,6 +20,7 @@ use crate::ui::tiles::{Tile, TileState, draw_tiles};
 use std::boxed::Box;
 use std::vec::Vec;
 
+mod context_menu;
 mod copy;
 mod erase;
 mod extras;
@@ -29,7 +30,6 @@ mod keys;
 mod library;
 mod mix;
 mod opening;
-mod panel;
 mod pattern;
 mod patterns;
 mod pool;

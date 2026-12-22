@@ -21,7 +21,7 @@ pub fn draw_question(canvas: &mut impl Canvas, lines: &[(&str, Color)]) {
 }
 
 /// Draws a box of `width` by `height` pixels in the middle of the main area, as a question's and
-/// the NOTE panel's: 1 pixel outlined and black inside, hiding what was drawn under it. Gives its
+/// the context menu's: 1 pixel outlined and black inside, hiding what was drawn under it. Gives its
 /// top left corner.
 pub fn draw_box(canvas: &mut impl Canvas, width: i32, height: i32) -> (i32, i32) {
     let x = (WIDTH as i32 - width) / 2;

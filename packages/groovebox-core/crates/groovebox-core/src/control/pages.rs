@@ -48,15 +48,14 @@ pub enum ItemKind {
     /// The NOTE strip's "Position": how many grid steps the held notes lie from where their steps
     /// showed at their press (S13).
     NotePosition,
-    /// The NOTE strip's second page's "Condition": when the held notes play (Groove S11).
+    /// The cell's menu's "Condition": when its notes play (Groove S11).
     NoteCondition,
-    /// The NOTE strip's second page's "Ratchet": the held notes' hits, 1 to 8 (Groove S11).
+    /// The cell's menu's "Ratchet": its notes' hits, 1 to 8 (Groove S11).
     NoteRatchet,
-    /// The NOTE strip's second page's "Shape": the loudness of the hits of the held notes that have
-    /// more than 1 (Groove S11).
+    /// The cell's menu's "Shape": the loudness of the hits of its notes that have more than 1
+    /// (Groove S11).
     NoteShape,
-    /// The NOTE strip's second page's "Nudge": how many ticks the held notes were nudged (Groove
-    /// S13).
+    /// The cell's menu's "Nudge": how many ticks its notes were nudged (Groove S13).
     NoteNudge,
     /// MIX's "Track n": the level of track `n` (0 to 3). Its name says "muted" while the track is.
     TrackLevel(u8),
@@ -440,9 +439,10 @@ const EMPTY_SLOT: PageDef = PageDef {
     picture: None,
 };
 
-/// The NOTE strip's items while steps are held (S12): Pitch, Velocity, Length and Position on
-/// encoders 1 to 4.
-pub(super) const NOTE: [ItemDef; 4] = [
+/// The lines of the cell's context menu: Pitch, Velocity, Length and Position on encoders 1 to 4,
+/// which are the NOTE strip's items while steps are held too (S12), then Condition, Ratchet, Shape
+/// and Nudge, which no encoder holds (Groove).
+pub(super) const NOTE: [ItemDef; 8] = [
     ItemDef {
         kind: ItemKind::NotePitch,
         encoder: Some(0),
@@ -459,26 +459,21 @@ pub(super) const NOTE: [ItemDef; 4] = [
         kind: ItemKind::NotePosition,
         encoder: Some(3),
     },
-];
-
-/// The NOTE strip's second page, which PAGE flips to (Groove S9): Condition, Ratchet, Shape and
-/// Nudge on encoders 1 to 4.
-pub(super) const NOTE_EXTRAS: [ItemDef; 4] = [
     ItemDef {
         kind: ItemKind::NoteCondition,
-        encoder: Some(0),
+        encoder: None,
     },
     ItemDef {
         kind: ItemKind::NoteRatchet,
-        encoder: Some(1),
+        encoder: None,
     },
     ItemDef {
         kind: ItemKind::NoteShape,
-        encoder: Some(2),
+        encoder: None,
     },
     ItemDef {
         kind: ItemKind::NoteNudge,
-        encoder: Some(3),
+        encoder: None,
     },
 ];
 

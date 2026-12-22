@@ -1,11 +1,12 @@
 //! Held steps and the NOTE strip, whose encoders change the pitch, velocity, length and position
 //! of the selected sound's notes in the held steps' sixteenths. A pad or key hit adds a sound or
-//! pitch to the held steps or removes it from them. The NOTE panel changes the same four values of
-//! the notes in its cell (Workflow B). On their second page they change the notes' condition,
-//! hits and shape and nudge them by ticks (Groove).
+//! pitch to the held steps or removes it from them. The cell's context menu changes the same four
+//! values of the notes in its cell (Workflow B). It also changes the notes' condition, hits and
+//! shape and nudges them by ticks, as - and + nudge the held steps' notes (Groove).
 
 use super::Control;
 use super::clipboard::key_at;
+use super::context_menu::ContextMenu;
 use super::pages::ItemKind;
 use super::step_view::{grid_index, moved};
 use super::steps::{grid_keys, is_of, sixteenth};
@@ -25,14 +26,14 @@ use core::fmt::Write;
 use core::ops::Range;
 
 /// The held steps' notes as the strip shows them (S13): the lowest and the highest of each value.
-/// The NOTE panel's notes show the same way.
+/// The notes of the cell's menu show the same way.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Held {
     pub pitch: (u8, u8),
     pub velocity: (u8, u8),
     pub length: (u32, u32),
     /// How many grid steps POSITION moved the notes from the sixteenths their steps showed at their
-    /// press, or from the cell the NOTE panel opened on.
+    /// press, or from the cell the menu opened on.
     pub position: (i32, i32),
     /// CONDITION's keys and the hits (Groove S11).
     pub condition: (u8, u8),
@@ -80,9 +81,9 @@ fn hop(clicks: i32, (low, high): (i32, i32), taken: impl Fn(i32) -> bool) -> i32
     by
 }
 
-/// An edit of the NOTE strip or panel (S13): its first turn grabs the selected sound's notes its
-/// cells hold, and every turn after that edits those notes wherever they moved, and no others,
-/// until it no longer goes on (`goes_on`) (owner's choice of 2026-12-15).
+/// An edit of the NOTE strip or of the cell's menu (S13): its first turn grabs the selected sound's
+/// notes its cells hold, and every turn after that edits those notes wherever they moved, and no
+/// others, until it no longer goes on (`goes_on`) (owner's choice of 2026-12-15).
 #[derive(Clone, Copy)]
 pub(super) struct Grab {
     /// The track's tree before the first turn, from which every turn starts again.
@@ -102,7 +103,7 @@ pub(super) struct Grab {
 }
 
 /// What an edit is of (`grabbing`): the pattern, the track, the grid, the signature, the selected
-/// sound and the held steps, a bit each, or none for the NOTE panel.
+/// sound and the held steps, a bit each, or none for the cell's menu.
 type Grabbing = (u16, u8, u32, Signature, Option<SoundNumber>, Option<u16>);
 
 /// What decides a pad's hit while it is held (S1).
@@ -116,11 +117,11 @@ pub(super) enum Holder {
 impl Control {
     /// The one of CANCEL, COPY and the held steps (`held_steps`) that was pressed first, as a taken
     /// CANCEL or COPY or one pressed under another of these holds does not count (S1); none while
-    /// a picker, a question or the NOTE panel is open, as CANCEL belongs to what is open.
+    /// a picker, a question or a context menu is open, as CANCEL belongs to what is open.
     pub(super) fn holder(&self) -> Option<Holder> {
         if self.view.picker.is_some()
             || self.view.question.is_some()
-            || self.view.note_panel.is_some()
+            || self.view.context_menu.is_some()
         {
             return None;
         }
@@ -154,7 +155,7 @@ impl Control {
             .map(move |step| (step, self.held[usize::from(step)]))
     }
 
-    /// What an edit of the NOTE strip or panel is of now (`Grabbing`).
+    /// What an edit of the NOTE strip or of the cell's menu is of now (`Grabbing`).
     fn grabbing(&self) -> Grabbing {
         (
             self.project.pattern,
@@ -162,7 +163,7 @@ impl Control {
             self.grid(),
             self.project.signature,
             self.track().selected_sound,
-            self.view.note_panel.is_none().then(|| {
+            (!self.in_cell_menu()).then(|| {
                 self.held_steps()
                     .fold(0, |steps, (step, _)| steps | 1 << step)
             }),
@@ -170,7 +171,7 @@ impl Control {
     }
 
     /// Whether `grab`'s edit goes on: nothing else changed the track's tree since its latest turn,
-    /// and what it is of is the same (`grabbing`). It ends once the panel closes or no held step
+    /// and what it is of is the same (`grabbing`). It ends once the menu closes or no held step
     /// is left, and goes stale once a step joins or leaves, or another change of the notes, GRID,
     /// the pattern or the track comes, so the next turn starts a new edit.
     fn goes_on(&self, grab: &Grab) -> bool {
@@ -207,10 +208,10 @@ impl Control {
         }
     }
 
-    /// The cells the NOTE strip or panel edits, each with where its notes lay before `grab`'s
-    /// first turn and where they lay when the step went down or the panel opened, and ROLL's pitch
-    /// then for the panel (S13). While the panel is open they are its cell, the step cursor's;
-    /// otherwise they are the held steps, by step.
+    /// The cells the NOTE strip or the cell's menu edits, each with where its notes lay before
+    /// `grab`'s first turn and where they lay when the step went down or the menu opened, and
+    /// ROLL's pitch then for the menu (S13). While the menu is open they are its cell, the step
+    /// cursor's; otherwise they are the held steps, by step.
     pub(super) fn edited(
         &self,
         grab: &Grab,
@@ -219,8 +220,8 @@ impl Control {
         Option<Chord>,
     ) {
         let mut cells = [None; STEPS as usize];
-        if let Some(panel) = self.view.note_panel {
-            cells[0] = Some((grab.cursor, panel.from));
+        if let Some(ContextMenu::Cell { from, .. }) = self.view.context_menu {
+            cells[0] = Some((grab.cursor, from));
             return (
                 cells,
                 self.cell_pitch()
@@ -238,22 +239,22 @@ impl Control {
         (cells, None)
     }
 
-    /// The keys of the notes an edited cell at `place` holds (`edited`): the NOTE panel's grid
-    /// step, or a held step's 480 ticks (S9, S10). The panel's grid step moves by the ticks NUDGE
-    /// had moved its notes before `grab`'s first turn (Groove S12).
+    /// The keys of the notes an edited cell at `place` holds (`edited`): the grid step of the
+    /// cell's menu, or a held step's 480 ticks (S9, S10). The menu's grid step moves by the ticks
+    /// NUDGE had moved its notes before `grab`'s first turn (Groove S12).
     fn edited_keys(&self, place: StepCursor, grab: &Grab) -> Range<Key> {
-        if let Some(panel) = self.view.note_panel {
+        if let Some(ContextMenu::Cell { nudge: ticks, .. }) = self.view.context_menu {
             let keys = grid_keys(place, self.grid(), self.project.signature);
             let bar_ticks = self.project.signature.bar_ticks();
             // No note lies before the pattern's first tick.
-            let nudge = |key: Key| nudged(key.bar, key.place, panel.nudge - grab.nudge, bar_ticks);
+            let nudge = |key: Key| nudged(key.bar, key.place, ticks - grab.nudge, bar_ticks);
             nudge(keys.start)..nudge(keys.end)
         } else {
             sixteenth(place, self.project.signature)
         }
     }
 
-    /// The edited notes as the strip and the panel show them: the selected sound's notes in each
+    /// The edited notes as the strip and the menu show them: the selected sound's notes in each
     /// edited cell's keys (`edited_keys`), of its pitch on ROLL (`edited`), before the edit's first
     /// turn (`grab`), as they are now (`grabbed`). None while there are none.
     pub(super) fn summary(&self, store: &Store<'_>) -> Option<Held> {
@@ -266,13 +267,13 @@ impl Control {
             let Some((place, from)) = *cell else {
                 continue;
             };
-            let (position, nudge) = match self.view.note_panel {
-                Some(panel) => (
+            let (position, nudge) = match self.view.context_menu {
+                Some(ContextMenu::Cell { nudge, .. }) => (
                     grid_index(place, grid, signature) as i32 + grab.position
                         - grid_index(from, grid, signature) as i32,
-                    panel.nudge,
+                    nudge,
                 ),
-                None => (self.positioned[step], self.nudged[step]),
+                _ => (self.positioned[step], self.nudged[step]),
             };
             let keys = self.edited_keys(place, &grab);
             for note in store
@@ -440,16 +441,16 @@ impl Control {
     /// and LENGTH from their values now. POSITION and PITCH hop over every grid step or semitone
     /// where an edited note would land on another note of its sound and pitch (`hop`, `taken`), so
     /// a moved note never deletes another (owner's choice of 2026-12-15). Every held place moves as
-    /// its notes do (`held`), so each stands for the ticks its notes moved to. The NOTE panel's
+    /// its notes do (`held`), so each stands for the ticks its notes moved to. The menu's
     /// cell moves with its notes too: POSITION moves the step cursor and, on ROLL, PITCH its row.
     /// CONDITION, RATCHET and SHAPE move each note one place a click, SHIFT too, stopping it at its
     /// own ends, 0 to 40, 1 to 8 and 0 to 2, as VELOCITY does; SHAPE moves none while every
     /// edited note has 1 hit (Groove S11). NUDGE moves the notes 10 ticks a click, 1 while SHIFT is
     /// held, through the pattern's ticks after POSITION's grid steps, stopping them where the
     /// earliest reaches the pattern's first tick or the latest its last, and hops over taken ticks
-    /// as POSITION does. It adds the ticks to each held step's count (`nudged`) or the panel's
-    /// (`NotePanel::nudge`) and moves each held place by them, never before tick 0, while the
-    /// panel's cell keeps its grid step (Groove S12). POSITION counts its grid steps for each held
+    /// as POSITION does. It adds the ticks to each held step's count (`nudged`) or the menu's
+    /// (`ContextMenu::Cell`) and moves each held place by them, never before tick 0, while the
+    /// menu's cell keeps its grid step (Groove S12). POSITION counts its grid steps for each held
     /// step apart (`positioned`), so a nudge leaves it as it is (Groove S13).
     pub(super) fn turn_held(
         &mut self,
@@ -488,11 +489,7 @@ impl Control {
             ),
             ItemKind::NotePosition => {
                 // A held step's last tick lies 479 on, maybe in the next bar.
-                let reach = if self.view.note_panel.is_some() {
-                    0
-                } else {
-                    479
-                };
+                let reach = if self.in_cell_menu() { 0 } else { 479 };
                 let bar_ticks = signature.bar_ticks();
                 let (first, last) = cells
                     .iter()
@@ -705,11 +702,13 @@ impl Control {
             }
         }
         match (kind, pitch) {
-            (ItemKind::NotePosition, _) if self.view.note_panel.is_some() => {
+            (ItemKind::NotePosition, _) if self.in_cell_menu() => {
                 self.view.steps = moved(grab.cursor, next.position, grid, signature);
             }
-            (ItemKind::NoteNudge, _) if let Some(panel) = &mut self.view.note_panel => {
-                panel.nudge += by;
+            (ItemKind::NoteNudge, _)
+                if let Some(ContextMenu::Cell { nudge, .. }) = &mut self.view.context_menu =>
+            {
+                *nudge += by;
             }
             (ItemKind::NotePosition | ItemKind::NoteNudge, _) => {
                 let (mut held, mut positioned, mut nudged_by) =

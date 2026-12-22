@@ -858,7 +858,7 @@ fn tapping_under_tempo_enters_no_note_and_leaves_the_metronome() {
 
     assert_eq!(rig.control.project.tempo, 24_000);
     assert_eq!(versions(&mut rig), []);
-    assert_eq!(rig.control.view.note_panel, None);
+    assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(rig.control.settings.get(METRONOME.id), 0);
     assert_eq!(rig.sent(), [message(0, 13_000, set_tempo(24_000))]);
 }

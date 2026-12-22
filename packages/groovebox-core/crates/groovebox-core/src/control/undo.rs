@@ -79,13 +79,13 @@ impl Control {
         })
     }
 
-    /// Whether something keeps the action going (S1): REC on, a held step, the open NOTE panel,
+    /// Whether something keeps the action going (S1): REC on, a held step, the open menu of a cell,
     /// the removal a length or signature change or a clear runs, an erase that runs or an erase's
     /// removal that waits (S11).
     pub(super) fn going(&self) -> bool {
         self.rec == Rec::On
             || self.held_steps().next().is_some()
-            || self.view.note_panel.is_some()
+            || self.in_cell_menu()
             || self.trim.is_some()
             || self.erases.iter().any(Option::is_some)
             || self.removals.peek().is_some()

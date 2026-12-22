@@ -1,6 +1,7 @@
 pub(crate) mod bars;
 pub mod buttons;
 mod clipboard;
+mod context_menu;
 mod draw;
 mod erase;
 mod held;
@@ -70,8 +71,7 @@ use lanes::Lane;
 use notes::{Notes, Plays, Source};
 use open::{Opening, ROOM, SavedFiles};
 use pages::{
-    ItemDef, ItemKind, KEYS, MENU, NOTE, NOTE_EXTRAS, PageDef, Pages, Picture, REPEAT_PAGE, TIMING,
-    pages,
+    ItemDef, ItemKind, KEYS, MENU, NOTE, PageDef, Pages, Picture, REPEAT_PAGE, TIMING, pages,
 };
 use problems::Problems;
 use projects::{ProjectCopy, ProjectList};
@@ -201,8 +201,8 @@ struct Focus {
     picker: Option<usize>,
     /// The question while one is open.
     question: Option<Question>,
-    /// The page and the item of the NOTE panel's cursor while the panel is open.
-    note_panel: Option<(bool, usize)>,
+    /// The line of the context menu's cursor while one is open.
+    menu: Option<usize>,
     /// The row under the cursor of SAMPLES or of the sample picker while it shows.
     samples: Option<samples::Row>,
     /// The row of POOL's cursor while POOL shows (S18).
@@ -351,7 +351,7 @@ pub struct Control {
     /// while REC was on, oldest first, until they are recorded; a full ring drops the step (S13).
     repeated: Ring<(u8, Note, u64, u64), SOUNDING>,
     /// The pattern the sequencers play, or start at PLAY: the current one, except while a held step
-    /// or the NOTE panel keeps the current one after a switch (S8).
+    /// or a cell's menu keeps the current one after a switch (S8).
     playing: u16,
     /// The pattern waiting to take over while playing.
     queued: Option<u16>,
@@ -378,14 +378,13 @@ pub struct Control {
     /// (Groove S13).
     positioned: [i32; STEPS as usize],
     nudged: [i32; STEPS as usize],
-    /// The held steps' notes, or the NOTE panel's, as the latest step that asked for a redraw left
+    /// The held steps' notes, or the cell's menu's, as the latest step that asked for a redraw left
     /// them, none while there are none (S13, `summary`).
     held_values: Option<Held>,
-    /// The edit of the NOTE strip or panel since its first turn, until a round finds that it no
-    /// longer goes on (`end_grab`) or memory runs short and it gives way with undo (`room`).
+    /// The edit of the NOTE strip or of the cell's menu since its first turn, until a round finds
+    /// that it no longer goes on (`end_grab`) or memory runs short and it gives way with undo
+    /// (`room`).
     grab: Option<Grab>,
-    /// Whether the NOTE strip and panel show their second page, the page used last (Groove S9).
-    extras_page: bool,
     /// The current pattern and the cell the cursor showed when CANCEL last went down, on which its
     /// tap acts (S11).
     cancel_at: (u16, StepCursor),
@@ -510,7 +509,6 @@ impl Control {
             nudged: [0; STEPS as usize],
             held_values: None,
             grab: None,
-            extras_page: false,
             cancel_at: (0, StepCursor { bar: 0, place: 0 }),
             copy_at: (0, StepCursor { bar: 0, place: 0 }),
             copying: None,
@@ -653,7 +651,7 @@ impl Control {
     /// only the jobs they drive change the library; from the reply that opens the project on, so
     /// that start-up, which lists the library page by page in another order, leaves it on the
     /// first row. While POOL shows, its cursor follows the current track's selection
-    /// (`follow_selection`). Unless a step is held or the NOTE panel is open the current pattern
+    /// (`follow_selection`). Unless a step is held or a cell's menu is open the current pattern
     /// follows the playing one while that is listed, else the waiting one (`follow_pattern`, S8,
     /// S20). Each slot that is not listed and that nothing names lets go of its trees after every
     /// event (`let_go`, S2). STEP's view is kept on the cursor's cell and lane (`keep_step_view`)
@@ -666,7 +664,7 @@ impl Control {
     /// it holds them already (`waveform`), it works out which steps of the page and bar the step
     /// buttons show (`shown_bar`) start a note of the selected sound (`step_notes`) and it notes
     /// how much of the note memory is in use (`note_memory`). When it returns true it also notes
-    /// the held steps' or the NOTE panel's notes as the strip shows them (`held_values`), while
+    /// the held steps' or the cell's menu's notes as the strip shows them (`held_values`), while
     /// STEP shows what the cells of the shown lanes hold and while ROLL shows the colour of each
     /// pixel of its shown rows (`shown_notes`): every note of the current track, those of the
     /// other sounds first and the selected sound's on top, each from the pixel of its start to the
@@ -988,10 +986,7 @@ impl Control {
                 item: self.cursor(paged).item,
                 picker: self.view.picker.map(|(_, highlight)| highlight.item),
                 question: self.view.question,
-                note_panel: self
-                    .view
-                    .note_panel
-                    .map(|panel| (self.extras_page, panel.item)),
+                menu: self.view.menu_cursor().map(|cursor| cursor.item),
                 samples: match self.view.picker {
                     Some((Picker::Sample(_), _)) => self.view.sample_picker.on,
                     _ => self
@@ -1559,7 +1554,7 @@ impl Control {
                     && self.view.question.is_none()
                     && let Some(item) = self.reach(encoder)
                 {
-                    if self.note_items().contains(&item) {
+                    if NOTE.contains(&item) {
                         self.turn_held(item.kind, i32::from(clicks), sample, versions, store);
                     } else {
                         self.change(item, i32::from(clicks), sample, messages);
@@ -1591,7 +1586,7 @@ impl Control {
     /// A hit from `source`. In PADS mode it hits `pad`: it plays the pad's sound at its own pitch,
     /// C4 for a synth, where it sounds unchanged, and its Root note for a sample sound, where it
     /// sounds as recorded (S2), and selects the pad and its sound unless a picker, a question or
-    /// the NOTE panel is open, as a new selection would change what it is for, or a step is held;
+    /// a context menu is open, as a new selection would change what it is for, or a step is held;
     /// a selected pad lands POOL's cursor (`land_on_selection`). While CANCEL or COPY decides what
     /// a pad does (`holder`) it only points: it plays, selects, records and lands nothing and sets
     /// no last key, and it uses the held buttons, so their release is no tap. Under CANCEL while
@@ -1604,10 +1599,10 @@ impl Control {
     /// chord `key`: that becomes the last key played, and it plays the selected sound at each of
     /// its pitches, a `NoteOn` for each by the IDs `Notes::start` gives (S6). With no sound it
     /// plays nothing, and neither does a source that has a note on already. Its note plays the
-    /// sound's `note_engine`. With a step held and no picker, question or NOTE panel open, what
+    /// sound's `note_engine`. With a step held and no picker, question or context menu open, what
     /// sounds also goes in or out of each held step's notes (`toggle_held`, S15), and that uses the
     /// held buttons, a MIDI note too; otherwise its note records what it plays while REC is on
-    /// (`take`, S9). With no picker, question or NOTE panel open and no step held, while a shape is
+    /// (`take`, S9). With none of those open and no step held, while a shape is
     /// being stored (`shaping`) a pad is a key as in KEYS mode, in PADS mode too, where it selects
     /// nothing and the track stays in PADS mode: it plays its key's note alone, which joins the keys
     /// unless the shape would grow too wide or too full (`Chord::with`, S15), and past B8 it does
@@ -1669,7 +1664,7 @@ impl Control {
         }
         let open = self.view.picker.is_some()
             || self.view.question.is_some()
-            || self.view.note_panel.is_some();
+            || self.view.context_menu.is_some();
         let held = holder == Some(Holder::Steps);
         let selecting = !open && !held;
         let mut mode = self.track().mode;
@@ -2052,23 +2047,25 @@ impl Control {
     ///   not, and the current track stays (`ask_clear`, S6). While COPY decides they copy that
     ///   track, unless a pad or an arrow decided first, and the current track stays (`copy`,
     ///   `copying`, S4).
-    /// - SHIFT + OK, SHIFT + STOP, SHIFT + REC and SHIFT + an encoder push do nothing. SHIFT +
-    ///   REPEAT keeps the repeats of the hits running while both stay held (`keeping`, S14), and
-    ///   does nothing else; with a picker, a question or the NOTE panel open it keeps nothing
-    ///   (S3). SHIFT + a step switches to its pattern at the step's press, at once
-    ///   while stopped and at the end of the playing pattern while playing (`switch_pattern`, S1,
-    ///   S2), and does nothing with a step held, while CANCEL or COPY decides what a pad does
-    ///   (`holder`), once the waiting switch is set (`switch_set`) or past the list's end, though a
-    ///   step under MENU or PAGE still shows its screen or page.
+    /// - SHIFT + OK opens the context menu of what the cursor is on (`menu_target`). It does
+    ///   nothing where that has none, with a picker, a question or a context menu open or while
+    ///   MENU, PAGE or TEMPO is held, as OK taps the tempo under TEMPO. SHIFT + STOP, SHIFT + REC
+    ///   and SHIFT + an encoder push do nothing. SHIFT + REPEAT keeps the repeats of the hits
+    ///   running while both stay held (`keeping`, S14), and does nothing else; with a picker, a
+    ///   question or a context menu open it keeps nothing (S3). SHIFT + a step switches to its
+    ///   pattern at the step's press, at once while stopped and at the end of the playing pattern
+    ///   while playing (`switch_pattern`, S1, S2), and does nothing with a step held, while CANCEL
+    ///   or COPY decides what a pad does (`holder`), once the waiting switch is set (`switch_set`)
+    ///   or past the list's end, though a step under MENU or PAGE still shows its screen or page.
     /// - A step pressed while CANCEL or COPY decides what a pad does (`holder`) does nothing at its
     ///   press or its release either, though under MENU or PAGE it still shows its screen or page.
     ///   CANCEL or COPY pressed while another of them or a held step decides what a pad does never
     ///   decides one itself (`mark_under_hold`), but its tap acts as usual.
     /// - SHIFT + CANCEL undoes or redoes the last action on the notes (`undo`) on every screen, and
-    ///   does nothing with the NOTE panel open or a step held (S3). With a picker or a question
+    ///   does nothing with a context menu open or a step held (S3). With a picker or a question
     ///   open it is CANCEL there, and under MENU or PAGE it is taken.
     /// - SHIFT + COPY pastes the clipboard at the cursor (`shift_copy`) on every screen,
-    ///   and does nothing with a step held (S16). With a picker, a question or the NOTE panel open,
+    ///   and does nothing with a step held (S16). With a picker, a question or a context menu open,
     ///   or under MENU or PAGE, it is taken as COPY is.
     /// - PADS/KEYS held + up or down moves the octave in KEYS mode, stopping at C0 and C8, and in
     ///   PADS mode does nothing. PADS/KEYS held + left or right does nothing. Each arrow under
@@ -2113,20 +2110,20 @@ impl Control {
     /// (S9) or one pattern alone is listed, each keeping its undo unless it asked "Can't undo.". On
     /// the problems of an opening it only closes the box.
     /// The arrows, - and + are taken too, and the other controls act as with a picker open. While
-    /// the NOTE panel is open the controls act as with a picker open, but the arrows, - and + move
-    /// its cursor and change its item (`nudge`). They do so with SHIFT held too, though not under
+    /// a context menu is open the controls act as with a picker open, but the arrows, - and + move
+    /// its cursor and change its line (`nudge`). They do so with SHIFT held too, though not under
     /// PADS/KEYS, which takes them. OK is taken. SHIFT + CANCEL does nothing. SHIFT + PLAY acts. A
-    /// tap of CANCEL closes the panel (`release`, S12). Opening, closing and flipping it take the
-    /// held arrows, - and + (`end_held_repeats`). While the NOTE strip shows for held steps or the
-    /// NOTE panel is open, PAGE flips their page (`extras_page`) and is taken, so no tiles show and
-    /// steps pressed meanwhile join the held ones (Groove S9, S10).
+    /// tap of CANCEL closes the menu (`release`, S12). Opening and closing it take the arrows, -
+    /// and + that are held (`end_held_repeats`). While the NOTE strip shows for held steps PAGE is
+    /// taken, so no tiles show and steps pressed meanwhile join the held ones.
     ///
     /// Otherwise the arrows, - and + nudge (`nudge`), OK taps the tempo (`tap_tempo`, S10) while
-    /// TEMPO is held, whatever the screen, and else uses the item under the cursor, or acts on
+    /// TEMPO is held, whatever the screen, else opens the context menu of what the cursor is on as
+    /// SHIFT + OK does, and where that has none uses the item under the cursor, or acts on
     /// SAMPLES' row (`ok_in_samples`), POOL's (`ok_in_pool`) or the Patterns page's
-    /// (`ok_in_patterns`), or on STEP and ROLL enters a note in the cursor's cell where none starts
-    /// and opens the NOTE panel where some do (`ok_on_cell`, S10, S11), and an encoder push the
-    /// item its encoder holds. The ROLL button shows ROLL (`show`), as MENU + 2 does. PLAY and
+    /// (`ok_in_patterns`), or on STEP and ROLL enters a note at the start of the cursor's cell, of
+    /// the row's pitch on ROLL (`enter_note`, S10, S11), and an encoder push uses the item its
+    /// encoder holds. The ROLL button shows ROLL (`show`), as MENU + 2 does. PLAY and
     /// SHIFT + PLAY start or jump (`play`), STOP stops (`stop`) and REC arms, disarms or drops in
     /// and out (`press_rec`), also while MENU or PAGE is held. A step and TEMPO act when they are
     /// let go (`release`), a step on the bar and sixteenth it showed at its press (`pressed`, S16),
@@ -2159,11 +2156,11 @@ impl Control {
         let overlay = self.overlay();
         let picker = self.view.picker.is_some();
         let question = self.view.question.is_some();
-        let panel = self.view.note_panel.is_some();
-        // With a picker, a question or the NOTE panel open REPEAT's press is taken and keeps
+        let menu = self.view.context_menu.is_some();
+        // With a picker, a question or a context menu open REPEAT's press is taken and keeps
         // nothing, under SHIFT too (S3).
         if button == Button::Repeat {
-            self.keep_press = self.buttons.is_held(Button::Shift) && !picker && !question && !panel;
+            self.keep_press = self.buttons.is_held(Button::Shift) && !picker && !question && !menu;
         }
         let pads_keys = self.buttons.first_held(&[Button::PadsKeys]).is_some();
         match button {
@@ -2207,8 +2204,18 @@ impl Control {
                 if self.buttons.is_held(Button::Shift) =>
             {
                 self.buttons.take(button);
+                if button == Button::Ok
+                    && overlay.is_none()
+                    && !picker
+                    && !question
+                    && !menu
+                    && self.buttons.first_held(&[Button::Tempo]).is_none()
+                    && let Some(target) = self.menu_target(sample, store)
+                {
+                    self.open_context_menu(target, sample, messages);
+                }
             }
-            // With the panel open or a step held, the action it would undo is still going (S3).
+            // With a menu open or a step held, the action it would undo is still going (S3).
             Button::Cancel
                 if !picker
                     && !question
@@ -2216,7 +2223,7 @@ impl Control {
                     && self.buttons.is_held(Button::Shift) =>
             {
                 self.buttons.take(button);
-                if !panel && self.held_steps().next().is_none() {
+                if !menu && self.held_steps().next().is_none() {
                     self.undo(sample, messages, versions, store);
                 }
             }
@@ -2228,7 +2235,7 @@ impl Control {
             | Button::Plus
                 if question
                     || picker && self.buttons.is_held(Button::Shift)
-                    || (picker || panel) && self.buttons.is_held(Button::PadsKeys) =>
+                    || (picker || menu) && self.buttons.is_held(Button::PadsKeys) =>
             {
                 self.buttons.take(button);
             }
@@ -2238,7 +2245,7 @@ impl Control {
             | Button::Right
             | Button::Minus
             | Button::Plus
-                if picker || panel =>
+                if picker || menu =>
             {
                 self.nudge(button, sample, messages, versions, store);
             }
@@ -2526,19 +2533,9 @@ impl Control {
                     .expect("the sound picker belongs to the selected pad");
                 self.project.put(pad, sound);
             }
-            Button::Ok if panel => self.buttons.take(button),
-            // While the NOTE strip shows for held steps or the panel is open, PAGE flips their
-            // page and shows no tiles (Groove S9, S10).
-            Button::Page
-                if overlay == Some(button) && self.encoder_items() == self.note_items() =>
-            {
-                self.buttons.take(button);
-                self.extras_page = !self.extras_page;
-                // On the strip - and + nudge on either page, so their repeats may go on.
-                if panel {
-                    self.end_held_repeats();
-                }
-            }
+            Button::Ok if menu => self.buttons.take(button),
+            // While the NOTE strip shows for held steps PAGE shows no tiles.
+            Button::Page if self.encoder_items() == NOTE => self.buttons.take(button),
             Button::T1
             | Button::T2
             | Button::T3
@@ -2552,7 +2549,7 @@ impl Control {
             | Button::Repeat
             | Button::Step(_)
             | Button::Push(_)
-                if picker || question || panel =>
+                if picker || question || menu =>
             {
                 self.buttons.take(button);
             }
@@ -2652,6 +2649,9 @@ impl Control {
             Button::Ok if self.buttons.first_held(&[Button::Tempo]).is_some() => {
                 self.tap_tempo(sample, messages);
             }
+            Button::Ok if let Some(target) = self.menu_target(sample, store) => {
+                self.open_context_menu(target, sample, messages);
+            }
             Button::Ok if self.view.screen == Screen::Samples => {
                 self.ok_in_samples(sample, messages);
             }
@@ -2663,7 +2663,13 @@ impl Control {
                 self.ok_in_patterns(sample, messages, versions, store);
             }
             Button::Ok if matches!(self.view.screen, Screen::Step | Screen::Roll) => {
-                self.ok_on_cell(sample, versions, store);
+                self.enter_note(
+                    self.cursor_at(sample),
+                    self.cell_pitch(),
+                    sample,
+                    versions,
+                    store,
+                );
             }
             Button::Ok => {
                 let screen = self.view.screen;
@@ -2732,12 +2738,11 @@ impl Control {
     /// keeping that bar. STEP's up and down select the sound of the lane a lane above or below,
     /// SHIFT 12 lanes, stopping at the first and last, as a hit of a pad selects it or as POOL
     /// selects a sound (S9). ROLL's move its pitch a semitone up or down, SHIFT 12, stopping at G9
-    /// and C-1. In the NOTE panel up and down move its cursor one item, stopping at the first and
-    /// the last item of its page (Groove S10), and - and + change the item under it by a click
-    /// (`turn_held`), a fine one while SHIFT is held; SHIFT + up or down, left and right do
-    /// nothing there, as on a page of one column (S12). Outside the picker and the NOTE panel,
-    /// while COPY decides what a pad does (`holder`), the arrows move no cursor and grow a region
-    /// to copy (`grow_region`).
+    /// and C-1. In a context menu up and down move its cursor one line, stopping at the first and
+    /// the last, and - and + change the value on its line by a click (`turn_held`), a fine one
+    /// while SHIFT is held; SHIFT + up or down, left and right do nothing there, as on a page of
+    /// one column (S12). Outside the picker and the context menu, while COPY decides what a pad
+    /// does (`holder`), the arrows move no cursor and grow a region to copy (`grow_region`).
     /// On the Patterns page they move its cursor as on POOL (`move_in_patterns`, S7), and on
     /// PROJECT too (`move_in_projects`, S4). While the NOTE strip shows for held steps, - and +
     /// nudge their notes instead, on every screen (`turn_held`, Groove S12).
@@ -2750,30 +2755,25 @@ impl Control {
         store: &mut Store<'_>,
     ) {
         let shift = self.buttons.is_held(Button::Shift);
-        let items = self.note_items();
-        if let Some(panel) = &mut self.view.note_panel {
+        if let Some((menu, Cursor { item: line, .. })) =
+            self.view.context_menu.zip(self.view.menu_cursor())
+        {
             match button {
                 Button::Up | Button::Down if shift => {}
-                Button::Up => panel.item = panel.item.saturating_sub(1),
-                Button::Down => panel.item = (panel.item + 1).min(items.len() - 1),
-                Button::Minus | Button::Plus => {
-                    // The panel's item, read before `turn_held` borrows the whole control part.
-                    let kind = items[panel.item].kind;
-                    self.turn_held(
-                        kind,
-                        if button == Button::Plus { 1 } else { -1 },
-                        sample,
-                        versions,
-                        store,
-                    );
-                }
+                Button::Up => self.view.move_in_menu(line.saturating_sub(1)),
+                Button::Down => self.view.move_in_menu((line + 1).min(menu.lines() - 1)),
+                Button::Minus | Button::Plus => self.turn_held(
+                    menu.values()[line].kind,
+                    if button == Button::Plus { 1 } else { -1 },
+                    sample,
+                    versions,
+                    store,
+                ),
                 _ => {}
             }
             return;
         }
-        if matches!(button, Button::Minus | Button::Plus)
-            && self.encoder_items() == self.note_items()
-        {
+        if matches!(button, Button::Minus | Button::Plus) && self.encoder_items() == NOTE {
             self.turn_held(
                 ItemKind::NoteNudge,
                 if button == Button::Plus { 1 } else { -1 },
@@ -3321,8 +3321,8 @@ impl Control {
         );
     }
 
-    /// The item that encoder `encoder` holds on the page the encoders use, with the NOTE panel's
-    /// cursor put on it while the panel is open (S12), and otherwise that page's cursor where the
+    /// The item that encoder `encoder` holds on the page the encoders use, with the context menu's
+    /// cursor put on it while one is open (S12), and otherwise that page's cursor where the
     /// screen shows that page: under TEMPO only on the Timing page, under PADS/KEYS only on the
     /// Keys page and under REPEAT only on the Repeat page, as elsewhere the item is not there to
     /// move to (S5, S12, S18). None when the encoder holds nothing there.
@@ -3332,8 +3332,8 @@ impl Control {
             .iter()
             .position(|item| item.encoder == Some(encoder))?;
         let screen = self.view.screen.paged();
-        if let Some(panel) = &mut self.view.note_panel {
-            panel.item = item;
+        if self.view.context_menu.is_some() {
+            self.view.move_in_menu(item);
         } else if items == self.items(screen) {
             self.move_cursor(screen, item);
         }
@@ -3341,12 +3341,11 @@ impl Control {
     }
 
     /// The items of the page the encoders use, of which each encoder holds the one that names it:
-    /// the NOTE panel's while it is open, and otherwise on every screen Timing's while TEMPO is
+    /// the context menu's while one is open, and otherwise on every screen Timing's while TEMPO is
     /// held, the Keys page's while PADS/KEYS is held, the Repeat page's while REPEAT is held and
-    /// the NOTE strip's while steps are held (`held_steps`), the first of them pressed counting,
-    /// unless a picker or a question is open (S5, S12, S18), the NOTE panel's and strip's on the
-    /// page they show (`note_items`). A screen that uses SOUND's page, as STEP does, has none
-    /// while the selected pad is empty.
+    /// the NOTE strip's, which are the cell's menu's, while steps are held (`held_steps`), the
+    /// first of them pressed counting, unless a picker or a question is open (S5, S12, S18). A
+    /// screen that uses SOUND's page, as STEP does, has none while the selected pad is empty.
     fn encoder_items(&self) -> &'static [ItemDef] {
         let screen = self.view.screen;
         // The slots past the held steps repeat TEMPO.
@@ -3358,22 +3357,13 @@ impl Control {
         }
         let open = self.view.picker.is_some() || self.view.question.is_some();
         match self.buttons.first_held(&counted) {
-            _ if self.view.note_panel.is_some() => self.note_items(),
+            _ if let Some(menu) = self.view.context_menu => menu.values(),
             Some(Button::Tempo) if !open => TIMING.items,
             Some(Button::PadsKeys) if !open => KEYS.items,
             Some(Button::Repeat) if !open => REPEAT_PAGE.items,
-            Some(Button::Step(_)) if !open => self.note_items(),
+            Some(Button::Step(_)) if !open => &NOTE,
             _ if screen.paged() != screen && self.track().selected_sound.is_none() => &[],
             _ => self.items(screen.paged()),
-        }
-    }
-
-    /// The NOTE strip's and panel's items on the page they show (`extras_page`).
-    fn note_items(&self) -> &'static [ItemDef; 4] {
-        if self.extras_page {
-            &NOTE_EXTRAS
-        } else {
-            &NOTE
         }
     }
 
@@ -3760,11 +3750,11 @@ impl Control {
     /// The bar the step buttons show at `sample`, as their lights, their taps and the header's
     /// first bar number use it (S16): while following and playing the bar playing then, or the
     /// pattern's last bar while a bar past a new shorter length plays out; otherwise, and while
-    /// the NOTE panel is open (S11), the cursor's.
+    /// a cell's menu is open (S11), the cursor's.
     fn shown_bar(&self, sample: u64) -> u16 {
         self.player
             .at(sample)
-            .filter(|_| self.view.following && self.view.note_panel.is_none())
+            .filter(|_| self.view.following && !self.in_cell_menu())
             .map_or(self.view.steps.bar, |(bar, _)| {
                 bar.min(self.project.patterns[usize::from(self.project.pattern)].bars - 1)
             })
@@ -3804,7 +3794,7 @@ impl Control {
     /// enters or removes notes (`tap_step`), a tap of TEMPO turns the metronome on or off and a tap
     /// of REPEAT switches the current track's REPEAT, also while MENU or PAGE is held, and REPEAT
     /// going up then ends the held repeats where hits no longer repeat (`repeat_off`, S4). A tap of
-    /// CANCEL closes the NOTE panel, the cursor staying on its cell (S12), closes the picker
+    /// CANCEL closes the context menu, the cursor staying where it is (S12), closes the picker
     /// without choosing, answers the question no or, on SAMPLES and in the sample picker, goes up
     /// (`cancel_in_samples`) and on STEP and ROLL removes the notes of the cell the cursor showed
     /// at its press (`remove_notes`). CANCEL going up ends every erase (`end_erases`, S9). COPY
@@ -3844,8 +3834,8 @@ impl Control {
                 sample,
                 messages,
             ),
-            (Button::Cancel, Release::Tap) if self.view.note_panel.is_some() => {
-                self.view.note_panel = None;
+            (Button::Cancel, Release::Tap) if self.view.context_menu.is_some() => {
+                self.view.context_menu = None;
                 self.end_held_repeats();
             }
             (Button::Cancel, Release::Tap)
@@ -3910,8 +3900,8 @@ impl Control {
 
     /// Takes every held arrow, - and +, so they stop repeating and act again only after a new
     /// press. Their repeats would otherwise carry on into what changed under them: the tiles of a
-    /// counted MENU or PAGE, the sound picker as it opens or closes, the NOTE panel as it opens,
-    /// closes or flips and the cursor as COPY lets go of the region its arrows grew.
+    /// counted MENU or PAGE, the sound picker as it opens or closes, a context menu as it opens or
+    /// closes and the cursor as COPY lets go of the region its arrows grew.
     fn end_held_repeats(&mut self) {
         for held in REPEATING {
             self.buttons.take(held);

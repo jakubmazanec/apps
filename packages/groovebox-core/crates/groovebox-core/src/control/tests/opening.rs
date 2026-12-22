@@ -1183,8 +1183,8 @@ fn ok_or_cancel_closes_the_box() {
 
         assert_eq!(rig.control.view.question, None);
         assert_eq!(said(&rig), None);
-        // OK on the cell of a note would open the NOTE panel, and CANCEL would remove the note.
-        assert!(rig.control.view.note_panel.is_none());
+        // OK on the cell of a note would open its context menu, and CANCEL would remove the note.
+        assert!(rig.control.view.context_menu.is_none());
         assert_eq!(rig.control.project.patterns[0].notes, 1);
     }
 }

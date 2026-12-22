@@ -4,7 +4,7 @@
 use super::Control;
 use super::clipboard::key_at;
 use super::step_view::grid_step;
-use super::view::{NotePanel, Screen, StepCursor};
+use super::view::{Screen, StepCursor};
 use crate::budget;
 use crate::extras::Extras;
 use crate::keys::Chord;
@@ -68,41 +68,6 @@ impl Control {
         ) {
             self.enter_note(place, None, sample, versions, store);
         }
-    }
-
-    /// OK on the cursor's cell of STEP or ROLL: where the selected sound has no note starting in
-    /// the cell, the cursor's grid step, of the row's pitch on ROLL, a note goes in at the cell's
-    /// start (`enter_note`). Where it has, the NOTE panel opens on Pitch, the step cursor takes the
-    /// cell as shown, following stops and the held arrows, - and + stop repeating (S11).
-    pub(super) fn ok_on_cell(
-        &mut self,
-        sample: u64,
-        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
-        store: &mut Store<'_>,
-    ) {
-        let Some(sound) = self.selected() else {
-            return;
-        };
-        let place = self.cursor_at(sample);
-        let pitch = self.cell_pitch();
-        let keys = grid_keys(place, self.grid(), self.project.signature);
-        if store
-            .reader()
-            .notes(self.track_tree(), keys.start)
-            .take_while(|note| keys.contains(&note.key()))
-            .any(|note| is_of(&note, sound.number, pitch))
-        {
-            self.view.steps = place;
-            self.view.following = false;
-            self.view.note_panel = Some(NotePanel {
-                item: 0,
-                from: place,
-                nudge: 0,
-            });
-            self.end_held_repeats();
-            return;
-        }
-        self.enter_note(place, pitch, sample, versions, store);
     }
 
     /// The pitch a cell is of: ROLL's row, and none on STEP, where a cell holds every pitch.
