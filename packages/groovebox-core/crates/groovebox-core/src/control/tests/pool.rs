@@ -21,7 +21,7 @@ use crate::ui::text;
 use crate::ui::tiles::{PadTile, draw_pad_tiles};
 use std::format;
 use std::string::String;
-use view::{Cursor, Picker, Question};
+use view::{Cursor, Question};
 
 /// POOL on T1 in PADS mode with `sound` in the header: Remove unused and then `rows`, with the
 /// cursor where POOL's view has it, and the library meter above an empty strip.
@@ -684,7 +684,7 @@ fn every_pad_hit_and_track_button_lands_a_parked_cursor_on_the_selection() {
 }
 
 #[test]
-fn ok_on_a_sound_opens_its_delete_picker() {
+fn ok_on_a_sound_opens_its_menu() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     let [syn_1, ..] = four_synths(&mut rig);
@@ -694,30 +694,20 @@ fn ok_on_a_sound_opens_its_delete_picker() {
     rig.step(30);
 
     assert_eq!(
-        rig.control.view.picker,
-        Some((Picker::DeleteSound(syn_1), Cursor { item: 0, scroll: 0 }))
+        rig.control.view.context_menu,
+        Some(ContextMenu::Sound(syn_1))
     );
+    assert_eq!(rig.control.view.picker, None);
     assert!(shows(
         &rig.control,
-        &drawn(
-            &[
-                ("Pool", ACCENT),
-                ("T1", TEXT),
-                ("Syn 1", TEXT),
-                ("Pads", DIM)
-            ],
-            None,
-            |screen| {
-                draw_rows(screen, 17, 16, &[row("Delete", None)], 0, Some(0), 0);
-            },
-            &[None; 4],
-        )
+        &with_menu(pool(&rig, ("Syn 1", TEXT), &four_rows()), &["Delete"], 0)
     ));
 
     rig.tap(40, Button::Cancel);
     rig.step(50);
 
-    assert_eq!(rig.control.view.picker, None);
+    assert_eq!(rig.control.view.context_menu, None);
+    assert_eq!(rig.control.view.pool.cursor.item, 1);
     assert!(shows(
         &rig.control,
         &pool(&rig, ("Syn 1", TEXT), &four_rows())
@@ -725,7 +715,7 @@ fn ok_on_a_sound_opens_its_delete_picker() {
 }
 
 #[test]
-fn a_hit_while_pools_picker_is_open_moves_nothing() {
+fn a_hit_while_pools_menu_is_open_moves_nothing() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     let [syn_1, syn_2, ..] = four_synths(&mut rig);
@@ -757,8 +747,8 @@ fn a_hit_while_pools_picker_is_open_moves_nothing() {
     assert_eq!(rig.track().selected_sound, Some(syn_1));
     assert_eq!(rig.control.view.pool.cursor.item, 1);
     assert_eq!(
-        rig.control.view.picker,
-        Some((Picker::DeleteSound(syn_1), Cursor { item: 0, scroll: 0 }))
+        rig.control.view.context_menu,
+        Some(ContextMenu::Sound(syn_1))
     );
 }
 

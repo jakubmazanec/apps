@@ -63,6 +63,7 @@ use crate::ui::tiles::{Tile, TileState};
 use bars::{Change, Cut, LENGTHS, Trim};
 use buttons::{Buttons, REPEATING, Release};
 use clipboard::{Clipboard, Clipped, Copying, Paste, SoundSet, Sounds};
+use context_menu::ContextMenu;
 use core::cell::Cell;
 use core::ops::ControlFlow;
 use erase::Erasing;
@@ -121,26 +122,6 @@ enum Entry<'a> {
     SampleEngine,
     /// Switches the selected sound to the synth.
     SynthEngine,
-    /// Asks whether to delete this file of the library.
-    Delete(FileId),
-    /// Asks whether to delete this sound of the pool.
-    DeleteSound(SoundNumber),
-    /// Switches to the pattern in this slot as SHIFT + its step does (S9).
-    SwitchPattern(u16),
-    /// Copies the pattern in this slot.
-    CopyPattern(u16),
-    /// Pastes on the pattern in this slot.
-    PastePattern(u16),
-    /// Clears the pattern in this slot.
-    ClearPattern(u16),
-    /// Deletes the pattern in this slot.
-    DeletePattern(u16),
-    /// Opens the project with this number.
-    OpenProject(u32),
-    /// Copies the project with this number.
-    CopyProject(u32),
-    /// Deletes the project with this number.
-    DeleteProject(u32),
     /// Changes the current pattern's length or the signature, asking first when notes no longer
     /// fit (S12).
     Change(Change),
@@ -2075,9 +2056,9 @@ impl Control {
     ///   of T1 to T4 or CANCEL and a screen or page shown end that wait too (`end_wait`, S15).
     ///
     /// While a picker is open the controls act on it. The arrows, - and + move its highlight
-    /// (`nudge`), OK chooses the highlighted row and closes it, Delete opening its question and New
-    /// sample the sample picker, and a tap of CANCEL closes it (`release`). In the Engine picker
-    /// the sound's own engine changes nothing (S9); Synth gives the sound the synth's defaults and
+    /// (`nudge`), OK chooses the highlighted row and closes it, New sample opening the sample
+    /// picker, and a tap of CANCEL closes it (`release`). In the Engine picker the sound's own
+    /// engine changes nothing (S9); Synth gives the sound the synth's defaults and
     /// keeps its chain, and Sample opens the sample picker, so the sound switches only once a file
     /// is chosen there. In the sample picker OK and CANCEL act as on SAMPLES (`ok_in_samples`,
     /// `cancel_in_samples`). PLAY, STOP, REC and SHIFT + T1 to T4 act as usual. T1 to T4, MENU,
@@ -2090,14 +2071,9 @@ impl Control {
     /// (`end_held_repeats`). In the Length and Signature pickers the current value changes nothing,
     /// and another applies at once (`reshape`) unless it no longer fits some notes (`doomed`),
     /// which opens the Delete notes question (S12), "Can't undo." first when its undo would hold
-    /// more than `UNDO_BLOCKS` or more than the free blocks less `RESERVE` (`undo_cost`, S9). In a
-    /// pattern's picker Switch acts as SHIFT + the pattern's step (`switch_pattern`), and does
-    /// nothing with a step held or once the waiting switch is set (`may_switch`, S9, S10); Copy
-    /// copies the pattern (`copy_pattern`, S11), also with a step held; Paste pastes onto it
-    /// (`paste_pattern`, S12), Clear asks to clear it and Delete to delete it (`ask_pattern`, S13,
-    /// S14), none of which acts with a step held (S10); Clear asks nothing of a pattern with no
-    /// notes and Delete nothing while one pattern alone is listed. In the Type picker the slot's
-    /// own effect changes nothing, and another clears the slot and starts it at its defaults (S15).
+    /// more than `UNDO_BLOCKS` or more than the free blocks less `RESERVE` (`undo_cost`, S9). In
+    /// the Type picker the slot's own effect changes nothing, and another clears the slot and
+    /// starts it at its defaults (S15).
     /// While a question is open only OK and a tap of CANCEL answer it. OK on SAMPLES' DELETE
     /// deletes the file (`delete_file`) unless the import replaces a file; on POOL's DELETE it
     /// deletes the sound (`delete_sound`) and moves the cursor to the row above (S16); on Remove
@@ -2112,16 +2088,18 @@ impl Control {
     /// The arrows, - and + are taken too, and the other controls act as with a picker open. While
     /// a context menu is open the controls act as with a picker open, but the arrows, - and + move
     /// its cursor and change its line (`nudge`). They do so with SHIFT held too, though not under
-    /// PADS/KEYS, which takes them. OK is taken. SHIFT + CANCEL does nothing. SHIFT + PLAY acts. A
-    /// tap of CANCEL closes the menu (`release`, S12). Opening and closing it take the arrows, -
-    /// and + that are held (`end_held_repeats`). While the NOTE strip shows for held steps PAGE is
-    /// taken, so no tiles show and steps pressed meanwhile join the held ones.
+    /// PADS/KEYS, which takes them. OK on an action's line closes the menu and runs the action
+    /// (`run_action`), and on a value's line is taken. SHIFT + CANCEL does nothing. SHIFT + PLAY
+    /// acts in a cell's menu and is taken in a row's. A tap of CANCEL closes the menu (`release`,
+    /// S12). Opening and closing it take the arrows, - and + that are held (`end_held_repeats`).
+    /// While the NOTE strip shows for held steps PAGE is taken, so no tiles show and steps pressed
+    /// meanwhile join the held ones.
     ///
     /// Otherwise the arrows, - and + nudge (`nudge`), OK taps the tempo (`tap_tempo`, S10) while
     /// TEMPO is held, whatever the screen, else opens the context menu of what the cursor is on as
     /// SHIFT + OK does, and where that has none uses the item under the cursor, or acts on
     /// SAMPLES' row (`ok_in_samples`), POOL's (`ok_in_pool`) or the Patterns page's
-    /// (`ok_in_patterns`), or on STEP and ROLL enters a note at the start of the cursor's cell, of
+    /// (`new_pattern`), or on STEP and ROLL enters a note at the start of the cursor's cell, of
     /// the row's pitch on ROLL (`enter_note`, S10, S11), and an encoder push uses the item its
     /// encoder holds. The ROLL button shows ROLL (`show`), as MENU + 2 does. PLAY and
     /// SHIFT + PLAY start or jump (`play`), STOP stops (`stop`) and REC arms, disarms or drops in
@@ -2368,72 +2346,6 @@ impl Control {
                 self.view.picker = None;
                 self.end_held_repeats();
                 let sound = match self.entry(open, highlight.item) {
-                    Entry::Delete(file) => {
-                        self.view.question = Some(Question::DeleteFile(file));
-                        return;
-                    }
-                    Entry::DeleteSound(sound) => {
-                        self.view.question = Some(Question::DeleteSound(sound));
-                        return;
-                    }
-                    Entry::SwitchPattern(slot) => {
-                        if self.may_switch(sample) {
-                            self.stand_in = false;
-                            self.switch_pattern(slot, sample, messages, versions, store);
-                        }
-                        return;
-                    }
-                    Entry::CopyPattern(slot) => {
-                        self.copy_pattern(slot, store);
-                        return;
-                    }
-                    Entry::PastePattern(slot) => {
-                        if self.held_steps().next().is_none() {
-                            self.paste_pattern(slot, sample, store);
-                        }
-                        return;
-                    }
-                    Entry::ClearPattern(slot) => {
-                        if self.held_steps().next().is_none()
-                            && self.project.patterns[usize::from(slot)].notes != 0
-                        {
-                            self.ask_pattern(PatternAction::Clear, slot, store);
-                        }
-                        return;
-                    }
-                    Entry::DeletePattern(slot) => {
-                        if self.held_steps().next().is_none() && self.project.list.len() > 1 {
-                            self.ask_pattern(PatternAction::Delete, slot, store);
-                        }
-                        return;
-                    }
-                    Entry::OpenProject(number) => {
-                        if !self.busy()
-                            && number != self.project_number
-                            && self.projects.usable(number)
-                        {
-                            self.begin_switch(
-                                To::Project(number),
-                                sample,
-                                messages,
-                                versions,
-                                store,
-                            );
-                        }
-                        return;
-                    }
-                    Entry::CopyProject(number) => {
-                        if !self.busy() && self.projects.usable(number) {
-                            self.copy_project(number);
-                        }
-                        return;
-                    }
-                    Entry::DeleteProject(number) => {
-                        if !self.busy() && number != self.project_number {
-                            self.view.question = Some(Question::DeleteProject(number));
-                        }
-                        return;
-                    }
                     Entry::Change(change) => {
                         let bars = self.project.patterns[usize::from(self.project.pattern)].bars;
                         if ![
@@ -2533,7 +2445,19 @@ impl Control {
                     .expect("the sound picker belongs to the selected pad");
                 self.project.put(pad, sound);
             }
-            Button::Ok if menu => self.buttons.take(button),
+            Button::Ok
+                if let Some((open, cursor)) =
+                    self.view.context_menu.zip(self.view.menu_cursor()) =>
+            {
+                match open.action(cursor.item) {
+                    Some(action) => {
+                        self.view.context_menu = None;
+                        self.end_held_repeats();
+                        self.run_action(open, action, sample, messages, versions, store);
+                    }
+                    None => self.buttons.take(button),
+                }
+            }
             // While the NOTE strip shows for held steps PAGE shows no tiles.
             Button::Page if self.encoder_items() == NOTE => self.buttons.take(button),
             Button::T1
@@ -2553,7 +2477,10 @@ impl Control {
             {
                 self.buttons.take(button);
             }
-            Button::Play if (picker || question) && self.buttons.is_held(Button::Shift) => {
+            Button::Play
+                if (picker || question || menu && !self.in_cell_menu())
+                    && self.buttons.is_held(Button::Shift) =>
+            {
                 self.buttons.take(button);
             }
             Button::Play => self.play(sample, messages, versions, store),
@@ -2660,7 +2587,7 @@ impl Control {
                 self.ok_in_projects(sample, messages, versions, store);
             }
             Button::Ok if self.on_patterns() => {
-                self.ok_in_patterns(sample, messages, versions, store);
+                self.new_pattern(sample, messages, versions, store);
             }
             Button::Ok if matches!(self.view.screen, Screen::Step | Screen::Roll) => {
                 self.enter_note(
@@ -2740,12 +2667,13 @@ impl Control {
     /// selects a sound (S9). ROLL's move its pitch a semitone up or down, SHIFT 12, stopping at G9
     /// and C-1. In a context menu up and down move its cursor one line, stopping at the first and
     /// the last, and - and + change the value on its line by a click (`turn_held`), a fine one
-    /// while SHIFT is held; SHIFT + up or down, left and right do nothing there, as on a page of
-    /// one column (S12). Outside the picker and the context menu, while COPY decides what a pad
-    /// does (`holder`), the arrows move no cursor and grow a region to copy (`grow_region`).
-    /// On the Patterns page they move its cursor as on POOL (`move_in_patterns`, S7), and on
-    /// PROJECT too (`move_in_projects`, S4). While the NOTE strip shows for held steps, - and +
-    /// nudge their notes instead, on every screen (`turn_held`, Groove S12).
+    /// while SHIFT is held, and do nothing on an action's line; SHIFT + up or down, left and right
+    /// do nothing there, as on a page of one column (S12). Outside the picker and the context menu,
+    /// while COPY decides what a pad does (`holder`), the arrows move no cursor and grow a region
+    /// to copy (`grow_region`). On the Patterns page they move its cursor as on POOL
+    /// (`move_in_patterns`, S7), and on PROJECT too (`move_in_projects`, S4). While the NOTE strip
+    /// shows for held steps, - and + nudge their notes instead, on every screen (`turn_held`,
+    /// Groove S12).
     fn nudge(
         &mut self,
         button: Button,
@@ -2762,13 +2690,17 @@ impl Control {
                 Button::Up | Button::Down if shift => {}
                 Button::Up => self.view.move_in_menu(line.saturating_sub(1)),
                 Button::Down => self.view.move_in_menu((line + 1).min(menu.lines() - 1)),
-                Button::Minus | Button::Plus => self.turn_held(
-                    menu.values()[line].kind,
-                    if button == Button::Plus { 1 } else { -1 },
-                    sample,
-                    versions,
-                    store,
-                ),
+                Button::Minus | Button::Plus => {
+                    if let Some(item) = menu.values().get(line) {
+                        self.turn_held(
+                            item.kind,
+                            if button == Button::Plus { 1 } else { -1 },
+                            sample,
+                            versions,
+                            store,
+                        );
+                    }
+                }
                 _ => {}
             }
             return;
@@ -3368,10 +3300,9 @@ impl Control {
     }
 
     /// Row `row` of `picker`: in the sound picker Empty, New sample, New synth, then the sounds of
-    /// the pool in number order; in the Engine picker Sample, then Synth; in a Delete picker,
-    /// Delete; in the Length picker the lengths of `LENGTHS`; in the Signature picker 1/4 to 16/4,
-    /// then 1/8 to 16/8 (S11); in the Type picker Empty, Delay and Reverb (S15); in a project's
-    /// picker Open, Copy and Delete (S5). The sample picker's rows are the library's
+    /// the pool in number order; in the Engine picker Sample, then Synth; in the Length picker the
+    /// lengths of `LENGTHS`; in the Signature picker 1/4 to 16/4, then 1/8 to 16/8 (S11); in the
+    /// Type picker Empty, Delay and Reverb (S15). The sample picker's rows are the library's
     /// (`samples::rows`).
     fn entry(&self, picker: Picker, row: usize) -> Entry<'_> {
         match (picker, row) {
@@ -3381,16 +3312,6 @@ impl Control {
             (Picker::Sound, _) => Entry::Sound(&self.project.pool.sounds()[row - FIRST_SOUND_ROW]),
             (Picker::Engine, 0) => Entry::SampleEngine,
             (Picker::Engine, _) => Entry::SynthEngine,
-            (Picker::Delete(file), _) => Entry::Delete(file),
-            (Picker::DeleteSound(sound), _) => Entry::DeleteSound(sound),
-            (Picker::Pattern(slot), 0) => Entry::SwitchPattern(slot),
-            (Picker::Pattern(slot), 1) => Entry::CopyPattern(slot),
-            (Picker::Pattern(slot), 2) => Entry::PastePattern(slot),
-            (Picker::Pattern(slot), 3) => Entry::ClearPattern(slot),
-            (Picker::Pattern(slot), _) => Entry::DeletePattern(slot),
-            (Picker::Project(number), 0) => Entry::OpenProject(number),
-            (Picker::Project(number), 1) => Entry::CopyProject(number),
-            (Picker::Project(number), _) => Entry::DeleteProject(number),
             (Picker::Length, _) => Entry::Change(Change::Length(LENGTHS[row])),
             // The picker's 32 rows.
             (Picker::Signature, _) => Entry::Change(Change::Signature(Signature {
@@ -3408,9 +3329,6 @@ impl Control {
             Picker::Sound => FIRST_SOUND_ROW + self.project.pool.sounds().len(),
             Picker::Engine => 2,
             Picker::Sample(_) => unreachable!("the sample picker's rows are the library's"),
-            Picker::Delete(_) | Picker::DeleteSound(_) => 1,
-            Picker::Pattern(_) => 5,
-            Picker::Project(_) => 3,
             Picker::Length => LENGTHS.len(),
             Picker::Signature => 32,
             Picker::Effect => Effect::ALL.len(),
@@ -3571,7 +3489,7 @@ impl Control {
     /// file, the missing sounds of its path take it (`relink`). The sounds of a file it replaced,
     /// which is unlisted already, turn missing by the new file's path, their own but for case, so
     /// that they take the new file too (S16). Moves the cursors of SAMPLES and of the sample picker
-    /// from a file it replaced onto the new file. Closes the old file's Delete picker or question,
+    /// from a file it replaced onto the new file. Closes the old file's context menu or question,
     /// as CANCEL does, so that no OK deletes the audio just dropped. Puts out its next request.
     fn follow_import(&mut self, sample: u64, messages: &mut Producer<'_, Message, MESSAGE_QUEUE>) {
         if let Some(kind) = self.import.message() {
@@ -3588,12 +3506,8 @@ impl Control {
                     list.on = Some(samples::Row::File(new));
                 }
             }
-            if self
-                .view
-                .picker
-                .is_some_and(|(picker, _)| picker == Picker::Delete(old))
-            {
-                self.view.picker = None;
+            if self.view.context_menu == Some(ContextMenu::File(old)) {
+                self.view.context_menu = None;
                 self.end_held_repeats();
             }
             if self.view.question == Some(Question::DeleteFile(old)) {

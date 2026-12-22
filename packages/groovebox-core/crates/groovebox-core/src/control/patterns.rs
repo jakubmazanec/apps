@@ -1,9 +1,9 @@
-//! PATTERN's Patterns page: New, then a picker for each pattern of the list (Workflow A).
+//! PATTERN's Patterns page: New, then a row with a context menu for each pattern (Workflow A).
 
 use super::Control;
 use super::clipboard::{Clipboard, Paste};
 use super::pages::PATTERNS;
-use super::view::{Cursor, PatternAction, Picker, Question, Screen, StepCursor, moved, scrolled};
+use super::view::{Cursor, PatternAction, Question, Screen, StepCursor, moved, scrolled};
 use crate::budget;
 use crate::input::Button;
 use crate::label::Label;
@@ -36,26 +36,6 @@ impl Control {
             item,
             scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
         };
-    }
-
-    /// OK on the Patterns page: on New it adds a pattern (`new_pattern`), on a pattern it opens
-    /// the pattern's picker (S8). What opens takes the arrows, - and + that are held, as a picker
-    /// does.
-    pub(super) fn ok_in_patterns(
-        &mut self,
-        sample: u64,
-        messages: &mut Producer<'_, Message, MESSAGE_QUEUE>,
-        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
-        store: &mut Store<'_>,
-    ) {
-        match self.view.patterns.item {
-            0 => self.new_pattern(sample, messages, versions, store),
-            item => {
-                self.view
-                    .highlight(Picker::Pattern(self.project.list.slot(item as u16 - 1)), 0);
-                self.end_held_repeats();
-            }
-        }
     }
 
     /// Whether the list may switch patterns: not while a step is held, as its action is still

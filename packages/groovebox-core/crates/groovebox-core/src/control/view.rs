@@ -142,28 +142,21 @@ pub struct PoolView {
     pub shows: (u8, Option<SoundNumber>),
 }
 
-/// A picker: the sound picker of the selected pad, the Engine picker of the selected sound, the
-/// sample picker or the Delete picker of a file of SAMPLES or of a sound of POOL; PATTERN's Length
-/// or Signature picker or the picker of a pattern on its Patterns page; FX's Type picker of the
-/// slot the Chain page is on; or the picker of a project on PROJECT.
+/// A picker: the sound picker of the selected pad, the Engine picker of the selected sound or the
+/// sample picker; PATTERN's Length or Signature picker; or FX's Type picker of the slot the Chain
+/// page is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Picker {
     Sound,
     /// Sample, then Synth.
     Engine,
     Sample(Pick),
-    Delete(FileId),
-    DeleteSound(SoundNumber),
     /// The lengths of `LENGTHS`.
     Length,
     /// 1/4 to 16/4, then 1/8 to 16/8.
     Signature,
     /// Empty, Delay and Reverb.
     Effect,
-    /// Switch, Copy, Paste, Clear and Delete of the pattern in this slot (S8).
-    Pattern(u16),
-    /// Open, Copy and Delete of the project with this number (S5).
-    Project(u32),
 }
 
 /// What choosing a file in the sample picker does.

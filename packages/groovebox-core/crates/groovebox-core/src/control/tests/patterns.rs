@@ -20,7 +20,7 @@ use crate::ui::layout::HEADER_LINE;
 use crate::ui::list::{Row, draw_rows};
 use std::format;
 use std::string::String;
-use view::{Cursor, PatternAction, Picker};
+use view::{Cursor, PatternAction};
 
 #[test]
 fn each_pattern_counts_its_notes() {
@@ -123,10 +123,10 @@ fn header_shows(rig: &Rig<'_>, transport: [&str; 3]) -> bool {
     picture(&rig.control).pixels()[..rows] == expected.pixels()[..rows]
 }
 
-/// Whether the control part draws everything under the header of the Patterns page as New and then
-/// the rows "Pattern 1" and on with these right texts and dims, from the row the view scrolled to
-/// and with the cursor where the view has it, over an empty strip.
-fn rows_show(rig: &Rig<'_>, rights: &[(&str, bool)]) -> bool {
+/// The Patterns page without its header: New and then the rows "Pattern 1" and on with these right
+/// texts and dims, from the row the view scrolled to and with the cursor where the view has it,
+/// over an empty strip.
+fn listing(rig: &Rig<'_>, rights: &[(&str, bool)]) -> Screen {
     let names: Vec<String> = (1..=rights.len()).map(|n| format!("Pattern {n}")).collect();
     let rows: Vec<Row> = [row("New", None)]
         .into_iter()
@@ -148,8 +148,18 @@ fn rows_show(rig: &Rig<'_>, rights: &[(&str, bool)]) -> bool {
         0,
     );
     draw_strip(&mut expected, &[None; 4]);
+    expected
+}
+
+/// Whether the control part draws everything under the header as `expected` has it.
+fn shows_under_header(rig: &Rig<'_>, expected: &Screen) -> bool {
     let from = MAIN_TOP as usize * WIDTH;
     picture(&rig.control).pixels()[from..] == expected.pixels()[from..]
+}
+
+/// Whether the control part draws the Patterns page's `listing`.
+fn rows_show(rig: &Rig<'_>, rights: &[(&str, bool)]) -> bool {
+    shows_under_header(rig, &listing(rig, rights))
 }
 
 #[test]
@@ -246,7 +256,7 @@ fn the_cursor_moves_over_new_and_the_patterns_and_scrolls_as_pool_does() {
 }
 
 #[test]
-fn ok_on_a_pattern_opens_its_picker() {
+fn ok_on_a_pattern_opens_its_menu() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     on_patterns(&mut rig, 0);
@@ -256,29 +266,24 @@ fn ok_on_a_pattern_opens_its_picker() {
     rig.tap(40, Button::Ok);
     rig.step(50);
 
-    assert_eq!(
-        rig.control.view.picker,
-        Some((Picker::Pattern(1), Cursor { item: 0, scroll: 0 }))
-    );
-    let rows: Vec<Row> = ["Switch", "Copy", "Paste", "Clear", "Delete"]
-        .map(|left| row(left, None))
-        .to_vec();
-    assert!(shows(
-        &rig.control,
-        &drawn(
-            &PATTERNS_HEADER,
-            None,
-            |screen| {
-                draw_rows(screen, 17, 16, &rows, 0, Some(0), 0);
-            },
-            &[None; 4]
+    assert_eq!(rig.control.view.context_menu, Some(ContextMenu::Pattern(1)));
+    assert_eq!(rig.control.view.picker, None);
+    let mut rights = [("empty", true); 16];
+    rights[0] = ("empty  current", true);
+    assert!(header_shows(&rig, ["P1", "1/1", "120.0"]));
+    assert!(shows_under_header(
+        &rig,
+        &with_menu(
+            listing(&rig, &rights),
+            &["Switch", "Copy", "Paste", "Clear", "Delete"],
+            0
         )
     ));
 
     rig.tap(60, Button::Cancel);
     rig.step(70);
 
-    assert_eq!(rig.control.view.picker, None);
+    assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(rig.control.view.patterns.item, 2);
 }
 
@@ -495,7 +500,7 @@ fn the_list_does_nothing_while_a_step_is_held() {
 
     assert_eq!(rig.control.project.list.len(), 16);
     assert_eq!(rig.control.project.pattern, 0);
-    // Pattern 2's picker opens, and its Switch changes nothing.
+    // Pattern 2's menu opens, and its Switch changes nothing.
     rig.tap(130, Button::Down);
     rig.tap(140, Button::Down);
     rig.tap(150, Button::Ok);
@@ -644,14 +649,15 @@ fn new_does_nothing_once_no_number_is_left() {
     assert_eq!(rig.sent(), []);
 }
 
-/// Copy's row of a pattern's picker.
+/// Copy's line of a pattern's menu.
 const COPY_ROW: u64 = 1;
-/// Paste's row of a pattern's picker.
+/// Paste's line of a pattern's menu.
 const PASTE_ROW: u64 = 2;
 
 /// On the Patterns page from `sample` on, 10 samples apart: OK on Pattern `number`'s row, the
-/// arrow down to row `row` of its picker and OK there, stepped past.
+/// arrow down to line `row` of its menu, which opens on its first, and OK there, stepped past.
 pub(super) fn pick(rig: &mut Rig<'_>, sample: u64, number: usize, row: u64) {
+    rig.menus_on_first_lines();
     rig.control.view.patterns.item = number;
     rig.tap(sample, Button::Ok);
     for at in 1..=row {
@@ -1013,7 +1019,7 @@ fn a_pattern_paste_short_of_room_changes_nothing() {
     }
 }
 
-/// Clear's row of a pattern's picker.
+/// Clear's line of a pattern's menu.
 pub(super) const CLEAR_ROW: u64 = 3;
 
 #[test]
@@ -1191,7 +1197,7 @@ fn a_clear_while_recording_joins_the_pass() {
     assert_eq!(rig.control.project.patterns[1].tracks, cleared);
 }
 
-/// Delete's row of a pattern's picker.
+/// Delete's line of a pattern's menu.
 pub(super) const DELETE_ROW: u64 = 4;
 
 #[test]

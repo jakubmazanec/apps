@@ -1687,7 +1687,7 @@ fn deleting_a_kept_sound_ends_its_repeat() {
     rig.hit(6_500, 0, 100);
     rig.release(7_000, 0);
     stop_keeping(&mut rig, 7_100);
-    // POOL lands on Syn 1, and OK opens its Delete picker, its question and deletes it.
+    // POOL lands on Syn 1, and OK opens its menu, its question and deletes it.
     rig.menu(8_000, 5);
     rig.tap(8_100, Button::Ok);
     rig.tap(8_200, Button::Ok);

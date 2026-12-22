@@ -146,7 +146,7 @@ fn counts_follow_taps_trims_and_deletes() {
     assert_eq!(count(&rig, syn_1), 1);
     assert_eq!(on_tracks(&rig, syn_1), [1, 0, 0, 0]);
 
-    // POOL's DELETE of Syn 1: the row opens its picker and its question.
+    // POOL's DELETE of Syn 1: the row opens its menu and its question.
     rig.menu(500, 5);
     rig.tap(510, Button::Ok);
     rig.tap(520, Button::Ok);

@@ -16,7 +16,7 @@ use crate::ui::text;
 use samples::Row as Line;
 use std::format;
 use std::string::String;
-use view::{Cursor, Picker, Question, SamplesView};
+use view::{Cursor, Question, SamplesView};
 
 /// A new control part that is only ever read.
 struct Fresh(Control);
@@ -1491,7 +1491,7 @@ fn samples(line: Option<&str>, rows: &[Row], cursor: Cursor, meter: &ItemView) -
 
 /// A second of Bass.wav at the top level, and drums/808/kick.wav and drums/clap.wav. They are files
 /// 0 to 2, and drums/ and 808/ are folders 0 and 1.
-fn three_files() -> [(&'static str, Vec<u8>); 3] {
+pub(super) fn three_files() -> [(&'static str, Vec<u8>); 3] {
     [
         ("samples/Bass.wav", converted(48_000, 1)),
         ("samples/drums/808/kick.wav", converted(14_400, 1)),
@@ -1505,7 +1505,10 @@ fn three_files_meter() -> ItemView<'static> {
 }
 
 /// A rig whose library holds `files`, on SAMPLES, which MENU + 10 opened from sample 10 to 13.
-fn on_samples<'a>(queue: &'a Queue<Message, MESSAGE_QUEUE>, files: &[(&str, Vec<u8>)]) -> Rig<'a> {
+pub(super) fn on_samples<'a>(
+    queue: &'a Queue<Message, MESSAGE_QUEUE>,
+    files: &[(&str, Vec<u8>)],
+) -> Rig<'a> {
     let mut rig = Rig::with_files(queue, files);
     rig.open();
     rig.menu(10, 9);
@@ -1793,7 +1796,7 @@ fn a_folder_row_ok_cancel_and_leaving_stop_the_preview() {
     rig.tap(110, Button::Up);
     rig.tap(120, Button::Down);
     rig.tap(130, Button::Ok);
-    // OK opened the Delete picker, which CANCEL closes.
+    // OK opened the file's menu, which CANCEL closes.
     rig.tap(135, Button::Cancel);
     // A stop with no preview since the last one sends nothing.
     rig.tap(140, Button::Cancel);
@@ -2041,8 +2044,8 @@ fn a_long_name_scrolls_under_the_cursor() {
     assert!(!shows(&rig.control, &samples(None, &rows, TOP, &meter)));
 }
 
-/// Asks from `sample` on to delete the file under SAMPLES' cursor: OK opens the Delete picker, OK
-/// on Delete opens the question and OK answers it, 10 samples apart.
+/// Asks from `sample` on to delete the file under SAMPLES' cursor: OK opens the file's menu, OK on
+/// Delete opens the question and OK answers it, 10 samples apart.
 fn delete_under_cursor(rig: &mut Rig<'_>, sample: u64) {
     for tap in 0..3 {
         rig.tap(sample + 10 * tap, Button::Ok);
@@ -2064,7 +2067,7 @@ fn drums_rows() -> [Row<'static>; 3] {
 }
 
 #[test]
-fn ok_on_a_file_opens_the_delete_picker_and_stops_the_preview() {
+fn ok_on_a_file_opens_its_menu_and_stops_the_preview() {
     let queue = Queue::new();
     let mut rig = on_samples(&queue, &three_files());
     rig.tap(100, Button::Down);
@@ -2080,35 +2083,26 @@ fn ok_on_a_file_opens_the_delete_picker_and_stops_the_preview() {
         ]
     );
     assert_eq!(
-        rig.control.view.picker,
-        Some((Picker::Delete(FileId(0)), TOP))
+        rig.control.view.context_menu,
+        Some(ContextMenu::File(FileId(0)))
     );
-    assert!(shows(
-        &rig.control,
-        &drawn(
-            &SAMPLES_HEADER,
+    assert_eq!(rig.control.view.picker, None);
+    let listing = || {
+        samples(
             None,
-            |screen| {
-                draw_rows(screen, 17, 16, &[row("Delete", None)], 0, Some(0), 0);
-            },
-            &[None; 4],
+            &[row("drums/", None), row("Bass.wav", Some("1.0 s  96 KB"))],
+            Cursor { item: 1, scroll: 0 },
+            &three_files_meter(),
         )
-    ));
+    };
+    assert!(shows(&rig.control, &with_menu(listing(), &["Delete"], 0)));
 
     rig.tap(300, Button::Cancel);
     rig.step(310);
 
     assert_eq!(rig.sent(), []);
-    assert_eq!(rig.control.view.picker, None);
-    assert!(shows(
-        &rig.control,
-        &samples(
-            None,
-            &[row("drums/", None), row("Bass.wav", Some("1.0 s  96 KB"))],
-            Cursor { item: 1, scroll: 0 },
-            &three_files_meter()
-        )
-    ));
+    assert_eq!(rig.control.view.context_menu, None);
+    assert!(shows(&rig.control, &listing()));
 }
 
 #[test]
@@ -2212,7 +2206,7 @@ fn ok_deletes_after_the_audio_part_let_go() {
     rig.step(330);
     assert_eq!(rig.control.take_request(), None);
     assert_eq!(rig.sent(), []);
-    assert_eq!(rig.control.view.picker, None);
+    assert_eq!(rig.control.view.context_menu, None);
 
     rig.applied(2, 224);
     rig.step(400);
@@ -2610,7 +2604,7 @@ fn a_replace_while_the_old_file_previews_reuses_its_blocks_only_after_the_let_go
     rig.tap(320, Button::Ok);
     rig.step(330);
     assert_eq!(rig.sent(), [message(2, 300, MessageKind::StopPreview)]);
-    assert_eq!(rig.control.view.picker, None);
+    assert_eq!(rig.control.view.context_menu, None);
 
     rig.applied(1, 240);
     let requests = rig.settle(400);
@@ -2681,8 +2675,8 @@ fn a_replace_in_a_full_library_is_refused() {
 }
 
 #[test]
-fn a_replace_closes_the_delete_picker_or_question_of_its_file() {
-    // The Delete picker of Bass.wav is open, or its question after a second OK.
+fn a_replace_closes_the_menu_or_question_of_its_file() {
+    // The menu of Bass.wav is open, or its Delete question after a second OK.
     for question in [false, true] {
         let queue = Queue::new();
         let mut rig = on_samples(&queue, &three_files());
@@ -2719,7 +2713,7 @@ fn a_replace_closes_the_delete_picker_or_question_of_its_file() {
 
         assert_eq!(stored(&rig)[0], "samples/BASS.wav");
         assert_eq!(
-            (rig.control.view.picker, rig.control.view.question),
+            (rig.control.view.context_menu, rig.control.view.question),
             (None, None),
             "{question}"
         );
@@ -2738,8 +2732,8 @@ fn a_replace_closes_the_delete_picker_or_question_of_its_file() {
         rig.step(610);
         assert_eq!(rig.sent(), [], "{question}");
         assert_eq!(
-            rig.control.view.picker,
-            Some((Picker::Delete(FileId(3)), TOP)),
+            rig.control.view.context_menu,
+            Some(ContextMenu::File(FileId(3))),
             "{question}"
         );
     }

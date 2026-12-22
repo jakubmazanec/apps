@@ -270,13 +270,14 @@ fn with_a_picker_or_a_question_open_shift_cancel_is_cancel() {
     rig.step(110);
     versions(&mut rig);
 
-    // POOL, on Syn 1: its Delete picker and then its question.
-    rig.menu(200, 5);
+    // SOUND's Pad page: the sound picker. Then POOL, on Syn 1: the question of its menu's Delete.
+    rig.menu(200, 2);
     rig.tap(210, Button::Ok);
     rig.step(220);
     assert!(rig.control.view.picker.is_some());
     shift_cancel(&mut rig, 300);
     assert_eq!(rig.control.view.picker, None);
+    rig.menu(390, 5);
     rig.tap(400, Button::Ok);
     rig.tap(410, Button::Ok);
     rig.step(420);

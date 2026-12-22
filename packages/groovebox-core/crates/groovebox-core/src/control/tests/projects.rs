@@ -1,4 +1,4 @@
-//! The PROJECT screen: New and the listed projects, and the picker of a project.
+//! The PROJECT screen: New and the listed projects, and the context menu of a project.
 
 use super::copy::shift_copy;
 use super::erase::asks;
@@ -26,7 +26,7 @@ use crate::store::{NOTE_BLOCKS, Tree};
 use crate::ui::list::{Row, draw_rows};
 use std::format;
 use std::string::String;
-use view::{Cursor, Picker, Question, Screen, StepCursor};
+use view::{Cursor, Question, Screen, StepCursor};
 
 /// The header of PROJECT on T1 in PADS mode with pad 1 empty.
 const PROJECT_HEADER: [(&str, Color); 4] =
@@ -51,21 +51,37 @@ fn three_projects(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
     rig
 }
 
-/// Whether the control part draws PROJECT as `rows`, from the row the view scrolled to and with
-/// the cursor where the view has it, over an empty strip.
-fn shows_rows(rig: &Rig<'_>, rows: &[Row]) -> bool {
+/// PROJECT as `rows`, from the row the view scrolled to and with the cursor where the view has it,
+/// over an empty strip.
+fn listing(rig: &Rig<'_>, rows: &[Row]) -> crate::screen::Screen {
     let cursor = rig.control.view.projects;
-    shows(
-        &rig.control,
-        &drawn(
-            &PROJECT_HEADER,
-            None,
-            |screen| {
-                draw_rows(screen, 17, 16, rows, cursor.scroll, Some(cursor.item), 0);
-            },
-            &[None; 4],
-        ),
+    drawn(
+        &PROJECT_HEADER,
+        None,
+        |screen| {
+            draw_rows(screen, 17, 16, rows, cursor.scroll, Some(cursor.item), 0);
+        },
+        &[None; 4],
     )
+}
+
+/// Whether the control part draws PROJECT's `listing` of `rows`.
+fn shows_rows(rig: &Rig<'_>, rows: &[Row]) -> bool {
+    shows(&rig.control, &listing(rig, rows))
+}
+
+/// PROJECT's rows of `three_projects`.
+fn three_rows() -> [Row<'static>; 4] {
+    [
+        row("New", None),
+        row("Project 1", Some("open")),
+        row("Project 2", None),
+        Row {
+            alert: true,
+            dim: true,
+            ..row("Project 4", Some("old format"))
+        },
+    ]
 }
 
 /// New, then a row for each of `names`, the first project open.
@@ -105,19 +121,7 @@ fn the_list_draws_new_and_the_projects() {
     rig.menu(10, 6);
     rig.step(30);
 
-    assert!(shows_rows(
-        &rig,
-        &[
-            row("New", None),
-            row("Project 1", Some("open")),
-            row("Project 2", None),
-            Row {
-                alert: true,
-                dim: true,
-                ..row("Project 4", Some("old format"))
-            },
-        ]
-    ));
+    assert!(shows_rows(&rig, &three_rows()));
     // Project 4's row, the fourth: its text dim from x 5 and its label red up to x 474.
     let screen = picture(&rig.control);
     assert_eq!(span(&screen, 2..=300, 62..=68, DIM), Some((5, 57)));
@@ -204,7 +208,7 @@ fn seventeen_projects_scroll() {
 }
 
 #[test]
-fn ok_on_a_project_opens_its_picker() {
+fn ok_on_a_project_opens_its_menu() {
     let queue = Queue::new();
     let mut rig = three_projects(&queue);
     rig.menu(0, 6);
@@ -213,29 +217,17 @@ fn ok_on_a_project_opens_its_picker() {
     rig.tap(30, Button::Ok);
     rig.step(40);
 
-    assert_eq!(
-        rig.control.view.picker,
-        Some((Picker::Project(2), Cursor { item: 0, scroll: 0 }))
-    );
-    let rows: Vec<Row> = ["Open", "Copy", "Delete"]
-        .map(|left| row(left, None))
-        .to_vec();
+    assert_eq!(rig.control.view.context_menu, Some(ContextMenu::Project(2)));
+    assert_eq!(rig.control.view.picker, None);
     assert!(shows(
         &rig.control,
-        &drawn(
-            &PROJECT_HEADER,
-            None,
-            |screen| {
-                draw_rows(screen, 17, 16, &rows, 0, Some(0), 0);
-            },
-            &[None; 4]
-        )
+        &with_menu(listing(&rig, &three_rows()), &["Open", "Copy", "Delete"], 0)
     ));
 
     rig.tap(50, Button::Cancel);
     rig.step(60);
 
-    assert_eq!(rig.control.view.picker, None);
+    assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(rig.control.view.projects.item, 2);
 }
 
@@ -258,20 +250,21 @@ fn a_start_on_project_lands_on_the_open_project() {
 }
 
 /// Shows PROJECT, moves down `rows` rows from the open project's row and picks Delete in that
-/// project's picker, from `sample` to 100 samples later.
+/// project's menu, from `sample` to 100 samples later.
 fn pick_delete(rig: &mut Rig<'_>, sample: u64, rows: u64) {
     pick(rig, sample, rows, 2);
 }
 
 /// Shows PROJECT, moves down `rows` rows from the open project's row and picks Copy in that
-/// project's picker, from `sample` to 100 samples later.
+/// project's menu, from `sample` to 100 samples later.
 fn pick_copy(rig: &mut Rig<'_>, sample: u64, rows: u64) {
     pick(rig, sample, rows, 1);
 }
 
-/// Shows PROJECT, moves down `rows` rows from the open project's row and picks row `entry` of that
-/// project's picker, from `sample` to 100 samples later.
+/// Shows PROJECT, moves down `rows` rows from the open project's row and picks line `entry` of that
+/// project's menu, which opens on its first, from `sample` to 100 samples later.
 fn pick(rig: &mut Rig<'_>, sample: u64, rows: u64, entry: usize) {
+    rig.menus_on_first_lines();
     rig.menu(sample, 6);
     let buttons = std::iter::repeat_n(Button::Down, rows as usize)
         .chain([Button::Ok])
@@ -365,7 +358,7 @@ fn the_open_project_is_not_deleted() {
     pick_delete(&mut rig, 10, 0);
 
     assert_eq!(rig.control.view.question, None);
-    assert_eq!(rig.control.view.picker, None);
+    assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(rig.control.take_request(), None);
     assert_eq!(listed(&rig), [1, 2, 4]);
 }
@@ -521,9 +514,10 @@ pub(super) fn two_projects(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
     opened_on(queue, &two_projects_files())
 }
 
-/// Shows PROJECT, taps `moves` from the open project's row and picks Open in that row's picker,
-/// from `sample` to 100 samples later.
+/// Shows PROJECT, taps `moves` from the open project's row and picks Open in that row's menu, which
+/// opens on it, from `sample` to 100 samples later.
 pub(super) fn pick_open(rig: &mut Rig<'_>, sample: u64, moves: &[Button]) {
+    rig.menus_on_first_lines();
     rig.menu(sample, 6);
     for (at, &button) in (1..).zip(moves.iter().chain(&[Button::Ok, Button::Ok])) {
         rig.tap(sample + 10 * at, button);
@@ -679,10 +673,7 @@ fn a_failed_save_keeps_you_where_you_were() {
     // The inputs are taken again, the first press of OK too.
     rig.tap(3_000, Button::Ok);
     rig.step(3_010);
-    assert_eq!(
-        rig.control.view.picker,
-        Some((Picker::Project(2), Cursor { item: 0, scroll: 0 }))
-    );
+    assert_eq!(rig.control.view.context_menu, Some(ContextMenu::Project(2)));
 }
 
 #[test]
@@ -1064,7 +1055,7 @@ fn open_does_nothing_on_the_open_or_an_old_project() {
     // Project 1, the open one, then Project 4, OLD.
     pick_open(&mut rig, 1_000, &[]);
     pick_open(&mut rig, 2_000, &[Button::Down, Button::Down]);
-    // A picker left open on a project deleted meanwhile.
+    // A menu left open on a project deleted meanwhile.
     rig.menu(3_000, 6);
     rig.tap(3_010, Button::Down);
     rig.tap(3_020, Button::Ok);
@@ -1074,7 +1065,7 @@ fn open_does_nothing_on_the_open_or_an_old_project() {
     rig.step(3_050);
 
     assert!(rig.control.switch.is_none());
-    assert_eq!(rig.control.view.picker, None);
+    assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(rig.control.project_number, 1);
     assert_eq!(rig.sent(), []);
     assert_eq!(rig.control.take_request(), None);
@@ -1940,7 +1931,8 @@ fn copy_does_nothing_on_an_old_project() {
 
     // Project 4, OLD.
     pick_copy(&mut rig, 10, 2);
-    // A picker left open on a project deleted meanwhile.
+    // A menu left open on a project deleted meanwhile.
+    rig.menus_on_first_lines();
     rig.menu(300, 6);
     rig.tap(310, Button::Down);
     rig.tap(320, Button::Ok);
@@ -1950,7 +1942,7 @@ fn copy_does_nothing_on_an_old_project() {
     rig.tap(350, Button::Ok);
     rig.step(360);
 
-    assert_eq!(rig.control.view.picker, None);
+    assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(said(&rig), None);
     assert_eq!(rig.control.take_request(), None);
     assert_eq!(rig.control.settings.next_project, 5);

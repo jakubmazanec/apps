@@ -1,20 +1,24 @@
-//! The cell's context menu: OK or SHIFT + OK on a cell with notes opens it over STEP or ROLL, and
-//! its eight lines edit the cell's notes, the first four as the NOTE strip edits a held step's
-//! (Workflow B, Look).
+//! The context menus. The cell's: OK or SHIFT + OK on a cell with notes opens it over STEP or ROLL,
+//! and its eight lines edit the cell's notes, the first four as the NOTE strip edits a held step's
+//! (Workflow B, Look). And what the menus of the list rows share, whose lines are actions.
 
 use super::extras::{cell_lines, extras_lines};
+use super::library::{on_samples, three_files};
 use super::pattern::{count, entered, fill_until, notes_in, put, versions};
+use super::patterns::on_patterns;
+use super::projects::two_projects;
 use super::roll::{at_cell, on_t2, row, taps};
 use super::step_view::note_strip;
 use super::timing::{playing_4_bars, strip_shows};
 use super::*;
 use crate::control::context_menu::ContextMenu;
 use crate::control::step_view::place_of;
+use crate::library::FileId;
 use crate::project::{FOUR_FOUR, Signature};
 use crate::store::note::Note;
 use crate::ui::layout::rect;
 use crate::ui::test_pixels::MOVED;
-use view::{Cursor, Question, StepCursor};
+use view::{Cursor, PatternAction, Question, StepCursor};
 
 /// A note of `sound` at `pitch` and velocity 100 in sixteenth `step` of bar `bar` (from 0).
 fn soft(bar: u16, step: u16, sound: SoundNumber, pitch: u8) -> Note {
@@ -637,6 +641,11 @@ fn the_menu_takes_the_controls_a_picker_takes() {
     rig.tap(20_000, Button::Stop);
     rig.step(20_010);
     assert!(rig.control.player.run().is_none());
+    // SHIFT + PLAY too, which a list row's menu takes.
+    taps(&mut rig, 21_000, Button::Play, true, 1);
+    assert!(rig.control.player.run().is_some());
+    rig.tap(22_000, Button::Stop);
+    rig.step(22_010);
     rig.tap(30_000, Button::Rec);
     rig.step(30_010);
     assert!(matches!(rig.control.rec, Rec::Armed(_)));
@@ -940,6 +949,222 @@ fn a_held_step_does_not_count_in_the_menu() {
             ..at(0, 0)
         }]
     );
+}
+
+#[test]
+fn shift_ok_on_a_row_opens_its_menu() {
+    let queue = Queue::new();
+    let mut files = three_files().to_vec();
+    files.push(("projects/2/project", std::vec![1, 2, 3]));
+    let mut rig = on_samples(&queue, &files);
+    let syn_1 = rig.synth_on(0);
+    // Syn 2 on no pad, which Remove unused asks about.
+    rig.control.project.pool.new_synth().unwrap();
+    on_patterns(&mut rig, 100);
+
+    // Each screen's step under MENU, and down from the row it lands on: PATTERN on New, PROJECT on
+    // the open Project 1, POOL on the selected Syn 1 and SAMPLES on drums/.
+    for (at, screen, down, opened) in [
+        (1_000, 8, 2, ContextMenu::Pattern(1)),
+        (2_000, 6, 1, ContextMenu::Project(2)),
+        (3_000, 5, 0, ContextMenu::Sound(syn_1)),
+        (4_000, 9, 1, ContextMenu::File(FileId(0))),
+    ] {
+        rig.menu(at, screen);
+        taps(&mut rig, at + 10, Button::Down, false, down);
+        rig.sent();
+        taps(&mut rig, at + 100, Button::Ok, true, 1);
+        assert_eq!(rig.control.view.context_menu, Some(opened));
+        // Bass.wav's preview stops.
+        assert_eq!(
+            rig.sent()
+                .iter()
+                .map(|message| message.kind)
+                .collect::<Vec<_>>(),
+            if screen == 9 {
+                std::vec![MessageKind::StopPreview]
+            } else {
+                Vec::new()
+            }
+        );
+        taps(&mut rig, at + 200, Button::Cancel, false, 1);
+        assert_eq!(rig.control.view.context_menu, None);
+    }
+
+    // Up from there: New, New, Remove unused, drums/ and, once OK went into it, "..".
+    for (at, screen, up) in [
+        (5_000, 8, 2),
+        (6_000, 6, 1),
+        (7_000, 5, 1),
+        (8_000, 9, 1),
+        (9_000, 9, 0),
+    ] {
+        rig.menu(at, screen);
+        taps(&mut rig, at + 10, Button::Up, false, up);
+        if at == 9_000 {
+            taps(&mut rig, at + 50, Button::Ok, false, 1);
+            assert_eq!(rig.control.view.samples.on, Some(samples::Row::Up));
+        }
+        let view = rig.control.view;
+        taps(&mut rig, at + 100, Button::Ok, true, 1);
+        assert_eq!(rig.control.view, view);
+    }
+    assert_eq!(rig.control.project.list.len(), 16);
+    assert!(rig.control.switch.is_none());
+}
+
+#[test]
+fn a_row_menu_ignores_the_other_controls() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    rig.synth_on(0);
+    // A note that SHIFT + CANCEL would take back.
+    rig.tap(10, Button::Step(4));
+    on_patterns(&mut rig, 100);
+    let at = taps(&mut rig, 200, Button::Down, false, 2);
+    let at = taps(&mut rig, at, Button::Ok, false, 1);
+    let mut at = taps(&mut rig, at, Button::Down, false, 1);
+    assert_eq!(rig.control.view.context_menu, Some(ContextMenu::Pattern(1)));
+    assert_eq!(line(&rig), 1);
+    let view = rig.control.view;
+    rig.sent();
+    versions(&mut rig);
+
+    for (button, shift) in [
+        (Button::Minus, false),
+        (Button::Plus, false),
+        (Button::Left, false),
+        (Button::Right, false),
+        (Button::Down, true),
+        (Button::Push(0), false),
+        (Button::Push(1), false),
+        (Button::Push(2), false),
+        (Button::Push(3), false),
+        (Button::Page, false),
+        (Button::Cancel, true),
+        (Button::Play, true),
+        (Button::Ok, true),
+    ] {
+        at = taps(&mut rig, at, button, shift, 1);
+        assert_eq!(rig.control.view, view, "{button:?}");
+    }
+    for encoder in 0..4 {
+        rig.turn(at, encoder, 1);
+        at += 10;
+    }
+    rig.press(at, Button::Page);
+    rig.step(at + 1);
+
+    assert_eq!(rig.control.view, view);
+    assert!(rig.control.tiles().is_none());
+    assert_eq!(rig.sent(), []);
+    assert_eq!(versions(&mut rig), []);
+}
+
+#[test]
+fn each_kind_of_menu_keeps_its_own_line() {
+    let queue = Queue::new();
+    let mut rig = two_projects(&queue);
+    on_patterns(&mut rig, 100);
+    let at = taps(&mut rig, 200, Button::Down, false, 1);
+    let at = taps(&mut rig, at, Button::Ok, false, 1);
+    let at = taps(&mut rig, at, Button::Down, false, 1);
+    taps(&mut rig, at, Button::Cancel, false, 1);
+
+    // PROJECT opens on Project 1, whose menu is left on Delete.
+    rig.menu(1_000, 6);
+    let at = taps(&mut rig, 1_010, Button::Ok, false, 1);
+    assert_eq!(rig.control.view.context_menu, Some(ContextMenu::Project(1)));
+    assert_eq!(line(&rig), 0);
+    let at = taps(&mut rig, at, Button::Down, false, 2);
+    taps(&mut rig, at, Button::Cancel, false, 1);
+
+    rig.menu(2_000, 8);
+    let at = taps(&mut rig, 2_010, Button::Down, false, 1);
+    let at = taps(&mut rig, at, Button::Ok, false, 1);
+    assert_eq!(rig.control.view.context_menu, Some(ContextMenu::Pattern(1)));
+    assert_eq!(line(&rig), 1);
+    taps(&mut rig, at, Button::Cancel, false, 1);
+
+    // New opens Project 5.
+    rig.menu(3_000, 6);
+    let at = taps(&mut rig, 3_010, Button::Up, false, 1);
+    taps(&mut rig, at, Button::Ok, false, 1);
+    rig.finish(4_000);
+    assert_eq!(rig.control.project_number, 5);
+    rig.menu(5_000, 6);
+    let at = taps(&mut rig, 5_010, Button::Ok, false, 1);
+    assert_eq!(rig.control.view.context_menu, Some(ContextMenu::Project(5)));
+    assert_eq!(line(&rig), 0);
+    taps(&mut rig, at, Button::Cancel, false, 1);
+    on_patterns(&mut rig, 6_000);
+    let at = taps(&mut rig, 6_100, Button::Down, false, 1);
+    taps(&mut rig, at, Button::Ok, false, 1);
+    assert_eq!(rig.control.view.context_menu, Some(ContextMenu::Pattern(0)));
+    assert_eq!(line(&rig), 0);
+}
+
+#[test]
+fn a_menu_left_on_delete_asks_first() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    on_patterns(&mut rig, 0);
+    // A 17th pattern, as a delete of one of 16 keeps the list's length.
+    let at = taps(&mut rig, 100, Button::Ok, false, 1);
+    let at = taps(&mut rig, at, Button::Down, false, 3);
+    let at = taps(&mut rig, at, Button::Ok, false, 1);
+    assert_eq!(rig.control.view.context_menu, Some(ContextMenu::Pattern(2)));
+    let at = taps(&mut rig, at, Button::Down, false, 4);
+    let at = taps(&mut rig, at, Button::Cancel, false, 1);
+
+    let at = taps(&mut rig, at, Button::Up, false, 1);
+    taps(&mut rig, at, Button::Ok, false, 2);
+
+    assert_eq!(
+        rig.control.view.question,
+        Some(Question::Pattern {
+            action: PatternAction::Delete,
+            slot: 1,
+            count: 0,
+            undoable: true
+        })
+    );
+    assert_eq!(rig.control.view.context_menu, None);
+    assert_eq!(rig.control.project.list.len(), 17);
+}
+
+#[test]
+fn a_row_menus_action_ends_held_repeats() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    on_patterns(&mut rig, 0);
+    let at = taps(&mut rig, 100, Button::Down, false, 1);
+    let at = taps(&mut rig, at, Button::Ok, false, 1);
+
+    // Down onto Copy stays held: the list's cursor does not move once OK there closes the menu.
+    rig.press(at, Button::Down);
+    rig.tap(at + 10, Button::Ok);
+    rig.step(at + REPEAT_DELAY + 5 * REPEAT_EVERY);
+
+    assert_eq!(rig.control.view.context_menu, None);
+    assert_eq!(said(&rig), Some(("Nothing to copy", ACCENT)));
+    assert_eq!(rig.control.view.patterns.item, 1);
+}
+
+#[test]
+fn a_row_menu_lets_the_bar_follow_and_ends_the_action() {
+    // Bar 2 starts at sample 96,100.
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    rig.menu(1_000, 6);
+    taps(&mut rig, 1_010, Button::Ok, false, 1);
+    assert_eq!(rig.control.view.context_menu, Some(ContextMenu::Project(1)));
+    assert_eq!(rig.control.shown_bar(1_020), 0);
+
+    rig.step(100_000);
+
+    assert_eq!(rig.control.shown_bar(100_000), 1);
+    assert!(!rig.control.going());
 }
 
 /// A rig on T1's STEP at grid `grid` with Syn 1 on pad 1 and selected, and Syn 1's note at C4 as a

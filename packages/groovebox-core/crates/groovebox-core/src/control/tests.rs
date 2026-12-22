@@ -14,8 +14,9 @@ use crate::storage::Status;
 use crate::store::NoteRam;
 use crate::ui::frame::{Piece, draw_header, draw_strip};
 use crate::ui::item::{Bar, ItemView, draw_cursor, draw_item};
-use crate::ui::layout::{MAIN_TOP, STRIP_LINE};
+use crate::ui::layout::{MAIN_TOP, STRIP_LINE, rect};
 use crate::ui::test_pixels::{filled, outlined, span};
+use crate::ui::text;
 use crate::ui::tiles::{Tile, TileState, draw_tiles};
 use std::boxed::Box;
 use std::vec::Vec;
@@ -107,6 +108,11 @@ impl<'a> Rig<'a> {
 
     fn turn(&mut self, sample: u64, encoder: u8, clicks: i8) {
         self.queue(sample, Input::EncoderTurn { encoder, clicks });
+    }
+
+    /// Puts every kind of context menu's cursor back on its first line, as in a new view.
+    fn menus_on_first_lines(&mut self) {
+        self.control.view.menu_cursors = View::new().menu_cursors;
     }
 
     /// Holds MENU, taps step `step` (0 to 15) and lets go of MENU, from `sample` to 3 samples
@@ -255,6 +261,19 @@ fn drawn(
     draw_header(&mut screen, &left, &right, None, false, false, "");
     main(&mut screen);
     draw_strip(&mut screen, strip);
+    screen
+}
+
+/// `screen` with a context menu of these action lines over it, the cursor on line `cursor`.
+fn with_menu(mut screen: Screen, lines: &[&str], cursor: i32) -> Screen {
+    let height = 18 * lines.len() as i32 + 5;
+    let y = (269 - height) / 2;
+    screen.fill_rect(rect(157, y, 166, height), BACKGROUND);
+    screen.outline_rect(rect(157, y, 166, height), LINE);
+    for (row, line) in (0..).zip(lines) {
+        text::draw(&mut screen, 174, y + 3 + 18 * row, line, TEXT);
+    }
+    draw_cursor(&mut screen, 160, y + 3 + 18 * cursor, 160, 17);
     screen
 }
 

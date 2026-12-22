@@ -29,10 +29,10 @@ use crate::screen::{Canvas, HEIGHT, WIDTH};
 use crate::ui::frame::{Piece, draw_header, draw_strip};
 use crate::ui::item::{Bar, ItemView, draw_cursor, draw_item};
 use crate::ui::layout::{
-    CHAIN_FIRST, CONTEXT_MENU_INSET, CONTEXT_MENU_VISIBLE, FLOPPY_WIDTH, HEADER_RIGHT, ITEM_HEIGHT,
-    ITEM_PITCH, LIST_VISIBLE, METER_Y, METRONOME_WIDTH, PAGE_FIRST, PAGE_VISIBLE, PAGE_WIDTH,
-    PAGE_X, PICTURE, PIECE_GAP, RECORD_WIDTH, ROW_FIRST, ROW_PITCH, ROW_WIDTH, ROW_X,
-    SAMPLES_VISIBLE, TEXT_INSET, TEXT_X, rect,
+    CHAIN_FIRST, CONTEXT_MENU_INSET, CONTEXT_MENU_VISIBLE, DIGIT_COLUMN, FLOPPY_WIDTH,
+    HEADER_RIGHT, ITEM_HEIGHT, ITEM_PITCH, LIST_VISIBLE, METER_Y, METRONOME_WIDTH, PAGE_FIRST,
+    PAGE_VISIBLE, PAGE_WIDTH, PAGE_X, PICTURE, PIECE_GAP, RECORD_WIDTH, ROW_FIRST, ROW_PITCH,
+    ROW_WIDTH, ROW_X, SAMPLES_VISIBLE, TEXT_INSET, TEXT_X, rect,
 };
 use crate::ui::list::{Row, draw_rows};
 use crate::ui::plot::draw_line;
@@ -75,8 +75,8 @@ impl Control {
     /// that group (S12). A page without a name, as MIX's, is left out of the header (S7).
     ///
     /// The main area shows the page's items with the cursor and the page's picture, the tiles while
-    /// MENU or PAGE is held, or the picker while one is open. STEP shows its lanes and ROLL its rows
-    /// (`draw_step`).
+    /// MENU or PAGE is held, or the picker while one is open. STEP shows its lanes and ROLL its
+    /// rows (`draw_step`).
     /// FX Chain shows the current track's slots as tiles in the place of its first item
     /// (`draw_chain`), the chosen slot in the accent whatever the cursor is on and
     /// with the cursor around it while the cursor is on them, and Type and Move under
@@ -96,10 +96,11 @@ impl Control {
     /// drawn (S13); Delete notes counts the notes a length or signature no longer fits, as "Delete
     /// 24 notes?", with no count line (S12). A context menu shows over the main area in a box
     /// placed as a question's, its lines drawn as a page's items under each other with the cursor
-    /// around one, 12 at most (S14). The strip shows the items that the encoders hold
-    /// (`encoder_items`), also on SAMPLES and POOL while TEMPO, PADS/KEYS, REPEAT or a step is
-    /// held, and nothing while MENU or PAGE is held, a picker or a question is open or the held
-    /// steps have no notes of the selected sound (`held_values`, S12).
+    /// around one, 12 at most (S14); an action's line is its name alone, bright and with no bar.
+    /// The strip shows the items that the encoders hold (`encoder_items`), also on SAMPLES and POOL
+    /// while TEMPO, PADS/KEYS, REPEAT or a step is held, and nothing while MENU or PAGE is held, a
+    /// picker or a question is open or the held steps have no notes of the selected sound
+    /// (`held_values`, S12).
     ///
     /// PATTERN's Patterns page shows New, then a row of each listed pattern (`pattern_row`), with
     /// the cursor, and no meter, so 16 rows fit. PROJECT shows New, then a row of each listed
@@ -330,13 +331,9 @@ impl Control {
         } else if let Some((
             open @ (Picker::Sound
             | Picker::Engine
-            | Picker::Delete(_)
-            | Picker::DeleteSound(_)
             | Picker::Length
             | Picker::Signature
-            | Picker::Effect
-            | Picker::Pattern(_)
-            | Picker::Project(_)),
+            | Picker::Effect),
             picker,
         )) = self.view.picker
         {
@@ -382,45 +379,6 @@ impl Control {
                     },
                     Entry::SynthEngine => Row {
                         left: "Synth",
-                        right: None,
-                        alert: false,
-                        dim: false,
-                    },
-                    Entry::Delete(_)
-                    | Entry::DeleteSound(_)
-                    | Entry::DeletePattern(_)
-                    | Entry::DeleteProject(_) => Row {
-                        left: "Delete",
-                        right: None,
-                        alert: false,
-                        dim: false,
-                    },
-                    Entry::SwitchPattern(_) => Row {
-                        left: "Switch",
-                        right: None,
-                        alert: false,
-                        dim: false,
-                    },
-                    Entry::OpenProject(_) => Row {
-                        left: "Open",
-                        right: None,
-                        alert: false,
-                        dim: false,
-                    },
-                    Entry::CopyPattern(_) | Entry::CopyProject(_) => Row {
-                        left: "Copy",
-                        right: None,
-                        alert: false,
-                        dim: false,
-                    },
-                    Entry::PastePattern(_) => Row {
-                        left: "Paste",
-                        right: None,
-                        alert: false,
-                        dim: false,
-                    },
-                    Entry::ClearPattern(_) => Row {
-                        left: "Clear",
                         right: None,
                         alert: false,
                         dim: false,
@@ -904,21 +862,29 @@ impl Control {
                 ITEM_PITCH * (shown - 1) + ITEM_HEIGHT + 2 * CONTEXT_MENU_INSET,
             );
             let x = x + CONTEXT_MENU_INSET;
-            for (row, (index, item)) in
-                (0..shown).zip(menu.values().iter().enumerate().skip(cursor.scroll))
-            {
+            for (row, line) in (0..shown).zip(cursor.scroll..) {
                 let y = y + CONTEXT_MENU_INSET + ITEM_PITCH * row;
-                let (mut name, mut value) = (Label::new(), Label::new());
-                scrolls |= draw_item(
-                    canvas,
-                    x,
-                    y,
-                    PAGE_WIDTH,
-                    &self.item_view(item, &mut name, &mut value),
-                    true,
-                    (index == cursor.item).then_some(elapsed),
-                );
-                if index == cursor.item {
+                if let Some(action) = menu.action(line) {
+                    text::draw(
+                        canvas,
+                        x + TEXT_INSET + DIGIT_COLUMN,
+                        y,
+                        action.name(),
+                        TEXT,
+                    );
+                } else {
+                    let (mut name, mut value) = (Label::new(), Label::new());
+                    scrolls |= draw_item(
+                        canvas,
+                        x,
+                        y,
+                        PAGE_WIDTH,
+                        &self.item_view(&menu.values()[line], &mut name, &mut value),
+                        true,
+                        (line == cursor.item).then_some(elapsed),
+                    );
+                }
+                if line == cursor.item {
                     draw_cursor(canvas, x, y, PAGE_WIDTH, ITEM_HEIGHT);
                 }
             }

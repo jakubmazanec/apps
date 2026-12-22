@@ -504,7 +504,7 @@ fn a_new_copy_lets_go_of_the_old_tree_after_the_latest_report() {
     assert_eq!(ready(&rig), before + 1);
 }
 
-/// Deletes Syn 2 on POOL with Syn 1 selected: its row is the second, and the picker's first row is
+/// Deletes Syn 2 on POOL with Syn 1 selected: its row is the second, and its menu's only line is
 /// DELETE. From `sample` to 50 samples later, stepped past.
 pub(super) fn delete_syn_2(rig: &mut Rig<'_>, sample: u64) {
     rig.menu(sample, 5);

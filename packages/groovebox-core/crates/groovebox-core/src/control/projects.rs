@@ -1,7 +1,7 @@
-//! The PROJECT screen: New, then a picker for each project of the list (Workflow A).
+//! The PROJECT screen: New, then a row with a context menu for each listed project (Workflow A).
 
 use super::open::listed;
-use super::view::{Cursor, Picker, moved, scrolled};
+use super::view::{Cursor, moved, scrolled};
 use super::{Control, Switch, To};
 use crate::budget;
 use crate::format::{HEADER, put_chunk, take_chunk};
@@ -198,9 +198,9 @@ impl Control {
             || self.project_number == 0
     }
 
-    /// Copy in project `from`'s picker (S12): with 999 listed it says so and does nothing else
-    /// (answer 1). Otherwise the copy waits for its turn (`start_copy`), after a save at once when
-    /// it copies the open project, so that the copy holds what you see.
+    /// Copy in project `from`'s context menu (S12): with 999 listed it says so and does nothing
+    /// else (answer 1). Otherwise the copy waits for its turn (`start_copy`), after a save at once
+    /// when it copies the open project, so that the copy holds what you see.
     pub(super) fn copy_project(&mut self, from: u32) {
         if self.projects.len() == budget::PROJECTS {
             return self.say("999 projects at most", RECORD);
@@ -363,9 +363,9 @@ impl Control {
         self.put_request();
     }
 
-    /// OK on PROJECT: on a project it opens the project's picker (S5), taking the arrows, - and +
-    /// that are held, as a picker does. On New it switches to an empty project under the next
-    /// number, or with 999 listed says so and does nothing else (S10, answer 1).
+    /// OK on PROJECT's New, as a project's row opens its context menu (`menu_target`): it switches
+    /// to an empty project under the next number, or with 999 listed says so and does nothing else
+    /// (S10, answer 1).
     pub(super) fn ok_in_projects(
         &mut self,
         sample: u64,
@@ -373,23 +373,19 @@ impl Control {
         versions: &mut Producer<'_, Version, VERSION_QUEUE>,
         store: &mut Store<'_>,
     ) {
-        match self.view.projects.item.checked_sub(1) {
-            Some(position) => {
-                self.view
-                    .highlight(Picker::Project(self.projects.get(position).0), 0);
-                self.end_held_repeats();
-            }
-            None if self.busy() => {}
-            None if self.projects.len() == budget::PROJECTS => {
-                self.say("999 projects at most", RECORD);
-            }
-            None => self.begin_switch(
+        if self.busy() {
+            return;
+        }
+        if self.projects.len() == budget::PROJECTS {
+            self.say("999 projects at most", RECORD);
+        } else {
+            self.begin_switch(
                 To::New(self.settings.next_project),
                 sample,
                 messages,
                 versions,
                 store,
-            ),
+            );
         }
     }
 

@@ -1434,7 +1434,7 @@ fn short() -> Vec<u8> {
 }
 
 /// From `sample` on, shows SAMPLES, goes into drums/ and onto kick.wav, which previews it, and
-/// asks to delete it: OK opens the Delete picker and OK on Delete the question, 10 samples apart.
+/// asks to delete it: OK opens its menu and OK on Delete the question, 10 samples apart.
 fn ask_to_delete_kick(rig: &mut Rig<'_>, sample: u64) {
     rig.menu(sample, 9);
     for (after, button) in [

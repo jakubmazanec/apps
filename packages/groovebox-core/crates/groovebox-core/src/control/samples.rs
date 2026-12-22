@@ -78,9 +78,8 @@ impl Control {
     /// Sample item gives the selected sound the file (`take_file`), unless it plays that file
     /// already, which changes nothing (S9), and ENGINE switches the selected sound to the sample
     /// engine with it (`start_sample`), each sending the values it changed and what its notes play
-    /// when that changed (`send_values`). On
-    /// SAMPLES a file opens its Delete picker, unless a delete runs or the import replaces a file:
-    /// deletes run one at a time, and never with a replace.
+    /// when that changed (`send_values`). On SAMPLES a file opens its context menu instead, and
+    /// gets here only while it has none (`menu_target`).
     pub(super) fn ok_in_samples(
         &mut self,
         sample: u64,
@@ -98,8 +97,8 @@ impl Control {
                 };
             }
             Some(Row::Up) => go_up(&self.library, list),
-            Some(Row::File(file)) => match self.view.picker {
-                Some((Picker::Sample(pick), _)) => {
+            Some(Row::File(file)) => {
+                if let Some((Picker::Sample(pick), _)) = self.view.picker {
                     self.view.picker = None;
                     self.end_held_repeats();
                     let audio = *self.library.file(file);
@@ -138,12 +137,7 @@ impl Control {
                     };
                     self.send_values(sound, &before, before_engine, sample, messages);
                 }
-                _ if self.delete.is_none() && self.import.replacing().is_none() => {
-                    self.view.highlight(Picker::Delete(file), 0);
-                    self.end_held_repeats();
-                }
-                _ => {}
-            },
+            }
             None => {}
         }
     }

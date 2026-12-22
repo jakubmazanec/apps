@@ -1,7 +1,7 @@
 //! POOL: Remove unused, then every sound of the pool in number order (Workflow A).
 
 use super::Control;
-use super::view::{Cursor, Picker, Question, Screen, moved, scrolled};
+use super::view::{Cursor, Question, Screen, moved, scrolled};
 use crate::budget;
 use crate::input::Button;
 use crate::message::{VERSION_QUEUE, Version};
@@ -40,26 +40,16 @@ impl Control {
         }
     }
 
-    /// OK on POOL: on Remove unused it asks the Remove unused question, or says "No unused sounds"
-    /// in the accent while no sound is unused (answer 4); on a sound it opens the sound's Delete
-    /// picker (S11). What opens takes the arrows, - and + that are held, as a picker does.
+    /// OK on POOL's Remove unused, as a sound's row opens its context menu (`menu_target`): it asks
+    /// the Remove unused question, which takes the arrows, - and + that are held, as a picker does,
+    /// or says "No unused sounds" in the accent while no sound is unused (answer 4).
     pub(super) fn ok_in_pool(&mut self) {
-        match self.view.pool.cursor.item {
-            0 if self.project.unused().next().is_some() => {
-                self.view.question = Some(Question::RemoveUnused);
-            }
-            0 => {
-                self.say("No unused sounds", ACCENT);
-                return;
-            }
-            item => {
-                self.view.highlight(
-                    Picker::DeleteSound(self.project.pool.sounds()[item - 1].number),
-                    0,
-                );
-            }
+        if self.project.unused().next().is_some() {
+            self.view.question = Some(Question::RemoveUnused);
+            self.end_held_repeats();
+        } else {
+            self.say("No unused sounds", ACCENT);
         }
-        self.end_held_repeats();
     }
 
     /// Deletes `sound` from the project (S14) and keeps its number, so that `step` sends its
