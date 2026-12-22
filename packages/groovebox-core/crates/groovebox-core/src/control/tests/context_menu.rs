@@ -1650,6 +1650,55 @@ fn an_edit_starts_again_after_another_change() {
 }
 
 #[test]
+fn position_keeps_a_nudged_note_in_the_menu_after_a_take() {
+    // Bars whose last cell is short: nudged off bar 2's first tick, the note lies in that cell, and
+    // the menu's cell does not.
+    for (beats, unit, grid) in [(7, 8, 640), (7, 8, 1_920), (3, 4, 1_280), (3, 4, 3_840)] {
+        let queue = Queue::new();
+        let (mut rig, syn_1, at) = on_t1(&queue, grid);
+        rig.synth_on(1);
+        rig.control.settings.set(COUNT_IN.id, 0);
+        rig.control.project.patterns[0].bars = 2;
+        rig.control.project.signature = Signature { beats, unit };
+        put(&mut rig, 0, 0, &[at(1, 0)]);
+        rig.control.view.steps = StepCursor { bar: 1, place: 0 };
+        rig.tap(0, Button::Ok);
+        let on_nudge = taps(&mut rig, 10, Button::Down, false, 7);
+        taps(&mut rig, on_nudge, Button::Minus, false, 1);
+        rig.tap(100, Button::Rec);
+        rig.tap(110, Button::Play);
+        // Pad 2's takes change the track's notes, so the next turn starts a new edit.
+        let take = |rig: &mut Rig<'_>, sample| {
+            let before = notes(rig).len();
+            rig.hit(sample, 1, 100);
+            rig.release(sample + 10, 1);
+            rig.step(sample + 20);
+            assert_eq!(notes(rig).len(), before + 1);
+        };
+
+        take(&mut rig, 10_000);
+        rig.turn(20_000, 3, 1);
+        rig.step(20_010);
+        take(&mut rig, 60_000);
+
+        picture(&rig.control);
+        let nudged = Note {
+            place: grid as u16 - 10,
+            ..at(1, 0)
+        };
+        assert!(notes(&rig).contains(&nudged), "{beats}/{unit} at {grid}");
+        assert!(rig.control.in_cell_menu());
+        assert_eq!(
+            rig.control
+                .held_values
+                .map(|held| (held.position, held.nudge)),
+            Some(((1, 1), (-10, -10)))
+        );
+        assert_eq!(count(&rig, syn_1), 1);
+    }
+}
+
+#[test]
 fn an_ended_edit_holds_no_tree() {
     // The edit's notes, the moved one hopping over the one at 480, or the same notes put by hand,
     // then two taps of step 9: two actions, so undo holds neither the edit's first tree nor its
