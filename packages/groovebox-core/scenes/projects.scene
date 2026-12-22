@@ -19,8 +19,8 @@ input 17600 release up
 input 19200 press ok
 input 20800 release ok
 frame 24576
-# MENU + step 7 shows PROJECT again, up onto Project 1 and OK open its picker on Open.
-# Frame: the picker with Open, Copy and Delete.
+# MENU + step 7 shows PROJECT again, up onto Project 1 and OK open its context menu on Open.
+# Frame: the menu with Open, Copy and Delete.
 input 26112 press menu
 input 27712 press step-7
 input 29312 release step-7
@@ -30,7 +30,7 @@ input 35840 release up
 input 37440 press ok
 input 39040 release ok
 frame 40704
-# Down onto Copy and OK copy Project 1, which closes the picker. The copy takes a few batches of
+# Down onto Copy and OK copy Project 1, which closes the menu. The copy takes a few batches of
 # storage requests; by 51,200 it is done.
 # Frame: the header says "Copied to Project 3" and the list gains it.
 input 42240 press down
@@ -38,7 +38,7 @@ input 43840 release down
 input 45440 press ok
 input 47040 release ok
 frame 51200
-# Down twice onto Project 3, OK, two presses of down onto Delete, then OK asks about it.
+# Down twice onto Project 3, OK opens its menu on Copy, down onto Delete, then OK asks about it.
 # Frame: the question "Delete Project 3?" and "OK deletes, Cancel keeps".
 input 52800 press down
 input 54400 release down
@@ -48,13 +48,11 @@ input 59200 press ok
 input 60800 release ok
 input 62400 press down
 input 64000 release down
-input 65600 press down
-input 67200 release down
 input 68800 press ok
 input 70400 release ok
 frame 72192
-# OK deletes it, and the cursor lands on Project 2. Up onto Project 1, OK and OK on Open open it;
-# Project 2 is saved first.
+# OK deletes it, and the cursor lands on Project 2. Up onto Project 1, OK opens its menu on Delete,
+# up twice goes onto Open and OK opens it; Project 2 is saved first.
 # Frame: PROJECT with Project 1 "open".
 input 73600 press ok
 input 75200 release ok
@@ -62,6 +60,10 @@ input 78400 press up
 input 80000 release up
 input 81600 press ok
 input 83200 release ok
+input 83500 press up
+input 83800 release up
+input 84100 press up
+input 84400 release up
 input 84800 press ok
 input 86400 release ok
 frame 90112

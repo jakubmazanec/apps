@@ -109,9 +109,11 @@ input 254400 release step-16
 # MENU + step 3 shows SOUND again. PLAY, then REC drops in. Pads 1 to 12 in KEYS mode and MIDI
 # notes 72 to 75, hit together and let go of 2 samples later, record C4 to D#5 on tick 0, each 1
 # tick long, the least a take keeps; C4 takes the place of the note step 1's tap entered. REC drops
-# out and STOP stops. With step 1 held, PAGE and encoder 2 turned up 7 clicks give all 16 notes 8
-# hits. The other inputs come 2 samples apart. A note of 1 tick lasts 12 or 13 samples at 120 BPM,
-# so all 8 of its hits start in the busiest batch.
+# out and STOP stops. MENU + step 1 shows STEP, left fifteen times goes to step 1, OK opens its
+# cell's context menu, down five times goes onto Ratchet and + seven times gives all 16 notes 8
+# hits. CANCEL closes the menu, right goes back and MENU + step 3 shows SOUND again. Those inputs
+# come 12 samples apart, the others 2. A note of 1 tick lasts 12 or 13 samples at 120 BPM, so all 8
+# of its hits start in the busiest batch.
 input 254402 press menu
 input 254404 press step-9
 input 254406 release step-9
@@ -161,11 +163,102 @@ input 254432 press rec
 input 254434 release rec
 input 254436 press stop
 input 254438 release stop
-input 254440 press step-1
-input 254442 press page
-input 254444 release page
-input 254446 turn encoder-2 7
-input 254448 release step-1
+input 254440 press menu
+input 254452 press step-1
+input 254464 release step-1
+input 254476 release menu
+input 254488 press left
+input 254500 release left
+input 254512 press left
+input 254524 release left
+input 254536 press left
+input 254548 release left
+input 254560 press left
+input 254572 release left
+input 254584 press left
+input 254596 release left
+input 254608 press left
+input 254620 release left
+input 254632 press left
+input 254644 release left
+input 254656 press left
+input 254668 release left
+input 254680 press left
+input 254692 release left
+input 254704 press left
+input 254716 release left
+input 254728 press left
+input 254740 release left
+input 254752 press left
+input 254764 release left
+input 254776 press left
+input 254788 release left
+input 254800 press left
+input 254812 release left
+input 254824 press left
+input 254836 release left
+input 254848 press ok
+input 254860 release ok
+input 254872 press down
+input 254884 release down
+input 254896 press down
+input 254908 release down
+input 254920 press down
+input 254932 release down
+input 254944 press down
+input 254956 release down
+input 254968 press down
+input 254980 release down
+input 254992 press plus
+input 255004 release plus
+input 255016 press plus
+input 255028 release plus
+input 255040 press plus
+input 255052 release plus
+input 255064 press plus
+input 255076 release plus
+input 255088 press plus
+input 255100 release plus
+input 255112 press plus
+input 255124 release plus
+input 255136 press plus
+input 255148 release plus
+input 255160 press cancel
+input 255172 release cancel
+input 255184 press right
+input 255196 release right
+input 255208 press right
+input 255220 release right
+input 255232 press right
+input 255244 release right
+input 255256 press right
+input 255268 release right
+input 255280 press right
+input 255292 release right
+input 255304 press right
+input 255316 release right
+input 255328 press right
+input 255340 release right
+input 255352 press right
+input 255364 release right
+input 255376 press right
+input 255388 release right
+input 255400 press right
+input 255412 release right
+input 255424 press right
+input 255436 release right
+input 255448 press right
+input 255460 release right
+input 255472 press right
+input 255484 release right
+input 255496 press right
+input 255508 release right
+input 255520 press right
+input 255532 release right
+input 255544 press menu
+input 255556 press step-3
+input 255568 release step-3
+input 255580 release menu
 input 256000 press tempo
 input 256800 release tempo
 # Sample page: Loop on, so a note of pad goes round pad.wav instead of ending with it and sounds

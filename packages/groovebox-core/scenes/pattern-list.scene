@@ -20,16 +20,16 @@ input 22400 press step-3
 input 24000 release step-3
 input 25600 release page
 frame 27264
-# Down onto Pattern 1 and OK open its picker on Switch.
-# Frame: the picker with Switch, Copy, Paste, Clear and Delete.
+# Down onto Pattern 1 and OK open its context menu on Switch.
+# Frame: the menu with Switch, Copy, Paste, Clear and Delete.
 input 28800 press down
 input 30400 release down
 input 32000 press ok
 input 33600 release ok
 frame 35200
-# Down onto Copy and OK copy Pattern 1, which closes the picker. Down three times onto Pattern 4,
-# OK and two presses of down onto Paste, and OK put the four notes and the 1 bar into Pattern 4,
-# which had no notes, so nothing is asked.
+# Down onto Copy and OK copy Pattern 1, which closes the menu. Down three times onto Pattern 4,
+# OK opens its menu on Copy, and down onto Paste and OK put the four notes and the 1 bar into
+# Pattern 4, which had no notes, so nothing is asked.
 input 36800 press down
 input 38400 release down
 input 40000 press ok
@@ -44,19 +44,21 @@ input 52800 press ok
 input 54400 release ok
 input 56000 press down
 input 57600 release down
-input 59200 press down
-input 60800 release down
 input 62400 press ok
 input 64000 release ok
 # PLAY starts pattern 1 at 96,000, so its passes start at 96,000, 192,000, 288,000 and so on.
 input 96000 press play
 input 97600 release play
-# OK on Pattern 4 opens its picker and OK on Switch queues it in beat 3 of the first pass, 144,000
-# to 168,000. It takes over at the end of the pass, 192,000.
+# OK on Pattern 4 opens its menu on Paste, up twice goes onto Switch and OK queues it in beat 3 of
+# the first pass, 144,000 to 168,000. It takes over at the end of the pass, 192,000.
 # Frame: the list with Pattern 1 "playing", Pattern 4 "queued", the header "P1→4". The gallery
 # calls it pattern-patterns.png.
 input 150000 press ok
 input 151600 release ok
+input 151900 press up
+input 152200 release up
+input 152500 press up
+input 152800 release up
 input 153200 press ok
 input 154800 release ok
 frame 160000

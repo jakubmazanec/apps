@@ -12,25 +12,100 @@ input 11200 press step-9
 input 12800 release step-9
 input 14400 press step-13
 input 16000 release step-13
-# Step 5 held and a press of PAGE flip the NOTE strip to its second page: Condition, Ratchet, Shape
-# and Nudge on encoders 1 to 4. A turn waits until PAGE is let go. Encoder 2 turned up 1 click sets
-# Ratchet 2. The page stays for the steps held next: step 9 gets Ratchet 3 and, once it has hits,
-# Shape Rising from encoder 3, and step 13 Ratchet 8 and Shape Falling. Step 5 keeps Flat.
-# Frame: STEP with the strip's second page while step 13 is held.
-input 17600 press step-5
-input 19200 press page
-input 20800 release page
-input 22400 turn encoder-2 1
-input 24000 release step-5
-input 25600 press step-9
-input 27200 turn encoder-2 2
-input 28800 turn encoder-3 1
-input 30400 release step-9
-input 32000 press step-13
-input 33600 turn encoder-2 7
-input 35200 turn encoder-3 2
+# Left eight times goes to step 5, OK opens its cell's context menu, down five times goes onto
+# Ratchet and + sets Ratchet 2. CANCEL closes the menu, right four times goes to step 9 and OK opens
+# its menu on Ratchet: + twice sets Ratchet 3 and, once it has hits, down onto Shape and + sets
+# Shape Rising. Step 13's menu opens on Shape: up onto Ratchet and + seven times set Ratchet 8, and
+# down onto Shape and + twice set Shape Falling. Step 5 keeps Flat.
+# Frame: step 13's menu.
+input 17600 press left
+input 17800 release left
+input 18000 press left
+input 18200 release left
+input 18400 press left
+input 18600 release left
+input 18800 press left
+input 19000 release left
+input 19200 press left
+input 19400 release left
+input 19600 press left
+input 19800 release left
+input 20000 press left
+input 20200 release left
+input 20400 press left
+input 20600 release left
+input 20800 press ok
+input 21000 release ok
+input 21200 press down
+input 21400 release down
+input 21600 press down
+input 21800 release down
+input 22000 press down
+input 22200 release down
+input 22400 press down
+input 22600 release down
+input 22800 press down
+input 23000 release down
+input 23200 press plus
+input 23400 release plus
+input 23600 press cancel
+input 23800 release cancel
+input 24000 press right
+input 24200 release right
+input 24400 press right
+input 24600 release right
+input 24800 press right
+input 25000 release right
+input 25200 press right
+input 25400 release right
+input 25600 press ok
+input 25800 release ok
+input 26000 press plus
+input 26200 release plus
+input 26400 press plus
+input 26600 release plus
+input 26800 press down
+input 27000 release down
+input 27200 press plus
+input 27400 release plus
+input 27600 press cancel
+input 27800 release cancel
+input 28000 press right
+input 28200 release right
+input 28400 press right
+input 28600 release right
+input 28800 press right
+input 29000 release right
+input 29200 press right
+input 29400 release right
+input 29600 press ok
+input 29800 release ok
+input 30000 press up
+input 30200 release up
+input 30400 press plus
+input 30600 release plus
+input 30800 press plus
+input 31000 release plus
+input 31200 press plus
+input 31400 release plus
+input 31600 press plus
+input 31800 release plus
+input 32000 press plus
+input 32200 release plus
+input 32400 press plus
+input 32600 release plus
+input 32800 press plus
+input 33000 release plus
+input 33200 press down
+input 33400 release down
+input 33600 press plus
+input 33800 release plus
+input 34000 press plus
+input 34200 release plus
 frame 38400
-input 40000 release step-13
+# A tap of CANCEL closes the menu.
+input 39200 press cancel
+input 40000 release cancel
 # MENU + step 9 shows PATTERN's Timing page, and encoder 3 turned up 10 clicks sets Swing 60%.
 # MENU + step 1 shows STEP again, with a comb on each cell of a ratcheted note.
 # Frame: STEP with the combs.

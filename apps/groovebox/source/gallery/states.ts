@@ -106,7 +106,7 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
     frame: 'samples-screen/frame-54400.png',
     approved: 'samples.png',
   },
-  {title: 'Delete picker on Bass.wav', frame: 'samples-delete/frame-17664.png'},
+  {title: "A file's context menu", frame: 'samples-delete/frame-17664.png'},
   {
     title: 'Question before deleting Bass.wav',
     frame: 'samples-delete/frame-22400.png',
@@ -223,9 +223,9 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
     frame: 'roll/frame-614400.png',
     approved: 'roll.png',
   },
-  {title: 'The NOTE panel on ROLL', frame: 'roll/frame-636800.png'},
+  {title: "The cell's context menu on ROLL", frame: 'roll/frame-636800.png'},
   {
-    title: 'The NOTE panel on STEP',
+    title: "The cell's context menu on STEP",
     frame: 'roll/frame-670464.png',
     approved: 'note-panel.png',
   },
@@ -252,7 +252,7 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
   {title: 'The steps under SHIFT with pattern 2 waiting', frame: 'switching/frame-104832.png'},
   {title: 'Pattern 1 after switching back', frame: 'switching/frame-393216.png'},
   {title: 'The Patterns page while stopped', frame: 'pattern-list/frame-27264.png'},
-  {title: "A pattern's picker", frame: 'pattern-list/frame-35200.png'},
+  {title: "A pattern's context menu", frame: 'pattern-list/frame-35200.png'},
   {
     title: 'The Patterns page with pattern 4 queued',
     frame: 'pattern-list/frame-160000.png',
@@ -273,7 +273,7 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
     approved: 'project.png',
   },
   {title: 'STEP of a new, empty project', frame: 'projects/frame-24576.png'},
-  {title: "A project's picker", frame: 'projects/frame-40704.png'},
+  {title: "A project's context menu", frame: 'projects/frame-40704.png'},
   {title: 'PROJECT after copying Project 1', frame: 'projects/frame-51200.png'},
   {
     title: 'Delete Project 3?',
@@ -322,9 +322,9 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
   {title: "PATTERN's Repeat page", frame: 'arp/frame-24064.png'},
   {title: 'The Repeat page keeping an arpeggio', frame: 'arp/frame-774400.png'},
   {
-    title: "The NOTE strip's second page",
+    title: "The cell's context menu with a ratchet",
     frame: 'ratchet/frame-38400.png',
-    approved: 'note-strip.png',
+    approved: 'note-panel.png',
   },
   {title: 'STEP with ratchets', frame: 'ratchet/frame-57600.png', approved: 'step-stopped.png'},
   {title: 'ROLL with ratchets', frame: 'ratchet/frame-64000.png', approved: 'roll.png'},
@@ -334,7 +334,7 @@ export const STATES: ReadonlyArray<{title: string; frame: string; approved?: str
     approved: 'note-strip.png',
   },
   {
-    title: "The NOTE panel's second page",
+    title: "The cell's context menu with a condition",
     frame: 'conditions/frame-76800.png',
     approved: 'note-panel.png',
   },

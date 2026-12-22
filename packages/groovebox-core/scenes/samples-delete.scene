@@ -10,7 +10,7 @@ input 4800 press step-10
 input 6400 release step-10
 input 8000 release menu
 frame 9600
-# Down onto Bass.wav plays it, and OK opens its Delete picker, which stops it.
+# Down onto Bass.wav plays it, and OK opens its context menu, which stops it.
 input 11200 press down
 input 12800 release down
 input 14400 press ok

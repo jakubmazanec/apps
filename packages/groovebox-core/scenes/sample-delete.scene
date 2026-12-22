@@ -47,7 +47,7 @@ input 56000 turn encoder-4 -1
 input 57600 press pads-keys
 input 59200 release pads-keys
 input 60800 pad-hit 0 100
-# MENU + step 10 opens SAMPLES on kick.wav. OK opens its Delete picker and OK on Delete asks
+# MENU + step 10 opens SAMPLES on kick.wav. OK opens its context menu and OK on Delete asks
 # "Delete kick.wav?", which 2 sounds use.
 input 64000 press menu
 input 65600 press step-10
