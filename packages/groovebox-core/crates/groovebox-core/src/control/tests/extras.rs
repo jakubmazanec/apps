@@ -12,6 +12,8 @@ use super::timing::strip_shows;
 use super::undo::shift_cancel;
 use super::*;
 use crate::extras::Extras;
+use crate::param::GRID;
+use crate::project::Signature;
 use crate::store::note::Note;
 
 /// The strip of a note as a tap enters it: C4 at 127, a sixteenth long, where it lay.
@@ -462,6 +464,70 @@ fn a_nudge_leaves_position_at_plus_0_for_steps_pressed_later() {
     rig.step(at + 10);
     assert_eq!(nudge(&rig), Some((-10, 0)));
     assert!(strip_shows(&rig.control, &new_strip()));
+}
+
+#[test]
+fn position_moves_a_nudged_note_with_its_step_after_another_sound_joins() {
+    // Nudged back off a bar's first tick into the short last cell of the bar before, and nudged
+    // on in a bar of one cell: pad 2 starts a new edit, whose POSITION still counts from the step.
+    for (beats, unit, grid, step, nudge, lands) in [
+        (7, 8, 640, 0, Button::Minus, (1, 630)),
+        (4, 4, 7_680, 15, Button::Plus, (2, 7_210)),
+    ] {
+        let queue = Queue::new();
+        let mut rig = Rig::new(&queue);
+        let syn_1 = rig.synth_on(0);
+        rig.synth_on(1);
+        rig.control.project.tracks[0].set(GRID.id, grid);
+        rig.control.project.patterns[0].bars = 3;
+        rig.control.project.signature = Signature { beats, unit };
+        put(
+            &mut rig,
+            0,
+            0,
+            &[Note {
+                bar: 1,
+                ..entered(step, syn_1, 60)
+            }],
+        );
+        rig.control.view.steps = view::StepCursor { bar: 1, place: 0 };
+        rig.press(100, Button::Step(step as u8));
+        let at = taps(&mut rig, 200, nudge, false, 1);
+        rig.hit(at, 1, 100);
+        rig.release(at + 10, 1);
+        rig.turn(at + 20, 3, 1);
+        rig.step(at + 30);
+
+        let moved: Vec<_> = notes(&rig)
+            .iter()
+            .filter(|note| note.sound == syn_1)
+            .map(|note| (note.bar, note.place))
+            .collect();
+        assert_eq!(moved, [lands], "{beats}/{unit} at {grid}");
+    }
+}
+
+#[test]
+fn notes_nudged_by_different_ticks_hop_over_the_tick_they_would_meet_on() {
+    // At 7/8 and 1/8T the cell at 6,400 is short. Step 14's note, nudged from it to 6,280, and step
+    // 13's at 5,960 would both move on to 6,600.
+    let queue = Queue::new();
+    let mut rig = nudging(&queue, &[(5_960, 60), (6_400, 60)], 13);
+    rig.control.project.tracks[0].set(GRID.id, 640);
+    rig.control.project.patterns[0].bars = 2;
+    rig.control.project.signature = Signature { beats: 7, unit: 8 };
+    let at = taps(&mut rig, 300, Button::Minus, false, 12);
+    rig.press(at, Button::Step(12));
+    rig.turn(at + 10, 3, 1);
+    rig.step(at + 20);
+
+    assert_eq!(
+        notes(&rig)
+            .iter()
+            .map(|note| (note.bar, note.place))
+            .collect::<Vec<_>>(),
+        [(1, 200), (1, 520)]
+    );
 }
 
 #[test]

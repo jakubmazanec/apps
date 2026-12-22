@@ -352,8 +352,9 @@ pub struct Control {
     /// The bar and sixteenth each step button showed when it last went down, on which its tap acts
     /// (S16).
     pressed: [StepCursor; 16],
-    /// Where the notes of each step button lie while it is held: the place it showed at its press,
-    /// which POSITION moves by as many grid steps as the notes, with notes there or not (S14).
+    /// Where the notes of each step button lie while it is held, less what NUDGE moved them
+    /// (`nudged`): the place it showed at its press, which POSITION moves by as many grid steps as
+    /// the notes, with notes there or not (S14).
     held: [StepCursor; 16],
     /// The grid steps POSITION and the ticks NUDGE moved each held step's notes since its press
     /// (Groove S13).
