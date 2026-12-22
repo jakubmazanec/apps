@@ -787,6 +787,31 @@ fn letting_go_removes_what_went_silent() {
 }
 
 #[test]
+fn an_erase_that_takes_the_open_menus_notes_closes_it() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, syn_2) = two_synths(&queue);
+    playing(&mut rig, &beats(syn_1, syn_2));
+    rig.press(10_000, Button::Cancel);
+    rig.hit(10_010, 0, 100);
+    // On beat 2, which the music reaches at 24,000.
+    rig.control.view.steps.place = 1_920;
+    rig.tap(10_020, Button::Ok);
+    rig.press(10_030, Button::Down);
+    rig.step(10_040);
+    assert!(rig.control.in_cell_menu());
+
+    // Down stays held: on STEP it would repeat into Syn 2's lane.
+    rig.release(30_000, 0);
+    rig.step(30_010);
+
+    assert_eq!(on(&rig, 0), without(syn_1, syn_2, &[2]));
+    picture(&rig.control);
+    assert_eq!(rig.control.view.context_menu, None);
+    rig.step(10_030 + REPEAT_DELAY + 5 * REPEAT_EVERY);
+    assert_eq!(rig.track().selected_sound, Some(syn_1));
+}
+
+#[test]
 fn an_erased_note_leaves_the_screen_as_the_music_reaches_it() {
     let queue = Queue::new();
     let (mut rig, syn_1, syn_2) = two_synths(&queue);

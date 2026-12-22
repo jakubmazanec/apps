@@ -75,8 +75,8 @@ impl Control {
     /// that group (S12). A page without a name, as MIX's, is left out of the header (S7).
     ///
     /// The main area shows the page's items with the cursor and the page's picture, the tiles while
-    /// MENU or PAGE is held, or the picker while one is open. STEP shows its lanes and ROLL its
-    /// rows (`draw_step`).
+    /// MENU or PAGE is held, or the picker while one is open. STEP shows its lanes and ROLL its rows
+    /// (`draw_step`).
     /// FX Chain shows the current track's slots as tiles in the place of its first item
     /// (`draw_chain`), the chosen slot in the accent whatever the cursor is on and
     /// with the cursor around it while the cursor is on them, and Type and Move under

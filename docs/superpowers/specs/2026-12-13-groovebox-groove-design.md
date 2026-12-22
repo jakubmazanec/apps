@@ -389,7 +389,8 @@ My calls: a press of PAGE under a held step is still taken; SHAPE shows "–" wh
 hit; − and + nudge on every screen while the strip shows for held steps.
 
 Rejected: each encoder's push swapping its cell between two values (pairs nobody can guess); a
-gesture per extra, such as hold step + REPEAT taps for hits (CONDITION would end up in a menu only).
+gesture per extra, such as hold step + REPEAT taps for hits (the reason at that time: CONDITION
+would end up in a menu only, which was chosen since).
 
 ## Randomization
 

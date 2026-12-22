@@ -5,6 +5,7 @@ use super::erase::asks;
 use super::library::{converted_with, row};
 use super::opening::{holding, saved, set, settings_at};
 use super::pattern::{entered, notes_in, put, ready, versions};
+use super::roll::taps;
 use super::sample_sounds::sample_on;
 use super::saving::names;
 use super::undo::{put_each, report, shift_cancel};
@@ -423,6 +424,31 @@ fn the_cursor_stays_on_the_deleted_row_when_it_moved_meanwhile() {
 
     assert_eq!(listed(&rig), [1, 4, 5]);
     assert_eq!(rig.control.view.projects, Cursor { item: 2, scroll: 0 });
+}
+
+#[test]
+fn the_cursor_stays_on_the_project_whose_menu_is_open_when_a_delete_ends() {
+    // Down twice to Project 5's row, or not at all: the menu of Project 2, which goes.
+    for (downs, number, item) in [(2, 5, 3), (0, 2, 2)] {
+        let queue = Queue::new();
+        let mut rig = three_projects(&queue);
+        assert!(rig.control.projects.add(5));
+        pick_delete(&mut rig, 10, 1);
+        rig.tap(200, Button::Ok);
+        rig.step(210);
+
+        // The Delete is not taken yet.
+        let at = taps(&mut rig, 220, Button::Down, false, downs);
+        rig.tap(at, Button::Ok);
+        rig.settle(300);
+
+        assert_eq!(listed(&rig), [1, 4, 5]);
+        assert_eq!(
+            rig.control.view.context_menu,
+            Some(ContextMenu::Project(number))
+        );
+        assert_eq!(rig.control.view.projects, Cursor { item, scroll: 0 });
+    }
 }
 
 #[test]

@@ -710,6 +710,12 @@ impl Control {
                 {
                     break;
                 }
+                // The menu's lines have no values to show once an erase took all its notes.
+                if self.in_cell_menu() && self.summary(store).is_none() {
+                    self.view.context_menu = None;
+                    self.end_held_repeats();
+                    self.follow_pattern(store);
+                }
                 redraw = true;
                 continue;
             }
@@ -2058,22 +2064,21 @@ impl Control {
     /// While a picker is open the controls act on it. The arrows, - and + move its highlight
     /// (`nudge`), OK chooses the highlighted row and closes it, New sample opening the sample
     /// picker, and a tap of CANCEL closes it (`release`). In the Engine picker the sound's own
-    /// engine changes nothing (S9); Synth gives the sound the synth's defaults and
-    /// keeps its chain, and Sample opens the sample picker, so the sound switches only once a file
-    /// is chosen there. In the sample picker OK and CANCEL act as on SAMPLES (`ok_in_samples`,
-    /// `cancel_in_samples`). PLAY, STOP, REC and SHIFT + T1 to T4 act as usual. T1 to T4, MENU,
-    /// PAGE, ROLL, PADS/KEYS, TEMPO, REPEAT, COPY, the steps and the encoder pushes are dropped:
-    /// they are taken, so they act neither now nor when they are let go, and the picker stays open.
-    /// Every other combination does nothing there either: an arrow, - or + pressed while SHIFT or
-    /// PADS/KEYS is held, even a PADS/KEYS dropped by the picker, is taken at its press, so it
-    /// neither moves the highlight nor repeats, also once SHIFT or PADS/KEYS is let go. Opening and
-    /// closing the picker take the arrows, - and + that are held, as a counted MENU or PAGE does
-    /// (`end_held_repeats`). In the Length and Signature pickers the current value changes nothing,
-    /// and another applies at once (`reshape`) unless it no longer fits some notes (`doomed`),
-    /// which opens the Delete notes question (S12), "Can't undo." first when its undo would hold
-    /// more than `UNDO_BLOCKS` or more than the free blocks less `RESERVE` (`undo_cost`, S9). In
-    /// the Type picker the slot's own effect changes nothing, and another clears the slot and
-    /// starts it at its defaults (S15).
+    /// engine changes nothing (S9); Synth gives the sound the synth's defaults and keeps its chain,
+    /// and Sample opens the sample picker, so the sound switches only once a file is chosen there.
+    /// In the sample picker OK and CANCEL act as on SAMPLES (`ok_in_samples`, `cancel_in_samples`).
+    /// PLAY, STOP, REC and SHIFT + T1 to T4 act as usual. T1 to T4, MENU, PAGE, ROLL, PADS/KEYS,
+    /// TEMPO, REPEAT, COPY, the steps and the encoder pushes are dropped: they are taken, so they
+    /// act neither now nor when they are let go, and the picker stays open. Every other combination
+    /// does nothing there either: an arrow, - or + pressed while SHIFT or PADS/KEYS is held, even a
+    /// PADS/KEYS dropped by the picker, is taken at its press, so it neither moves the highlight
+    /// nor repeats, also once SHIFT or PADS/KEYS is let go. Opening and closing the picker take the
+    /// arrows, - and + that are held, as a counted MENU or PAGE does (`end_held_repeats`). In the
+    /// Length and Signature pickers the current value changes nothing, and another applies at once
+    /// (`reshape`) unless it no longer fits some notes (`doomed`), which opens the Delete notes
+    /// question (S12), "Can't undo." first when its undo would hold more than `UNDO_BLOCKS` or more
+    /// than the free blocks less `RESERVE` (`undo_cost`, S9). In the Type picker the slot's own
+    /// effect changes nothing, and another clears the slot and starts it at its defaults (S15).
     /// While a question is open only OK and a tap of CANCEL answer it. OK on SAMPLES' DELETE
     /// deletes the file (`delete_file`) unless the import replaces a file; on POOL's DELETE it
     /// deletes the sound (`delete_sound`) and moves the cursor to the row above (S16); on Remove
@@ -2193,7 +2198,8 @@ impl Control {
                     self.open_context_menu(target, sample, messages);
                 }
             }
-            // With a menu open or a step held, the action it would undo is still going (S3).
+            // With a cell's menu open or a step held, the action it would undo is still going (S3);
+            // in a list row's menu it just does nothing.
             Button::Cancel
                 if !picker
                     && !question

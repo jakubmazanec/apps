@@ -1931,8 +1931,8 @@ fn a_held_step_past_a_shortened_patterns_end_no_longer_counts() {
     let mut rig = shaped(&queue, 2, FOUR_FOUR, place(0, 0));
     let syn_1 = rig.synth_on(0);
     put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
-    // PAGE with steps held flips the NOTE strip, so the Bars page opens first (PAGE + step 2 opens
-    // the Bars page).
+    // PAGE does nothing with steps held, so the Bars page opens first (PAGE + step 2 opens the Bars
+    // page).
     on_bars(&mut rig, 0);
     // Step 1 held on its note in bar 1, step 3 on nothing in bar 2.
     rig.press(20, Button::Step(0));
@@ -1975,7 +1975,7 @@ fn a_hit_under_a_step_held_past_a_narrowed_bars_end_adds_no_note() {
     let syn_1 = rig.synth_on(0);
     let syn_2 = rig.synth_on(1);
     put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
-    // PAGE with steps held flips the NOTE strip, so the Bars page opens first.
+    // PAGE does nothing with steps held, so the Bars page opens first.
     on_bars(&mut rig, 0);
     // POSITION moves step 1 and its note to the 15th sixteenth, which 3/4 has no room for.
     rig.press(20, Button::Step(0));

@@ -888,7 +888,11 @@ fn page_does_nothing_in_the_menu_or_under_a_held_step() {
     rig.tap(100, Button::Ok);
     rig.step(110);
     let view = rig.control.view;
-    taps(&mut rig, 200, Button::Page, false, 1);
+    rig.press(200, Button::Page);
+    rig.step(210);
+    assert!(rig.control.tiles().is_none());
+    rig.let_go(220, Button::Page);
+    rig.step(230);
     assert_eq!(rig.control.view, view);
 
     // On STEP and on SOUND, where PAGE alone shows the pages' tiles.

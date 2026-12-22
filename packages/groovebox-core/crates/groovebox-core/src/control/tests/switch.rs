@@ -4,11 +4,13 @@
 use super::super::clipboard::Clipped;
 use super::copy::clip_notes;
 use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
+use super::patterns::on_patterns;
 use super::record::shows_header;
 use super::step_view::on_tracks;
 use super::timing::{THREE_FOUR, choose, meter, on_bars, playing_4_bars, tempo};
 use super::undo::shift_cancel;
 use super::*;
+use crate::control::context_menu::ContextMenu;
 use crate::control::lanes::Lane;
 use crate::project::FOUR_FOUR;
 use crate::sequencer::{Meter, Run};
@@ -548,6 +550,53 @@ fn a_held_step_or_the_open_menu_keeps_the_pattern_until_let_go() {
     rig.step(395_010);
     assert_eq!(rig.control.view.context_menu, None);
     assert_eq!(rig.control.project.pattern, 1);
+}
+
+#[test]
+fn a_menu_whose_notes_an_erase_takes_at_the_switch_gives_way_to_the_new_pattern() {
+    // Pattern 1's note in bar 4, sixteenth 5, from 312,100, erased until the switch at 384,100.
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    let synth = rig.synth_on(0);
+    put(
+        &mut rig,
+        0,
+        0,
+        &[Note {
+            bar: 3,
+            ..entered(4, synth, 60)
+        }],
+    );
+    rig.menu(10_000, 0);
+    rig.control.view.steps.place = 4 * 480;
+    shift_step(&mut rig, 200_000, 1);
+    rig.press(300_000, Button::Cancel);
+    rig.hit(300_010, 0, 100);
+    rig.tap(300_020, Button::Ok);
+    rig.step(300_030);
+    assert!(rig.control.in_cell_menu());
+
+    rig.step(384_200);
+
+    assert_eq!(rig.control.project.patterns[0].tracks[0], Tree(None));
+    assert_eq!(rig.control.view.context_menu, None);
+    assert_eq!((rig.control.project.pattern, rig.control.playing), (1, 1));
+    picture(&rig.control);
+}
+
+#[test]
+fn the_view_follows_a_switch_under_a_row_menu() {
+    let queue = Queue::new();
+    let mut rig = playing_4_bars(&queue);
+    shift_step(&mut rig, 200_000, 1);
+    on_patterns(&mut rig, 300_000);
+    rig.tap(300_100, Button::Down);
+    rig.tap(300_110, Button::Ok);
+
+    rig.step(384_200);
+
+    assert_eq!(rig.control.view.context_menu, Some(ContextMenu::Pattern(0)));
+    assert_eq!((rig.control.project.pattern, rig.control.playing), (1, 1));
 }
 
 #[test]

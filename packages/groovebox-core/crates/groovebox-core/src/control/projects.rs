@@ -1,5 +1,6 @@
 //! The PROJECT screen: New, then a row with a context menu for each listed project (Workflow A).
 
+use super::context_menu::ContextMenu;
 use super::open::listed;
 use super::view::{Cursor, moved, scrolled};
 use super::{Control, Switch, To};
@@ -346,7 +347,8 @@ impl Control {
 
     /// The storage's reply to the `Delete` of project `number`: whatever it answers, the row goes,
     /// and a folder the storage kept comes back at the next start (S6). The cursor goes to the
-    /// row's place, or to the last row, wherever it moved meanwhile (S4).
+    /// row's place, or to the last row, wherever it moved meanwhile (S4), but with another
+    /// project's context menu open to that project's row (`land_on_project`).
     pub(super) fn project_deleted(&mut self, number: u32) {
         self.deleting_project = None;
         let cursor = &mut self.view.projects;
@@ -355,11 +357,17 @@ impl Control {
             .position(number)
             .map_or(cursor.item, |position| position + 1);
         self.projects.remove(number);
-        let item = item.min(self.projects.len());
-        *cursor = Cursor {
-            item,
-            scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
-        };
+        if let Some(ContextMenu::Project(open)) = self.view.context_menu
+            && open != number
+        {
+            self.land_on_project(open);
+        } else {
+            let item = item.min(self.projects.len());
+            *cursor = Cursor {
+                item,
+                scroll: scrolled(item, cursor.scroll, LIST_VISIBLE),
+            };
+        }
         self.put_request();
     }
 

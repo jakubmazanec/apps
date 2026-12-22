@@ -718,7 +718,8 @@ clashes with holding several steps, and LENGTH covers it.
   PITCH, VELOCITY, LENGTH and POSITION **(owner's choice)**, so a turn changes its line and moves
   the cursor onto it, scrolling if needed, and the strip shows the four. OK and an encoder's push do
   nothing, as on the NOTE strip's items.
-- A tap of CANCEL closes it and the cursor stays on the cell. SHIFT + CANCEL does nothing.
+- A tap of CANCEL closes it and the cursor stays on the cell. SHIFT + CANCEL does nothing. The menu
+  closes by itself when an erase leaves its cell without notes **(my call)**.
 - Apart from the controls described here, the menu follows the rule for an open picker (Workflow A):
   the music carries on; PLAY, STOP, REC, SHIFT + T1–T4 and the volume act; pads and keys sound and
   are recorded but do not select or move anything; and T1–T4, MENU, PAGE, ROLL, PADS/KEYS, TEMPO,
