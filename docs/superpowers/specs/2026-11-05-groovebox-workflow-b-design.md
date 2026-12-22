@@ -707,9 +707,9 @@ clashes with holding several steps, and LENGTH covers it.
   not saved **(approved proposal)**. Arrows, − and + held when it opens stop repeating.
 - **Opening it stops following (owner's choice),** as moving the cursor into another bar does. The
   cursor takes the cell as it showed, and the cell, the view and the step buttons stay on that bar
-  while the music plays on. While the menu is open the bar shown ignores following, so PLAY or SHIFT
-  - PLAY act on the music as usual and the following they turn on takes the view once the menu is
-    closed. SHIFT + PLAY acts here and does nothing in the list rows' menus **(my call)**.
+  while the music plays on. While the menu is open the bar shown ignores following, so PLAY or
+  SHIFT + PLAY act on the music as usual and the following they turn on takes the view once the menu
+  is closed. SHIFT + PLAY acts here and does nothing in the list rows' menus **(my call)**.
 - **SHIFT + OK does nothing while TEMPO is held,** as OK belongs to tapping the tempo there **(my
   call)**.
 - Up and down move one line and stop at the first and the last; SHIFT + up or down, left and right

@@ -289,7 +289,7 @@ ear; the kick and the tom get their punch from the pitch envelope.
   music can steal it. It plays when the arrows or − and + move the highlight onto a file, and it
   stops when the highlight leaves the file: onto another file, which starts that file's; onto a
   folder row, which plays nothing. Nothing else starts it: not opening the list; not coming back to
-  it from the picker with DELETE or from a question; not a delete that moves the cursor; not moving
+  it from a file's context menu or from a question; not a delete that moves the cursor; not moving
   onto the file being deleted while its delete runs. OK, CANCEL, STOP while stopped and leaving the
   SAMPLES screen fade it out within one 32-sample chunk; holding MENU or PAGE without choosing a
   screen does not. It works while the music plays. A file it plays to its end fades to silence over
