@@ -58,7 +58,7 @@ The sections below mark which points the owner chose.
 | Patterns       | Up to 999; 1–16 always exist and switch with SHIFT + step; a switch waits for the end of the pattern                                              |
 | Time signature | 1 to 16 over 4 or 8, per project; a pattern is a whole number of bars                                                                             |
 | Step buttons   | One bar of sixteenths for the selected sound; a long bar continues on a short second page                                                         |
-| Grid           | Each track's: step entry, quantize and later note repeat and the arpeggiator; a new track is at 1/16                                              |
+| Grid           | Each track's: step entry, quantize, note repeat and the arpeggiator; a new track is at 1/16                                                       |
 | Tempo          | Per project, 30 to 300 BPM; holding TEMPO shows the timing strip, a tap turns the metronome on or off                                             |
 | STEP and ROLL  | One scrolling view at a fixed scale for each grid; rows are sounds on STEP and pitches on ROLL                                                    |
 | Cursor         | A cell; OK adds a note or opens the cell's context menu, CANCEL removes                                                                           |
@@ -167,7 +167,7 @@ Rejected:
   - where a step-entered note lands: the start of the button's sixteenth;
   - what recording with quantize on snaps to;
   - how long a step-entered note is: one grid step;
-  - what its track's swing works on and later the rate of note repeat and the arpeggiator.
+  - what its track's swing works on and the rate of note repeat and the arpeggiator.
 - Changing it never moves a stored note.
 - Grid positions are counted from the start of each bar. A bar the grid does not divide ends its
   last cell with the bar, so that cell is shorter than a grid step: 1/4 in 7/8 or 1/1 in 3/4.

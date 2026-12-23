@@ -427,6 +427,9 @@ My calls:
 
 - The first note after PLAY, a jump, a pattern switch or a change of length or signature is never
   early. It sounds on time or late. When the pattern loops, its first note can be early.
+- When the old pattern's next pass has already begun early as a switch is asked for, its early notes
+  and the new pattern's are both heard.
+- A note whose early moment has passed, at PLAY or after a turn or an edit, sounds at once.
 - Every change within an amount is equally likely. Timing 20% is as often 20% late as 3% late.
 - Pitch counts scale notes from the note itself. A note outside the scale goes to a scale note when
   it moves and stays where it is when it does not. At the lowest and highest MIDI notes it stops at
