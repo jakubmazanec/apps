@@ -156,17 +156,18 @@ struct Placed {
 }
 
 impl Placed {
-    /// Whether `other` is this note on the same time through, as stored.
+    /// Whether `other` is this note on the same time through: after a change of length another
+    /// bar's note can fall on its tick.
     fn is(&self, other: &Self) -> bool {
         self.track == other.track
             && self.straight == other.straight
-            && self.note.sound == other.note.sound
-            && self.note.pitch == other.note.pitch
+            && self.note.key() == other.note.key()
     }
 }
 
 /// Where a note off its place is (Random S3): it waits to sound early, it sounded early and its
-/// place has yet to pass or its place has passed and it waits to sound late.
+/// place has yet to pass, unless a switch comes first, or its place has passed and it waits to sound
+/// late.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stray {
     Early,
@@ -812,17 +813,18 @@ impl Sequencer {
     /// sound's `amounts` first (Random S3). Their Timing moves its start and its end early or late,
     /// but never before the meter in force's tick, nor does a note of a waiting switch or meter
     /// sound before that takes over. A note that sounds early, silent or not, only passes its
-    /// place, and one silent on its place does not sound late either. Then nothing at `until` or
-    /// before is due again, and an `until` earlier than the one before leaves due what was. Each
-    /// start takes the next number with the top bit set (S24); a full table first ends the note
-    /// that ends soonest. A muted track's notes only pass (`mute`), and so do those of a running
-    /// erase and those of an ended one due before its `until`, which goes once its `until` is at or
-    /// before the sample advanced to (S12), and those whose condition does not play on the time
-    /// through of their tick (S5). The repeats' steps come too, playing or stopped, each after the
-    /// rest at its sample and in `RepeatId` order (S10). A ratcheted note's first hit is its start,
-    /// and its later hits come at the samples split from its start to its end as heard when it
-    /// started, each a start of its own on its track before the track's pattern notes, those off
-    /// their place first; one that would only pass drops the note's later hits (S6, S8).
+    /// place, though a new pattern's note there sounds, and one silent on its place does not sound
+    /// late either. Then nothing at `until` or before is due again, and an `until` earlier than the
+    /// one before leaves due what was. Each start takes the next number with the top bit set (S24);
+    /// a full table first ends the note that ends soonest. A muted track's notes only pass
+    /// (`mute`), and so do those of a running erase and those of an ended one due before its
+    /// `until`, which goes once its `until` is at or before the sample advanced to (S12), and those
+    /// whose condition does not play on the time through of their tick (S5). The repeats' steps
+    /// come too, playing or stopped, each after the rest at its sample and in `RepeatId` order
+    /// (S10). A ratcheted note's first hit is its start, and its later hits come at the samples
+    /// split from its start to its end as heard when it started, each a start of its own on its
+    /// track before the track's pattern notes, those off their place first; one that would only
+    /// pass drops the note's later hits (S6, S8).
     pub fn advance(
         &mut self,
         until: u64,
@@ -1061,8 +1063,9 @@ impl Sequencer {
         if let Some(due) = next_due {
             self.due = self.due.max(due);
             self.take_passed_run();
-            // The walk never comes to a note deleted since it sounded early: its entry goes once
-            // the walk and the music are past its place, heard less than a grid step late.
+            // The walk never comes to a note that an edit or a change of length took away since it
+            // sounded early: its entry goes once the walk and the music are past its place, heard
+            // less than a grid step late.
             let passed = self.tracks.each_ref().map(|track| {
                 track
                     .walk
@@ -1267,7 +1270,9 @@ impl Sequencer {
     }
 
     /// The queued trees take over with `switch`, and the ones they replace wait for `take_ended`.
+    /// Their notes that sounded early are forgotten, so the new ones all sound (Random S3).
     fn take_queued(&mut self, switch: Meter) {
+        self.drop_strayed(|_, stray| stray == Stray::Sounded);
         self.ended = Some((self.tracks.map(|track| track.tree), switch));
         for (track, tree) in self
             .tracks
@@ -5103,6 +5108,84 @@ mod tests {
                 "{after:?}"
             );
         }
+    }
+
+    /// `rig` plays `bars` bars on `grid`, and `takes_over`, given 1,088 samples before their end,
+    /// which is the edit lead and two chunks, makes `step(0)` of bar 1 come there: it sounds once,
+    /// on time or late. Gives whether the note there before had sounded early, silent or not.
+    fn sounds_after_a_takeover(
+        mut rig: Rig<'_>,
+        grid: u32,
+        bars: u64,
+        takes_over: impl FnOnce(&mut Rig<'_>),
+    ) -> bool {
+        rig.sequencer.set_swing(0, unswung(grid));
+        let line = bars * 96_000;
+        rig.events(line - 1_088);
+        takes_over(&mut rig);
+        let sounded = rig
+            .sequencer
+            .strayed
+            .iter()
+            .flatten()
+            .any(|(_, stray)| *stray == Stray::Sounded);
+
+        let starts = rig.sounded(line + 12_031);
+
+        assert_eq!(starts.len(), 1, "after {bars} bars");
+        assert!(starts[0].0 >= line && starts[0].1.bar == 0, "{starts:?}");
+        sounded
+    }
+
+    /// A new pattern's `step(0)` sounds after 2, 4, 6 ... 40 bars of `old` alone, though `old` had
+    /// sounded early for the next bar in some of them.
+    fn sounds_after_a_switch(grid: u32, old: Note) {
+        let sounded = (2..=40).step_by(2).filter(|&bars| {
+            let ram = NoteRam::boxed();
+            sounds_after_a_takeover(straying(&ram, [old]), grid, bars, |rig| {
+                queued(rig, [step(0)]);
+                rig.sequencer.queue(Some(one_bar(bars * 7_680)));
+            })
+        });
+        assert!(sounded.count() > 0);
+    }
+
+    #[test]
+    fn a_switch_plays_its_first_note_after_the_same_one_sounded_early() {
+        sounds_after_a_switch(480, step(0));
+    }
+
+    #[test]
+    fn a_switch_plays_its_first_note_after_the_same_one_was_early_and_silent() {
+        // 2:2 does not play on the odd time that would come next.
+        sounds_after_a_switch(1_920, conditioned(60, 2));
+    }
+
+    #[test]
+    fn a_cut_to_1_bar_plays_it_after_bar_2_was_early_and_silent() {
+        // The cut comes as bar 2 would start, on an odd time, when its 2:2 does not play.
+        let sounded = (1..=37).step_by(4).filter(|&bars| {
+            let ram = NoteRam::boxed();
+            let mut rig = Rig::with(
+                &ram,
+                Meter {
+                    bars: 2,
+                    ..FOUR_BARS
+                },
+                [
+                    step(0),
+                    Note {
+                        bar: 1,
+                        ..conditioned(60, 2)
+                    },
+                ],
+            );
+            rig.amounts.timing = 50;
+            sounds_after_a_takeover(rig, 1_920, bars, |rig| {
+                rig.sequencer.meter(one_bar(bars * 7_680), &rig.notes);
+            })
+        });
+        assert!(sounded.count() > 0);
     }
 
     #[test]
