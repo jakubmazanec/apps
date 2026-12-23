@@ -482,6 +482,10 @@ pub const ENTRIES: &[Entry] = &[
     FINE_TUNE,
     PITCH_AMOUNT,
     PITCH_DECAY,
+    RANDOM_VELOCITY,
+    RANDOM_TIMING,
+    RANDOM_PITCH,
+    RANDOM_LENGTH,
     WAVE,
     SHAPE,
     SPREAD,
@@ -1041,9 +1045,9 @@ mod tests {
     };
 
     #[test]
-    fn the_list_passes_its_check_with_42_sound_5_device_5_project_and_10_track_entries() {
+    fn the_list_passes_its_check_with_46_sound_5_device_5_project_and_10_track_entries() {
         assert_eq!(check(ENTRIES), Ok(()));
-        assert_eq!(count(ENTRIES, Scope::Sound), 42);
+        assert_eq!(count(ENTRIES, Scope::Sound), 46);
         assert_eq!(count(ENTRIES, Scope::Device), 5);
         assert_eq!(count(ENTRIES, Scope::Project), 5);
         assert_eq!(count(ENTRIES, Scope::Track), 10);

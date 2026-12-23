@@ -243,3 +243,35 @@ pub const PITCH_DECAY: Entry = Entry {
     default: 10_403,
     ..TIME_SOUND
 };
+
+pub const RANDOM_VELOCITY: Entry = Entry {
+    id: ParamId(1040),
+    name: "Velocity",
+    high: 127,
+    unit: Unit::None,
+    ..COUNT_SOUND
+};
+
+pub const RANDOM_TIMING: Entry = Entry {
+    id: ParamId(1041),
+    name: "Timing",
+    high: 50,
+    unit: Unit::Percent,
+    ..COUNT_SOUND
+};
+
+pub const RANDOM_PITCH: Entry = Entry {
+    id: ParamId(1042),
+    name: "Pitch",
+    high: 12,
+    unit: Unit::None,
+    ..COUNT_SOUND
+};
+
+pub const RANDOM_LENGTH: Entry = Entry {
+    id: ParamId(1043),
+    name: "Length",
+    high: 100,
+    unit: Unit::Percent,
+    ..COUNT_SOUND
+};

@@ -6,10 +6,11 @@ use crate::param::{
     FILTER_DECAY, FILTER_RELEASE, FILTER_SUSTAIN, FILTER_TYPE, FILTER_VELOCITY, FINE_TUNE, GLIDE,
     GLIDE_TIME, GRID, KEY, KEY_FOLLOW, LEVEL, LOOP, LOOP_END, LOOP_START, MASTER_LEVEL, METRONOME,
     METRONOME_LEVEL, MODE, NOISE_LEVEL, OSCILLATOR_2_FINE_TUNE, OSCILLATOR_2_INTERVAL,
-    OSCILLATOR_2_LEVEL, PAN, PITCH_AMOUNT, PITCH_DECAY, PLAY_MODE, ParamId, QUANTIZE, RANGE,
-    RELEASE, REPEAT, REPEAT_LENGTH, RESONANCE, REVERB_DECAY, REVERB_LEVEL, REVERB_PRE_DELAY,
-    REVERB_TONE, REVERSE, ROOT_NOTE, SCALE, SHAPE, SPREAD, START, SUB_LEVEL, SUSTAIN, SWING, TEMPO,
-    TRANSPOSE, TRIGGER, VELOCITY, VOLUME_VELOCITY, WAVE,
+    OSCILLATOR_2_LEVEL, PAN, PITCH_AMOUNT, PITCH_DECAY, PLAY_MODE, ParamId, QUANTIZE,
+    RANDOM_LENGTH, RANDOM_PITCH, RANDOM_TIMING, RANDOM_VELOCITY, RANGE, RELEASE, REPEAT,
+    REPEAT_LENGTH, RESONANCE, REVERB_DECAY, REVERB_LEVEL, REVERB_PRE_DELAY, REVERB_TONE, REVERSE,
+    ROOT_NOTE, SCALE, SHAPE, SPREAD, START, SUB_LEVEL, SUSTAIN, SWING, TEMPO, TRANSPOSE, TRIGGER,
+    VELOCITY, VOLUME_VELOCITY, WAVE,
 };
 use crate::project::pool::{Engine, Sound};
 use crate::project::track::{Effect, Slot};
@@ -111,8 +112,8 @@ pub struct PageDef {
     pub picture: Option<Picture>,
 }
 
-/// The most pages a screen has: FX's Chain page and a page for each of the six slots.
-pub const MOST_PAGES: usize = 7;
+/// The most pages a screen has: SOUND's.
+pub const MOST_PAGES: usize = 8;
 
 /// A screen's pages by value, as FX's follow the current track's slots (S17). It derefs to the
 /// pages in order.
@@ -289,6 +290,16 @@ const PITCH: PageDef = PageDef {
         item(FINE_TUNE, Some(1)),
         item(PITCH_AMOUNT, Some(2)),
         item(PITCH_DECAY, Some(3)),
+    ],
+    picture: None,
+};
+const RANDOM: PageDef = PageDef {
+    name: "Random",
+    items: &[
+        item(RANDOM_VELOCITY, Some(0)),
+        item(RANDOM_TIMING, Some(1)),
+        item(RANDOM_PITCH, Some(2)),
+        item(RANDOM_LENGTH, Some(3)),
     ],
     picture: None,
 };
@@ -477,9 +488,9 @@ pub(super) const NOTE: [ItemDef; 8] = [
     },
 ];
 
-/// SOUND's pages for a sound: `pad`, the page of its engine, then those of its chain, voice and
-/// pitch.
-const fn sound_pages(pad: PageDef, engine: PageDef) -> [PageDef; 7] {
+/// SOUND's pages for a sound: `pad`, the page of its engine, then those of its chain, voice, pitch
+/// and random amounts.
+const fn sound_pages(pad: PageDef, engine: PageDef) -> [PageDef; MOST_PAGES] {
     [
         pad,
         engine,
@@ -488,6 +499,7 @@ const fn sound_pages(pad: PageDef, engine: PageDef) -> [PageDef; 7] {
         VOLUME_ENVELOPE,
         VOICE,
         PITCH,
+        RANDOM,
     ]
 }
 
@@ -497,12 +509,12 @@ const fn sound_pages(pad: PageDef, engine: PageDef) -> [PageDef; 7] {
 /// SAMPLES, POOL and PROJECT have none.
 ///
 /// SOUND works on the track's selected pad: its Pad page, then the page of the sound's engine
-/// (Sample or Synth) and the pages of its chain, its voice and its pitch. While that pad is empty
-/// there is no sound to copy or to shape, and SOUND has only the Pad page with its Sound item. A
-/// sound selected on no pad has no pad to put a sound on or to copy to, so its Pad page holds
-/// Engine alone, on encoder 3. FX has its Chain page, then a page for each slot in chain order, its
-/// effect's or an empty slot's (S16). PATTERN has its Timing, Bars, Patterns, Repeat and Keys pages
-/// and MIX its one page.
+/// (Sample or Synth) and the pages of its chain, its voice, its pitch and its random amounts. While
+/// that pad is empty there is no sound to copy or to shape, and SOUND has only the Pad page with its
+/// Sound item. A sound selected on no pad has no pad to put a sound on or to copy to, so its Pad page
+/// holds Engine alone, on encoder 3. FX has its Chain page, then a page for each slot in chain order,
+/// its effect's or an empty slot's (S16). PATTERN has its Timing, Bars, Patterns, Repeat and Keys
+/// pages and MIX its one page.
 pub fn pages(screen: Screen, sound: Option<&Sound>, pad: bool, slots: &[Slot; 6]) -> Pages {
     let pages: &[PageDef] = match screen {
         Screen::Step | Screen::Roll | Screen::Pool | Screen::Project | Screen::Samples => &[],
@@ -510,13 +522,13 @@ pub fn pages(screen: Screen, sound: Option<&Sound>, pad: bool, slots: &[Slot; 6]
             return Pages {
                 pages: core::array::from_fn(|page| match page {
                     0 => CHAIN,
-                    _ => match slots[page - 1].effect {
-                        Effect::Empty => EMPTY_SLOT,
-                        Effect::Delay => DELAY,
-                        Effect::Reverb => REVERB,
+                    _ => match slots.get(page - 1).map(|slot| slot.effect) {
+                        None | Some(Effect::Empty) => EMPTY_SLOT,
+                        Some(Effect::Delay) => DELAY,
+                        Some(Effect::Reverb) => REVERB,
                     },
                 }),
-                count: MOST_PAGES,
+                count: 1 + slots.len(),
             };
         }
         Screen::Mix => &[MIX],
@@ -621,6 +633,11 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn fx_has_its_chain_and_six_slot_pages() {
+        assert_eq!(pages(Screen::Fx, None, true, &SLOTS).len(), 7);
     }
 
     #[test]

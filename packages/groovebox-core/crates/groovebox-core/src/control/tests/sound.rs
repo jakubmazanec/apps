@@ -5,8 +5,9 @@ use crate::param::{
     ATTACK, CHOKE_GROUP, CUTOFF, DECAY, ENVELOPE_AMOUNT, FILTER_ATTACK, FILTER_DECAY,
     FILTER_RELEASE, FILTER_SUSTAIN, FILTER_TYPE, FILTER_VELOCITY, FINE_TUNE, GLIDE, GLIDE_TIME, HP,
     KEY_FOLLOW, LEVEL, LP_12, MODE, NOISE_LEVEL, OSCILLATOR_2_FINE_TUNE, OSCILLATOR_2_INTERVAL,
-    OSCILLATOR_2_LEVEL, PAN, PITCH_AMOUNT, PITCH_DECAY, PLAY_MODE, PULSE, RELEASE, RESONANCE,
-    SHAPE, SPREAD, SUB_LEVEL, SUPERSAW, SUSTAIN, TRANSPOSE, TRIGGER, VOLUME_VELOCITY, WAVE,
+    OSCILLATOR_2_LEVEL, PAN, PITCH_AMOUNT, PITCH_DECAY, PLAY_MODE, PULSE, RANDOM_LENGTH,
+    RANDOM_PITCH, RANDOM_TIMING, RANDOM_VELOCITY, RELEASE, RESONANCE, SHAPE, SPREAD, SUB_LEVEL,
+    SUPERSAW, SUSTAIN, TRANSPOSE, TRIGGER, VOLUME_VELOCITY, WAVE,
 };
 use crate::ui::layout::HEADER_LINE;
 use crate::ui::list::{Row, draw_rows};
@@ -1275,7 +1276,7 @@ pub(super) fn set_param(sound: SoundNumber, id: ParamId, value: i32) -> MessageK
 }
 
 #[test]
-fn sound_has_seven_pages_while_the_pad_has_a_synth() {
+fn sound_has_eight_pages_while_the_pad_has_a_synth() {
     let queue = Queue::new();
     let mut rig = Rig::new(&queue);
     rig.synth_on(0);
@@ -1291,12 +1292,13 @@ fn sound_has_seven_pages_while_the_pad_has_a_synth() {
         "Volume envelope",
         "Voice",
         "Pitch",
+        "Random",
     ];
     let shown: [Tile; 16] = core::array::from_fn(|at| Tile {
         name: names.get(at).copied(),
         state: match at {
             0 => TileState::Current,
-            1..=6 => TileState::Exists,
+            1..=7 => TileState::Exists,
             _ => TileState::Empty,
         },
     });
@@ -1315,6 +1317,7 @@ fn sound_has_seven_pages_while_the_pad_has_a_synth() {
             step(4),
             step(5),
             step(6),
+            step(7),
             track(0)
         ]
     );
@@ -1326,7 +1329,7 @@ fn each_page_holds_its_items_on_the_encoders() {
     let mut rig = Rig::new(&queue);
     rig.synth_on(0);
     rig.menu(0, 2);
-    let pages: [(&str, &[(&str, ParamId)]); 6] = [
+    let pages: [(&str, &[(&str, ParamId)]); 7] = [
         (
             "Synth",
             &[
@@ -1390,6 +1393,15 @@ fn each_page_holds_its_items_on_the_encoders() {
                 ("Fine tune", FINE_TUNE.id),
                 ("Pitch amount", PITCH_AMOUNT.id),
                 ("Pitch decay", PITCH_DECAY.id),
+            ],
+        ),
+        (
+            "Random",
+            &[
+                ("Velocity", RANDOM_VELOCITY.id),
+                ("Timing", RANDOM_TIMING.id),
+                ("Pitch", RANDOM_PITCH.id),
+                ("Length", RANDOM_LENGTH.id),
             ],
         ),
     ];
@@ -1516,6 +1528,45 @@ fn lists_step_with_turns_and_minus_plus_and_ok_does_nothing_on_them() {
         [
             message(2, 200, set_param(syn_1, WAVE.id, 3)),
             message(3, 220, set_param(syn_1, WAVE.id, SUPERSAW)),
+        ]
+    );
+}
+
+#[test]
+fn the_random_page_sets_the_selected_sounds_amounts() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let syn_1 = rig.synth_on(0);
+    rig.menu(0, 2);
+    rig.page(10, 7);
+    rig.step(20);
+    let amounts = [RANDOM_VELOCITY, RANDOM_TIMING, RANDOM_PITCH, RANDOM_LENGTH];
+    let read = |rig: &Rig<'_>| {
+        amounts.map(|entry| {
+            let mut value = Label::<16>::new();
+            param::format(&entry, rig.control.value(entry.id), &mut value);
+            String::from(value.as_str())
+        })
+    };
+    assert_eq!(read(&rig), ["0", "0%", "0", "0%"]);
+    rig.sent();
+
+    for (encoder, clicks) in (0..).zip([127, 60, 20, 120]) {
+        rig.turn(30 + u64::from(encoder), encoder, clicks);
+    }
+    rig.step(40);
+
+    assert_eq!(read(&rig), ["127", "50%", "12", "100%"]);
+    assert_eq!(
+        rig.sent()
+            .iter()
+            .map(|message| message.kind)
+            .collect::<Vec<_>>(),
+        [
+            set_param(syn_1, RANDOM_VELOCITY.id, 127),
+            set_param(syn_1, RANDOM_TIMING.id, 50),
+            set_param(syn_1, RANDOM_PITCH.id, 12),
+            set_param(syn_1, RANDOM_LENGTH.id, 100),
         ]
     );
 }
