@@ -5368,9 +5368,12 @@ mod tests {
         );
         rig.sequencer.set_swing(1, unswung(7_680));
         rig.starts(0);
+        let mut shared = 0;
 
         for tick in 1..3 * 7_680 {
             let starts = rig.starts(tick * 25 / 2);
+            let track = |start: Option<&(u8, _, _, _)>| start.map(|start| start.0);
+            shared += usize::from(track(starts.first()) != track(starts.last()));
 
             // The old pass's notes come before the next one's.
             assert!(
@@ -5383,6 +5386,7 @@ mod tests {
                 "{tick}: {starts:?}"
             );
         }
+        assert!(shared > 0, "no tick starts notes of both tracks");
     }
 
     #[test]

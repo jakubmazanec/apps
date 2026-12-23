@@ -319,8 +319,8 @@ patterns should work, so everything here is a starting point and expected to cha
   deletes what no longer fits, after a question **(decided)**.
 - **The step buttons are always one bar** of sixteenths for the selected sound. Every bar starts on
   button 1, and a long bar continues on a short second page **(decided)**.
-- **One GRID setting,** as on the EP-133, for step entry, quantize and later note repeat and the
-  arpeggiator; 1/16 in version 1 **(decided)**.
+- **One GRID setting,** as on the EP-133, for step entry, quantize, note repeat and the arpeggiator;
+  1/16 in version 1 **(decided)**.
 - **Holding TEMPO** shows tempo, grid, swing and quantize, and a tap turns the metronome on or off
   **(decided)**. 30 to 300 BPM, a metronome and a one-bar count-in **(decided)**.
 - **STEP and ROLL** are one scrolling view at a fixed scale, whose rows are sounds on STEP and
