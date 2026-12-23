@@ -252,6 +252,7 @@ pub const RANDOM_VELOCITY: Entry = Entry {
     ..COUNT_SOUND
 };
 
+/// A share of the track's grid step.
 pub const RANDOM_TIMING: Entry = Entry {
     id: ParamId(1041),
     name: "Timing",
@@ -260,6 +261,7 @@ pub const RANDOM_TIMING: Entry = Entry {
     ..COUNT_SOUND
 };
 
+/// Notes of the project's scale.
 pub const RANDOM_PITCH: Entry = Entry {
     id: ParamId(1042),
     name: "Pitch",

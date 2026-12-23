@@ -223,7 +223,8 @@ pub const KEY: Entry = Entry {
     ..LIST_SOUND
 };
 
-/// The project's scale: the notes the pads play from the key up.
+/// The project's scale: the notes the pads play from the key up, which Random's Pitch strays within
+/// too.
 pub const SCALE: Entry = Entry {
     id: ParamId(104),
     name: "Scale",

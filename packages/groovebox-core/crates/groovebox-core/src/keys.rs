@@ -110,7 +110,8 @@ impl Keyboard {
 }
 
 /// `pitch` moved by `notes` notes of the scale up or down, counted from it, stopping at the last
-/// scale note within 0 to 127.
+/// scale note within 0 to 127; one outside the scale with no scale note beyond it stays where it
+/// is.
 pub fn in_scale(pitch: u8, notes: i32, key: u8, scale: u8) -> u8 {
     let held = |pitch: &u8| SCALES[usize::from(scale)].contains(&((pitch + 12 - key) % 12));
     let count = notes.unsigned_abs() as usize;
@@ -245,6 +246,8 @@ mod tests {
             ((0, -2, 0, 0), 0),
             // C Major.
             ((125, 3, 0, 1), 127),
+            // C# Major, 127 being outside it.
+            ((127, 1, 1, 1), 127),
         ] {
             assert_eq!(in_scale(pitch, notes, key, scale), moved, "{pitch} {notes}");
         }
