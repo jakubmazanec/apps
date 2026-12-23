@@ -87,12 +87,7 @@ in it may get in their way.
 - **Growing while recording,** as a setting that chooses between growing and a fixed loop. When a
   pattern grows and how growing ends is designed with it.
 - **When a pattern switch happens:** at once or at the end of the pattern, as a choice.
-- **Scales and chords** in KEYS mode.
-- **Note repeat and an arpeggiator,** at the grid's rate.
 - **Automation:** knob movements recorded into the pattern; see "Automation, later".
-- **Randomization** of note values, applied as the pattern plays as deviations from the stored note.
-  It takes its randomness from seeds (Foundation), so it plays the same every time, and it is never
-  written back. The quantized notes are its starting point.
 - **Hidden notes and CROP:** keeping notes that a shorter bar or pattern no longer plays; see
   "Changing the signature or the length".
 - **Time signatures per pattern.**

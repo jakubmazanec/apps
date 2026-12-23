@@ -91,11 +91,12 @@ CHORD and own chord shape (Groove), saved in the track's pairs.
 **A sound** has a number that is unique within the project and never reused while the project lives,
 even after a delete **(my call)**, so a number in any file or on any screen only ever meant one
 sound. It carries its automatic name, its engine, and its parameters as "ID = number" pairs,
-addressed by layer and engine as Sound decided. A sample sound also carries which library file it
-plays: the file's path in the library. The fingerprint of the file's audio (see "Sample files")
-joins it with the companion (see "Later, with the companion"). A file replaced by a dropped file of
-the same name keeps being found by its path, so the sound plays the new audio; the fingerprint, once
-it comes with the companion, will not make it missing **(owner's choice)**.
+addressed by layer and engine as Sound decided; they include its four random amounts (Groove). A
+sample sound also carries which library file it plays: the file's path in the library. The
+fingerprint of the file's audio (see "Sample files") joins it with the companion (see "Later, with
+the companion"). A file replaced by a dropped file of the same name keeps being found by its path,
+so the sound plays the new audio; the fingerprint, once it comes with the companion, will not make
+it missing **(owner's choice)**.
 
 **Pads, notes and the selected sound refer to sounds by number.** "Deleting a sound in use" means a
 number that appears anywhere always points at a sound that exists, undo, redo and the clipboard

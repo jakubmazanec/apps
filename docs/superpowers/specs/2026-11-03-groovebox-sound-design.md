@@ -248,7 +248,8 @@ PAD page comes before them and they keep this order:
   group; the encoders hold play mode, glide time, glide always or only between overlapping notes and
   trigger mode **(owner's choice)**;
 - pitch: transpose, fine tune, pitch amount, pitch decay; all four on the encoders **(owner's
-  choice)**.
+  choice)**;
+- random: velocity, timing, pitch, length; all four on the encoders (Groove).
 
 **Starting sound,** what NEW SYNTH puts on a pad, written in code and expected to change: a plain
 open saw. The wave is saw and the filter is open: low-pass 24 dB, cutoff 100%, resonance 0%,

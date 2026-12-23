@@ -419,6 +419,26 @@ My proposals, approved:
 - **A note with several hits** gets one change, which all its hits share.
 - **STEP and ROLL show the stored notes,** not the changes.
 
+**A chord (owner's choice, 2026-12-23):** each note of a chord gets its own change of velocity,
+timing and length. PITCH moves the whole chord by the same number of scale notes. A chord is the
+notes of one sound on one track that start together.
+
+My calls:
+
+- The first note after PLAY, a jump, a pattern switch or a change of length or signature is never
+  early. It sounds on time or late. When the pattern loops, its first note can be early.
+- Every change within an amount is equally likely. Timing 20% is as often 20% late as 3% late.
+- Pitch counts scale notes from the note itself. A note outside the scale goes to a scale note when
+  it moves and stays where it is when it does not. At the lowest and highest MIDI notes it stops at
+  the last scale note.
+- Pads light for what you hear: at the moment the note sounds and, in KEYS mode, on the pitch it
+  plays. A pitch no pad plays lights none.
+- CANCEL + pad silences a sound's notes when they would sound and removes them by their place. So an
+  early note whose place comes just after you let go can be silent once and stay in the pattern.
+- An amount turned while playing counts for notes that have not been moved yet. A note already
+  waiting to sound late still does after a pattern switch. STOP and a jump drop it.
+- At most 128 notes are off their place at one moment. Any more play on their place.
+
 Rejected: amounts per track (a drum track's kick would vary with its hats); per note (humanizing a
 whole recorded part would mean editing every note); both per sound and per note; VELOCITY and TIMING
 only.
@@ -457,7 +477,7 @@ This reverses Workflow B's rejection of tap tempo, as the version 2 overview dec
   word's other 11 bits hold CONDITION, the hits less 1 and SHAPE; a note stays 16 bytes. The format
   became version 2 (owner's choice, 2026-12-19).
 - **Working memory** may need raising; the owner is asked with real numbers once the plans know
-  them.
+  them. Raised by 65,536 to 2,293,760 for randomization (owner's choice, 2026-12-23).
 
 ## Changes to other specs
 
