@@ -3,7 +3,7 @@
 
 use super::opening::{holding, saved, settings_at};
 use super::*;
-use crate::param::RANDOM_PITCH;
+use crate::param::{RANDOM_PITCH, RANDOM_TIMING};
 
 /// A new project with Syn 1's note in step 1 of a pattern of 1 bar and its Pitch at 12.
 fn straying(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
@@ -69,4 +69,32 @@ fn the_player_strays_pitches_in_an_opened_projects_scale() {
     rig.open();
 
     strays_in_a_minor(&mut rig);
+}
+
+#[test]
+fn a_pad_lights_when_its_strayed_note_sounds() {
+    let queue = Queue::new();
+    let mut rig = Rig::new(&queue);
+    let syn_1 = rig.synth_on(0);
+    let sound = rig.control.project.pool.get_mut(syn_1).unwrap();
+    sound.set(RANDOM_TIMING.id, 50);
+    rig.tap(10, Button::Step(4));
+    // A selected pad is lit anyway.
+    rig.hit(20, 1, 100);
+    rig.release(30, 1);
+    rig.tap(1_000, Button::Play);
+
+    // Whether pad 1 is lit 200 samples before step 5's place in each pass and 100 after it.
+    let lit: Vec<[bool; 2]> = (0..20)
+        .map(|pass| {
+            let place = 1_000 + pass * 96_000 + 24_000;
+            [place - 200, place + 100].map(|sample| {
+                rig.step(sample);
+                rig.lit().contains(&Lights::PAD)
+            })
+        })
+        .collect();
+
+    assert!(lit.iter().any(|&[before, _]| before), "{lit:?}");
+    assert!(lit.iter().any(|&[_, after]| !after), "{lit:?}");
 }

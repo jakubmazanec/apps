@@ -46,8 +46,13 @@ pub fn draw(times: u32, track: u8, note: Note, pitch: u8) -> u32 {
 
 /// A whole number from −`amount` to `amount`, each as likely: `draw % (2 × amount + 1) − amount`.
 fn stray(draw: u32, amount: u32) -> i32 {
-    // An amount is at most 127, so both fit.
+    // An amount is at most half the longest grid step, 3,840 ticks, so both fit.
     (draw % (2 * amount + 1)) as i32 - amount as i32
+}
+
+/// The ticks TIMING moves a note, negative for early, on a grid of `grid` ticks (S2, S3).
+pub fn shift(own: u32, timing: u8, grid: u32) -> i32 {
+    stray(seed(own.wrapping_add(2)), grid * u32::from(timing) / 100)
 }
 
 /// `note` with its velocity, pitch and length changed (S2, S3), from its own draw and its chord's.

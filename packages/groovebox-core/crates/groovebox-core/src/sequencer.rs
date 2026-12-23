@@ -6,7 +6,7 @@ use crate::message::NoteId;
 use crate::param::{ARP_MODE, KEY, RANGE, REPEAT_LENGTH, TEMPO};
 use crate::project::pool::SoundNumber;
 use crate::project::{FOUR_FOUR, Signature};
-use crate::random::{Amounts, draw, strayed};
+use crate::random::{Amounts, draw, shift, strayed};
 use crate::repeat::{ARP_KEYS, REPEATS, RepeatChange, RepeatId, RepeatSettings, arp_step};
 use crate::store::note::{Key, Note};
 use crate::store::tree::Cursor;
@@ -143,14 +143,35 @@ impl Hits {
     }
 }
 
-/// A pattern note as it comes due: its place's straight tick, the tick it starts at as heard and
-/// its time through.
+/// A pattern note as it comes due: its place's straight tick, the tick it starts at as heard, the
+/// ticks TIMING moved that by, 0 on its place, and its time through.
+#[derive(Clone, Copy)]
 struct Placed {
     track: u8,
     straight: u64,
     tick: u64,
     times: u32,
     note: Note,
+    by: i64,
+}
+
+impl Placed {
+    /// Whether `other` is this note on the same time through, as stored.
+    fn is(&self, other: &Self) -> bool {
+        self.track == other.track
+            && self.straight == other.straight
+            && self.note.sound == other.note.sound
+            && self.note.pitch == other.note.pitch
+    }
+}
+
+/// Where a note off its place is (Random S3): it waits to sound early, it sounded early and its
+/// place has yet to pass or its place has passed and it waits to sound late.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stray {
+    Early,
+    Sounded,
+    Late,
 }
 
 /// A running repeat: whether it is kept, its velocity and the sample its count runs from: its first
@@ -199,19 +220,36 @@ struct Erase {
     until: Option<u64>,
 }
 
+/// A walk over a track's notes in time.
+#[derive(Clone, Copy)]
+struct Walk {
+    /// At the note it passes next.
+    cursor: Cursor,
+    /// The pass of the pattern the cursor is in, from 0: the one holding the meter's bar.
+    pass: u64,
+    /// The straight tick and the note it passes next: none for a tree with no note inside the
+    /// pattern.
+    next: Option<(u64, Note)>,
+}
+
+impl Walk {
+    const NONE: Self = Self {
+        cursor: Cursor::END,
+        pass: 0,
+        next: None,
+    };
+}
+
 /// A track's tree and where it plays.
 #[derive(Clone, Copy)]
 struct Track {
     tree: Tree,
-    /// At the note it starts next.
-    cursor: Cursor,
-    /// The pass of the pattern the cursor is in, from 0: the one holding the meter's bar.
-    pass: u64,
-    /// The straight tick and the note of the next start: none for a tree with no note inside the
-    /// pattern.
-    next: Option<(u64, Note)>,
+    /// Passes each note on its place, where it starts unless TIMING moves it.
+    walk: Walk,
+    /// Goes ahead of `walk` to find the notes that start early (Random S3).
+    ahead: Walk,
     swing: Swing,
-    /// The straight tick after that of the last note it passed in the run, 0 before any (S6).
+    /// The straight tick after that of the last note `walk` passed in the run, 0 before any (S6).
     after: u64,
 }
 
@@ -247,6 +285,10 @@ pub struct Sequencer {
     table: [Option<Sounding>; SOUNDING],
     /// The ratcheted notes' hits waiting to start (S8).
     hits: [Option<Hits>; SOUNDING],
+    /// The pattern notes off their place (Random S3).
+    strayed: [Option<(Placed, Stray)>; SOUNDING],
+    /// How many notes `strayed` holds, so that an empty table is never searched.
+    strays: usize,
     /// The notes started so far, which number the next.
     started: u32,
     /// Whether each track's notes start nothing as they come due.
@@ -290,9 +332,8 @@ impl Sequencer {
             ended: None,
             tracks: [Track {
                 tree: Tree(None),
-                cursor: Cursor::END,
-                pass: 0,
-                next: None,
+                walk: Walk::NONE,
+                ahead: Walk::NONE,
                 swing: Swing::NEW,
                 after: 0,
             }; 4],
@@ -300,6 +341,8 @@ impl Sequencer {
             due: 0,
             table: [None; SOUNDING],
             hits: [None; SOUNDING],
+            strayed: [None; SOUNDING],
+            strays: 0,
             started: 0,
             muted: [false; 4],
             erases: [None; 2 * ERASES],
@@ -318,14 +361,15 @@ impl Sequencer {
     }
 
     /// Plays from `run`, starting or jumping: every note whose sample is the run's anchor or later
-    /// is due. Notes sounding keep sounding. The latest waiting meter takes over at once and a
-    /// waiting run is dropped; every erase goes on in the new run, as it matches notes and not
-    /// ticks, and a first PLAY finds none, as `stop` dropped them (S9). Without `count_in` tick 0
-    /// of the run is the start of bar 0; with it the beats start at the run's tick and the pattern
-    /// one bar later, at bar `run.tick / bar_ticks` (S4). A waiting switch is dropped and the
-    /// queued trees are kept (S5). Each repeat's next step is the first grid position whose sample
-    /// comes after its last step's (S7), and the run's tempo is the latest (S8). The run plays on
-    /// as time `times` through: 1, or on a jump the count at the press (`times`, S4).
+    /// is due. Notes sounding keep sounding, and the notes off their place are dropped (Random S3).
+    /// The latest waiting meter takes over at once and a waiting run is dropped; every erase goes
+    /// on in the new run, as it matches notes and not ticks, and a first PLAY finds none, as `stop`
+    /// dropped them (S9). Without `count_in` tick 0 of the run is the start of bar 0; with it the
+    /// beats start at the run's tick and the pattern one bar later, at bar `run.tick / bar_ticks`
+    /// (S4). A waiting switch is dropped and the queued trees are kept (S5). Each repeat's next
+    /// step is the first grid position whose sample comes after its last step's (S7), and the run's
+    /// tempo is the latest (S8). The run plays on as time `times` through: 1, or on a jump the
+    /// count at the press (`times`, S4).
     pub fn play(&mut self, run: Run, count_in: bool, times: u32, notes: &NoteReader<'_>) {
         // shortcut: an erase let go less than `EDIT_LEAD` before a jump keeps its sound silent in
         // the new run until its `until`, so a note its removal does not take can be silent once;
@@ -338,9 +382,10 @@ impl Sequencer {
         self.waiting_run = None;
         self.switch = None;
         self.due = run.tick;
+        self.drop_strayed(|_, _| true);
         // The run starts every track afresh: nothing from before it bounds a seek.
         for track in &mut self.tracks {
-            (track.after, track.next) = (0, None);
+            (track.after, track.walk.next) = (0, None);
         }
         // A let, as the call borrows the whole sequencer.
         let latest = self
@@ -364,15 +409,17 @@ impl Sequencer {
         }
     }
 
-    /// Ends every sounding note and drops the hits to come (S8), then stops. A waiting switch takes
-    /// over at once with its trees, else the latest waiting meter does (answer 1); a waiting run is
-    /// dropped and so is every erase (S9). Every kept repeat ends, and each held one counts on at
-    /// the latest tempo from its last step as its new first (S8, S15).
+    /// Ends every sounding note and drops the hits to come (S8) and the notes off their place
+    /// (Random S3), then stops. A waiting switch takes over at once with its trees, else the latest
+    /// waiting meter does (answer 1); a waiting run is dropped and so is every erase (S9). Every
+    /// kept repeat ends, and each held one counts on at the latest tempo from its last step as its
+    /// new first (S8, S15).
     pub fn stop(&mut self, mut out: impl FnMut(Event)) {
         for sounding in self.table.iter_mut().filter_map(Option::take) {
             out(Event::End(sounding));
         }
         self.hits = [None; SOUNDING];
+        self.drop_strayed(|_, _| true);
         self.end_repeats(false);
         for repeat in self.repeats.iter_mut().flatten() {
             repeat.run = Run {
@@ -403,8 +450,8 @@ impl Sequencer {
     }
 
     /// While `muted`, the notes of `track` that come due start nothing and take no number: the
-    /// notes passed meanwhile are not caught up after the unmute, and a note sounding keeps its
-    /// end.
+    /// notes passed meanwhile are not caught up after the unmute, not even one that would sound
+    /// late (Random S3), and a note sounding keeps its end.
     pub fn mute(&mut self, track: u8, muted: bool) {
         self.muted[usize::from(track)] = muted;
     }
@@ -414,9 +461,12 @@ impl Sequencer {
     }
 
     /// Track `track` swings by `swing` from now on: the note it waits on starts at its new tick,
-    /// at once if that has passed, its cursor stays and a note sounding keeps its end (S6).
+    /// at once if that has passed, its cursor stays and a note sounding keeps its end (S6). A note
+    /// waiting to sound early strays again from its new tick, and one waiting to sound late keeps
+    /// its tick (Random S3).
     pub fn set_swing(&mut self, track: u8, swing: Swing) {
         self.tracks[usize::from(track)].swing = swing;
+        self.look_again(usize::from(track));
     }
 
     /// From now on the notes of `sound` on `track`, of `pitch` or of every pitch, start nothing and
@@ -604,7 +654,9 @@ impl Sequencer {
         self.next_step().map(|(_, (sample, ..))| sample)
     }
 
-    /// Track `track` plays `tree` from its first note not yet due, so no note starts twice.
+    /// Track `track` plays `tree` from its first note not yet due, so no note starts twice: one
+    /// that sounded early only passes its place, and one waiting to sound late still does
+    /// (Random S3).
     pub fn switch(&mut self, track: u8, tree: Tree, notes: &NoteReader<'_>) {
         self.tracks[usize::from(track)].tree = tree;
         // In the count-in nothing is due before the pattern's start.
@@ -614,7 +666,8 @@ impl Sequencer {
     /// Stopped, the pattern takes `meter`'s bars and signature at once. Playing, `meter` waits for
     /// its tick, replacing a waiting one with the same tick or queueing behind one with an earlier
     /// tick, and every track then goes on from its bar; one whose tick has passed takes over at
-    /// once from where the music is, so nothing before that starts (S14).
+    /// once from where the music is, so nothing before that starts (S14) but the notes waiting to
+    /// sound late (Random S3).
     pub fn meter(&mut self, meter: Meter, notes: &NoteReader<'_>) {
         if self.run.is_none() {
             self.meter = Meter {
@@ -756,17 +809,20 @@ impl Sequencer {
     /// by the run of its start, so a note sounding when a run takes over keeps its end. A note
     /// starts at its tick as its track's swing hears it and ends at its straight end as heard, a
     /// tick after its start at the least (S4), and its velocity, pitch and length stray within its
-    /// sound's `amounts` first (Random S3). Then nothing at `until` or before is due again, and
-    /// an `until` earlier than the one before leaves due what was. Each start takes the next number
-    /// with the top bit set (S24); a full table first ends the note that ends soonest. A muted
-    /// track's notes only pass (`mute`), and so do those of a running erase and those of an ended
-    /// one due before its `until`, which goes once its `until` is at or before the sample advanced
-    /// to (S12), and those whose condition does not play on the time through of their tick (S5).
-    /// The repeats' steps come too, playing or stopped, each after the rest at its sample and in
-    /// `RepeatId` order (S10). A ratcheted note's first hit is its start, and its later hits come
-    /// at the samples split from its start to its end as heard when it started, each a start of its
-    /// own on its track before the track's pattern note; one that would only pass drops the note's
-    /// later hits (S6, S8).
+    /// sound's `amounts` first (Random S3). Their Timing moves its start and its end early or late,
+    /// but never before the meter in force's tick, nor does a note of a waiting switch or meter
+    /// sound before that takes over. A note that sounds early, silent or not, only passes its
+    /// place, and one silent on its place does not sound late either. Then nothing at `until` or
+    /// before is due again, and an `until` earlier than the one before leaves due what was. Each
+    /// start takes the next number with the top bit set (S24); a full table first ends the note
+    /// that ends soonest. A muted track's notes only pass (`mute`), and so do those of a running
+    /// erase and those of an ended one due before its `until`, which goes once its `until` is at or
+    /// before the sample advanced to (S12), and those whose condition does not play on the time
+    /// through of their tick (S5). The repeats' steps come too, playing or stopped, each after the
+    /// rest at its sample and in `RepeatId` order (S10). A ratcheted note's first hit is its start,
+    /// and its later hits come at the samples split from its start to its end as heard when it
+    /// started, each a start of its own on its track before the track's pattern notes, those off
+    /// their place first; one that would only pass drops the note's later hits (S6, S8).
     pub fn advance(
         &mut self,
         until: u64,
@@ -775,19 +831,50 @@ impl Sequencer {
         mut out: impl FnMut(Event),
     ) {
         let run = self.run;
+        // The first tick not due by `until`.
+        let next_due = run.map(|run| self.first_tick_after(run, until));
         loop {
+            if let Some(due) = next_due {
+                self.look_ahead(due, notes, &amounts);
+            }
             let end = self.soonest();
             let start = run.and_then(|run| {
-                (0..self.tracks.len())
-                    .filter_map(|t| {
-                        let (straight, note) = self.tracks[t].next?;
-                        // A swing turned down can hear it before the first tick not yet due (S6).
-                        let tick = self
-                            .swung_tick(straight, self.tracks[t].swing)
-                            .max(self.due);
-                        Some((self.sample(run, tick), t, tick, straight, note, run))
+                let takeover = self.takeover();
+                let on_place = self.tracks.iter().enumerate().filter_map(|(t, track)| {
+                    Some((None, self.placed(t, track.walk.pass, track.walk.next?)))
+                });
+                let off_place = self
+                    .strayed
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(slot, strayed)| Some((slot, (*strayed)?)))
+                    .take(self.strays)
+                    .filter(|(_, (placed, stray))| match stray {
+                        Stray::Early => placed.straight < takeover,
+                        Stray::Sounded => false,
+                        Stray::Late => true,
                     })
-                    .min_by_key(|&(sample, t, ..)| (sample, t))
+                    .map(|(slot, (placed, stray))| {
+                        // One whose tick has passed when an edit brings it or a dropped switch
+                        // frees it is due at once.
+                        let tick = placed.tick.max(self.due);
+                        let by = placed.by + (tick - placed.tick) as i64;
+                        (Some((slot, stray)), Placed { tick, by, ..placed })
+                    });
+                on_place
+                    .chain(off_place)
+                    .map(|(slot, placed)| (self.sample(run, placed.tick), slot, placed, run))
+                    // A track's notes off their place go before the one on its place, in the
+                    // pattern's order, however the time is cut up.
+                    .min_by_key(|(sample, slot, placed, _)| {
+                        (
+                            *sample,
+                            placed.track,
+                            slot.is_none(),
+                            placed.straight,
+                            placed.note.key(),
+                        )
+                    })
             });
             let hit = self
                 .hits
@@ -805,7 +892,7 @@ impl Sequencer {
                     let sample = self.sample(run, meter.tick);
                     sample <= until && before_step(sample)
                 }) && meter.tick <= self.beat
-                    && start.is_none_or(|(_, _, tick, ..)| meter.tick <= tick)
+                    && start.is_none_or(|(_, _, placed, _)| meter.tick <= placed.tick)
             };
             if let Some(switch) = self.switch.filter(due) {
                 self.take_queued(switch);
@@ -854,8 +941,9 @@ impl Sequencer {
                 (_, start, Some((sample, t, slot, mut hits)))
                     if sample <= until
                         && before_step(sample)
-                        && start
-                            .is_none_or(|(start, start_t, ..)| (sample, t) <= (start, start_t)) =>
+                        && start.is_none_or(|(start, _, placed, _)| {
+                            (sample, t) <= (start, usize::from(placed.track))
+                        }) =>
                 {
                     self.hits[slot] = None;
                     if !self.silent(t, hits.sound, hits.stored, sample) {
@@ -877,24 +965,40 @@ impl Sequencer {
                         self.hits[slot] = (hits.next < hits.hits).then_some(hits);
                     }
                 }
-                (_, Some((sample, t, tick, straight, note, run)), _)
+                (_, Some((sample, slot, placed, run)), _)
                     if sample <= until && before_step(sample) =>
                 {
-                    self.sound(
-                        run,
-                        Placed {
-                            track: t as u8,
-                            straight,
-                            tick,
-                            times: self.times + self.tracks[t].pass as u32,
-                            note,
-                        },
-                        &amounts,
-                        &mut out,
-                    );
-                    self.tracks[t].after = straight + 1;
-                    notes.advance(&mut self.tracks[t].cursor);
-                    self.find_next(t, notes);
+                    let sounds = if let Some((slot, stray)) = slot {
+                        // An early one stays until its place passes, silent or not.
+                        let sounded = stray == Stray::Early;
+                        self.strayed[slot] = sounded.then_some((placed, Stray::Sounded));
+                        self.strays -= usize::from(!sounded);
+                        true
+                    } else {
+                        let sounded = self.drop_strayed(|other, stray| {
+                            stray == Stray::Sounded && other.is(&placed)
+                        });
+                        let (t, by) = (usize::from(placed.track), self.shift(&placed, &amounts));
+                        let late = !sounded
+                            && by > 0
+                            && !self.silent(t, placed.note.sound, placed.note.pitch, sample)
+                            && self.stray(
+                                Placed {
+                                    tick: placed.tick + by as u64,
+                                    by,
+                                    ..placed
+                                },
+                                Stray::Late,
+                            );
+                        let track = &mut self.tracks[t];
+                        track.after = placed.straight + 1;
+                        notes.advance(&mut track.walk.cursor);
+                        Self::find_next(&mut track.walk, track.tree, self.meter, notes);
+                        !sounded && !late
+                    };
+                    if sounds {
+                        self.sound(run, placed, &amounts, &mut out);
+                    }
                 }
                 // A note of each pitch the step plays, which takes a number and a slot of the
                 // table as a pattern note does, on a muted track and under an erase too (S9).
@@ -954,9 +1058,21 @@ impl Sequencer {
                 },
             }
         }
-        if let Some(run) = run {
-            self.due = self.due.max(self.first_tick_after(run, until));
+        if let Some(due) = next_due {
+            self.due = self.due.max(due);
             self.take_passed_run();
+            // The walk never comes to a note deleted since it sounded early: its entry goes once
+            // the walk and the music are past its place, heard less than a grid step late.
+            let passed = self.tracks.each_ref().map(|track| {
+                track
+                    .walk
+                    .next
+                    .map_or(u64::MAX, |(straight, _)| straight)
+                    .min(self.due.saturating_sub(u64::from(track.swing.grid)))
+            });
+            self.drop_strayed(|placed, stray| {
+                stray == Stray::Sounded && placed.straight < passed[usize::from(placed.track)]
+            });
         }
         self.advanced = self.advanced.max(until);
         for slot in &mut self.erases {
@@ -1163,8 +1279,9 @@ impl Sequencer {
     }
 
     /// `meter` takes over and the queued meter waits in place of the waiting one; the tracks and
-    /// the beats go on from tick `from`, the meter's tick or later. One after the meter in force's
-    /// tick carries the count of times through on, adding 1 when it starts at bar 0 (S4).
+    /// the beats go on from tick `from`, the meter's tick or later, and the notes waiting to sound
+    /// late keep their ticks (Random S3). One after the meter in force's tick carries the count of
+    /// times through on, adding 1 when it starts at bar 0 (S4).
     fn take(&mut self, meter: Meter, from: u64, notes: &NoteReader<'_>) {
         if meter.tick > self.meter.tick {
             self.times = self.times_at(meter.tick - 1) + u32::from(meter.bar == 0);
@@ -1186,7 +1303,8 @@ impl Sequencer {
 
     /// Puts track `t` at its first note heard at tick `from` or later, the meter's tick or later
     /// (S5), but past the notes it passed and not past the one it waits on, which a swing changed
-    /// since may hear on the other side of `from` (S6).
+    /// since may hear on the other side of `from` (S6). It looks for early notes again from there
+    /// (`look_again`).
     fn seek(&mut self, t: usize, from: u64, notes: &NoteReader<'_>) {
         let place = self.meter.locate(from).2;
         let track = &mut self.tracks[t];
@@ -1197,29 +1315,35 @@ impl Sequencer {
                         .swing
                         .straight(place, self.meter.signature.bar_ticks()),
                 ))
-            .min(track.next.map_or(u64::MAX, |(straight, _)| straight))
+            .min(track.walk.next.map_or(u64::MAX, |(straight, _)| straight))
             .max(track.after),
         );
-        track.pass = pass;
-        track.cursor = notes.seek(track.tree, Key::at(bar, place as u16));
-        self.find_next(t, notes);
+        track.walk.pass = pass;
+        track.walk.cursor = notes.seek(track.tree, Key::at(bar, place as u16));
+        Self::find_next(&mut track.walk, track.tree, self.meter, notes);
+        self.look_again(t);
     }
 
-    /// Finds track `t`'s next start from its cursor, past the notes outside their bar or the
-    /// pattern. At the pattern's end it goes on into the next pass once, so a tree with no note
-    /// inside the pattern has none.
-    fn find_next(&mut self, t: usize, notes: &NoteReader<'_>) {
-        let meter = self.meter;
+    /// Track `t` looks for the notes that start early again, from the one it waits on: those that
+    /// wait to are found anew, and one that sounded early stays known (Random S3).
+    fn look_again(&mut self, t: usize) {
+        self.drop_strayed(|placed, stray| stray == Stray::Early && usize::from(placed.track) == t);
+        self.tracks[t].ahead = self.tracks[t].walk;
+    }
+
+    /// Finds `walk`'s next note in `tree` from its cursor, past the notes outside their bar or the
+    /// pattern of `meter`. At the pattern's end it goes on into the next pass once, so a tree with
+    /// no note inside the pattern has none.
+    fn find_next(walk: &mut Walk, tree: Tree, meter: Meter, notes: &NoteReader<'_>) {
         let (bar_ticks, bars) = (u64::from(meter.signature.bar_ticks()), meter.bars);
-        let track = &mut self.tracks[t];
         let mut wrapped = false;
-        track.next = loop {
-            match notes.peek(&track.cursor) {
+        walk.next = loop {
+            match notes.peek(&walk.cursor) {
                 Some(note) if note.bar < bars && u64::from(note.place) < bar_ticks => {
                     // The cursor's pass holds the meter's bar, so this note is not before it.
                     break Some((
                         meter.tick
-                            + (track.pass * u64::from(bars) + u64::from(note.bar)
+                            + (walk.pass * u64::from(bars) + u64::from(note.bar)
                                 - u64::from(meter.bar))
                                 * bar_ticks
                             + u64::from(note.place),
@@ -1227,16 +1351,139 @@ impl Sequencer {
                     ));
                 }
                 Some(note) if note.bar < bars => {
-                    track.cursor = notes.seek(track.tree, Key::at(note.bar + 1, 0));
+                    walk.cursor = notes.seek(tree, Key::at(note.bar + 1, 0));
                 }
                 _ if wrapped => break None,
                 _ => {
-                    track.pass += 1;
-                    track.cursor = notes.seek(track.tree, Key::at(0, 0));
+                    walk.pass += 1;
+                    walk.cursor = notes.seek(tree, Key::at(0, 0));
                     wrapped = true;
                 }
             }
         };
+    }
+
+    /// The note `next` of a walk of track `t` in its pass `pass`, on its place.
+    fn placed(&self, t: usize, pass: u64, (straight, note): (u64, Note)) -> Placed {
+        Placed {
+            track: t as u8,
+            straight,
+            // A swing turned down can hear it before the first tick not yet due (S6).
+            tick: self
+                .swung_tick(straight, self.tracks[t].swing)
+                .max(self.due),
+            times: self.times + pass as u32,
+            note,
+            by: 0,
+        }
+    }
+
+    /// The ticks TIMING moves `placed`, negative for early (Random S3).
+    fn shift(&self, placed: &Placed, amounts: &impl Fn(SoundNumber) -> Amounts) -> i64 {
+        let Placed {
+            track, times, note, ..
+        } = *placed;
+        i64::from(shift(
+            draw(times, track, note, note.pitch),
+            amounts(note.sound).timing,
+            self.tracks[usize::from(track)].swing.grid,
+        ))
+    }
+
+    /// The tick of the waiting switch or meter that takes over first, past every tick with none.
+    fn takeover(&self) -> u64 {
+        [self.switch, self.waiting_meter]
+            .into_iter()
+            .flatten()
+            .map(|meter| meter.tick)
+            .fold(u64::MAX, u64::min)
+    }
+
+    /// Puts the notes that sound early before tick `due` in the table (Random S3): TIMING moves a
+    /// note at most half a grid step, so each track looks that far past `due`, but not past the
+    /// tick of a waiting switch or meter, whose notes come with it. None sounds before the meter in
+    /// force's tick.
+    fn look_ahead(
+        &mut self,
+        due: u64,
+        notes: &NoteReader<'_>,
+        amounts: &impl Fn(SoundNumber) -> Amounts,
+    ) {
+        let takeover = self.takeover();
+        for t in 0..self.tracks.len() {
+            let Track { walk, swing, .. } = &self.tracks[t];
+            let Some((waits, _)) = walk.next else {
+                continue;
+            };
+            let grid = u64::from(swing.grid);
+            // The note it waits on is heard less than a grid step late and goes before any that
+            // sounds after that, so a long advance does not fill the table with notes far ahead.
+            let end = (due.min(waits + grid) + grid / 2).min(takeover);
+            while let Some(next) = self.tracks[t]
+                .ahead
+                .next
+                .filter(|&(straight, _)| straight < end)
+            {
+                let placed = self.placed(t, self.tracks[t].ahead.pass, next);
+                let shift = self.shift(&placed, amounts);
+                if shift < 0
+                    && !self
+                        .strayed
+                        .iter()
+                        .flatten()
+                        .take(self.strays)
+                        .any(|(other, stray)| *stray == Stray::Sounded && other.is(&placed))
+                {
+                    let tick = placed
+                        .tick
+                        .saturating_add_signed(shift)
+                        .max(self.meter.tick);
+                    self.stray(
+                        Placed {
+                            tick,
+                            by: tick as i64 - placed.tick as i64,
+                            ..placed
+                        },
+                        Stray::Early,
+                    );
+                }
+                let track = &mut self.tracks[t];
+                notes.advance(&mut track.ahead.cursor);
+                Self::find_next(&mut track.ahead, track.tree, self.meter, notes);
+            }
+        }
+    }
+
+    /// Puts `placed` in the table of notes off their place, or gives false when that is full.
+    fn stray(&mut self, placed: Placed, stray: Stray) -> bool {
+        // shortcut: a note that comes while `SOUNDING` others are off their place sounds on its
+        // place, give the table more entries if that is heard
+        let Some(free) = self.strayed.iter_mut().find(|slot| slot.is_none()) else {
+            return false;
+        };
+        *free = Some((placed, stray));
+        self.strays += 1;
+        true
+    }
+
+    /// Takes the notes that `drops` picks out of the table of notes off their place, and gives
+    /// whether there were any.
+    fn drop_strayed(&mut self, drops: impl Fn(&Placed, Stray) -> bool) -> bool {
+        let before = self.strays;
+        for slot in self
+            .strayed
+            .iter_mut()
+            .filter(|slot| slot.is_some())
+            .take(before)
+        {
+            if slot
+                .take_if(|(placed, stray)| drops(placed, *stray))
+                .is_some()
+            {
+                self.strays -= 1;
+            }
+        }
+        self.strays < before
     }
 
     /// Plays `placed` as its sound's `amounts` change it (Random S3), its hits after the first
@@ -1255,6 +1502,7 @@ impl Sequencer {
             tick,
             times,
             note: stored,
+            by,
         } = placed;
         let timing = self.run_at(run, tick);
         let sample = timing.sample(tick);
@@ -1288,6 +1536,7 @@ impl Sequencer {
                         straight + u64::from(note.length),
                         self.tracks[usize::from(track)].swing,
                     )
+                    .saturating_add_signed(by)
                     .max(tick + 1),
                 )
                 .max(sample + u64::from(note.extras.hits)),
@@ -1642,6 +1891,30 @@ mod tests {
                         })
                 })
                 .collect()
+        }
+
+        /// Each `Start` by `until` with its sample, advancing 32 samples at a time, as the audio
+        /// part does, from the latest sample advanced to.
+        fn sounded(&mut self, until: u64) -> Vec<(u64, Note)> {
+            (self.sequencer.advanced..=until)
+                .step_by(32)
+                .flat_map(|sample| {
+                    self.events(sample)
+                        .into_iter()
+                        .filter_map(move |event| match event {
+                            Event::Start { note, .. } => Some((sample, note)),
+                            Event::Hit { .. }
+                            | Event::End(_)
+                            | Event::Beat { .. }
+                            | Event::Repeated { .. } => None,
+                        })
+                })
+                .collect()
+        }
+
+        /// Track 0 seeks as a new version of it makes it.
+        fn edit(&mut self) {
+            self.sequencer.seek(0, self.sequencer.due, &self.notes);
         }
 
         /// The repeat steps by `until`, each advanced to at its own sample (`next_repeat`): each
@@ -4559,15 +4832,15 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_ratchets_hits_share_one_change() {
+    /// A ratcheted note strays by Timing `timing` and the other amounts, each pass another way.
+    fn hits_share_one_change(timing: u8) {
         let ram = NoteRam::boxed();
         let mut rig = Rig::new(&ram, [ratchet(1_920, 480, 4, 0)]);
         rig.amounts = Amounts {
             velocity: 20,
             pitch: 12,
             length: 50,
-            ..Amounts::NONE
+            timing,
         };
 
         let gaps: Vec<u64> = (1..=20)
@@ -4608,6 +4881,12 @@ mod tests {
     }
 
     #[test]
+    fn a_ratchets_hits_share_one_change() {
+        hits_share_one_change(0);
+        hits_share_one_change(50);
+    }
+
+    #[test]
     fn an_erase_names_a_note_by_its_stored_pitch() {
         let straying = |ram, note| {
             let mut rig = Rig::new(ram, [note]);
@@ -4636,5 +4915,397 @@ mod tests {
         assert_ne!(rig.starts(24_100), [(0, 1, 60, 1_920)]);
         erase(&mut rig, 60);
         assert_eq!(rig.heard(95_999), [Heard::End(25_500)]);
+    }
+
+    /// The pattern 1 bar long from run tick `tick`.
+    fn one_bar(tick: u64) -> Meter {
+        Meter {
+            tick,
+            bars: 1,
+            ..FOUR_BARS
+        }
+    }
+
+    /// A pattern of 1 bar that strays by Timing 50.
+    fn straying(ram: &NoteRam, notes: impl IntoIterator<Item = Note>) -> Rig<'_> {
+        let mut rig = Rig::new(ram, notes);
+        rig.amounts.timing = 50;
+        rig
+    }
+
+    #[test]
+    fn timing_moves_a_note_up_to_its_share_of_a_grid_step() {
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, [step(4)]);
+
+        let mut moved = Vec::new();
+        for sample in (0..20 * 96_000).step_by(32) {
+            for (start, _) in rig.sounded(sample) {
+                moved.push(start as i64 - (24_000 + 96_000 * moved.len() as i64));
+                let end = rig.sequencer.sounding().next().unwrap().end;
+                assert!(end.abs_diff(start + 6_000) <= 32, "{start} to {end}");
+            }
+        }
+
+        assert_eq!(moved.len(), 20);
+        assert!(
+            moved.iter().all(|by| (-3_000..=3_031).contains(by)),
+            "{moved:?}"
+        );
+        assert!(moved.iter().any(|&by| by < -1_000), "{moved:?}");
+        assert!(moved.iter().any(|&by| by > 1_000), "{moved:?}");
+    }
+
+    #[test]
+    fn only_a_loop_lets_the_first_note_be_early() {
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, [step(0)]);
+        let mut start = 0;
+        // Each run plays on as another time through, so its first note strays another way.
+        for times in 1..=20 {
+            // Counted in, so the run has ticks before the pattern's start.
+            let run = Run {
+                anchor: rig.sequencer.advanced,
+                ..RUN
+            };
+            rig.sequencer.play(run, true, times, &rig.notes);
+            start = run.anchor + 96_000;
+            let first = rig.sounded(start + 4_000);
+            assert_eq!(first.len(), 1);
+            assert!(first[0].0 >= start, "{times}");
+        }
+
+        // Pass 2 on of the last run.
+        let starts = rig.sounded(start + 20 * 96_000 - 4_000);
+        assert_eq!(starts.len(), 19);
+        assert!(
+            (1..)
+                .zip(&starts)
+                .any(|(pass, &(sample, _))| sample < start + pass * 96_000)
+        );
+    }
+
+    #[test]
+    fn an_edit_neither_repeats_nor_drops_a_note() {
+        for percent in [50, 75] {
+            let played = |edited: bool| -> Vec<(u64, Note)> {
+                let ram = NoteRam::boxed();
+                let mut rig = straying(&ram, (0..16).map(step));
+                // The edits of track 0 leave track 1 as it is.
+                rig.switch(1, (0..16).map(step));
+                rig.sequencer.set_swing(0, Swing { percent, ..SWUNG });
+                (0..10 * 96_000)
+                    .step_by(160)
+                    .flat_map(|sample| {
+                        if edited {
+                            rig.edit();
+                        }
+                        rig.sounded(sample)
+                    })
+                    .collect()
+            };
+
+            assert_eq!(played(true), played(false), "{percent}");
+        }
+    }
+
+    #[test]
+    fn turns_and_edits_play_each_note_once() {
+        for edited in [true, false] {
+            let ram = NoteRam::boxed();
+            let mut rig = Rig::new(
+                &ram,
+                [(0, 60), (4, 61), (8, 62)].map(|(k, pitch)| Note { pitch, ..step(k) }),
+            );
+
+            let starts: Vec<(u64, Note)> = (0..1_900_000 / 1_600)
+                .flat_map(|turn| {
+                    rig.amounts.timing = [50, 10, 0, 35, 50][turn % 5];
+                    if turn % 3 == 0 {
+                        let (grid, percent) =
+                            [(480, 75), (480, 50), (1_920, 66), (80, 50)][turn / 3 % 4];
+                        rig.sequencer.set_swing(0, Swing { grid, percent });
+                    }
+                    if edited {
+                        rig.edit();
+                    }
+                    rig.sounded(1_600 * (turn as u64 + 1))
+                })
+                .collect();
+
+            assert_eq!(
+                [60, 61, 62].map(|pitch| starts
+                    .iter()
+                    .filter(|(_, note)| note.pitch == pitch)
+                    .count()),
+                [20; 3],
+                "{edited}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_grid_turned_down_after_a_note_sounded_early_does_not_repeat_it() {
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, [step(8)]);
+        let mut early = 0;
+        for pass in (0..20).map(|pass| pass * 96_000) {
+            // Its place is tick 3,840, heard at 5,760.
+            let swung = Swing {
+                grid: 3_840,
+                percent: 75,
+            };
+            rig.sequencer.set_swing(0, swung);
+            let mut starts = rig.sounded(pass + 60_000);
+            early += starts.len();
+
+            // Heard at 3,840 now, which has passed.
+            rig.sequencer.set_swing(0, unswung(80));
+
+            starts.extend(rig.sounded(pass + 95_999));
+            assert_eq!(starts.len(), 1, "{starts:?}");
+        }
+        assert!(early > 0);
+    }
+
+    #[test]
+    fn a_switch_is_never_early_and_cuts_no_late_note() {
+        for n in 1..=20 {
+            let ram = NoteRam::boxed();
+            let mut rig = straying(&ram, [step(0), step(15)]);
+            rig.sequencer.set_swing(0, unswung(1_920));
+            let end = n * 96_000;
+            let before = rig.starts(end - 40_000);
+            queued(
+                &mut rig,
+                [Note {
+                    pitch: 72,
+                    ..step(0)
+                }],
+            );
+            rig.sequencer.queue(Some(one_bar(n * 7_680)));
+
+            let after = rig.sounded(end + 20_000);
+
+            let count = |pitch, place| {
+                before
+                    .iter()
+                    .map(|&(_, _, pitch, place)| (pitch, place))
+                    .chain(after.iter().map(|(_, note)| (note.pitch, note.place)))
+                    .filter(|&played| played == (pitch, place))
+                    .count() as u64
+            };
+            assert_eq!([count(60, 0), count(60, 7_200), count(72, 0)], [n, n, 1]);
+            assert!(
+                after
+                    .iter()
+                    .all(|&(sample, note)| note.pitch == 60 || sample >= end),
+                "{after:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_meter_that_comes_late_plays_no_note_twice() {
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, [step(0), step(15)]);
+        rig.sequencer.set_swing(0, unswung(1_920));
+        let mut starts = Vec::new();
+        for n in 1..=20 {
+            starts.extend(rig.sounded(n * 96_000 - 1_000));
+            rig.sequencer.meter(one_bar(n * 7_680), &rig.notes);
+        }
+
+        starts.extend(rig.sounded(20 * 96_000 + 20_000));
+
+        starts.retain(|(_, note)| note.place == 0);
+        assert_eq!(starts.len(), 21);
+        // Some sounded before the meter came, 1,000 samples before their place.
+        let mut before = 0;
+        for (pass, &(sample, _)) in (0..).zip(&starts) {
+            assert!(sample.abs_diff(pass * 96_000) <= 12_031, "{starts:?}");
+            before += u32::from(sample + 1_000 < pass * 96_000);
+        }
+        assert!(before > 0);
+    }
+
+    #[test]
+    fn a_pattern_shorter_than_the_reach_plays_each_note_once() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::with(
+            &ram,
+            Meter {
+                signature: Signature { beats: 3, unit: 8 },
+                ..one_bar(0)
+            },
+            [step(0), step(5)],
+        );
+        rig.amounts.timing = 50;
+        rig.sequencer.set_swing(0, unswung(7_680));
+        let mut starts = [0u64; 2];
+        let mut play = |rig: &mut Rig<'_>, passes: u64| {
+            for (_, note) in rig.sounded(passes * 36_000 - 1) {
+                starts[usize::from(note.place != 0)] += 1;
+            }
+            starts
+        };
+
+        for passes in 1..=38 {
+            let starts = play(&mut rig, passes);
+            assert!(
+                starts.iter().all(|starts| starts.abs_diff(passes) <= 2),
+                "{starts:?} after {passes} passes"
+            );
+        }
+        // Once the notes off their place have sounded, each count is exact.
+        rig.amounts.timing = 0;
+        assert_eq!(play(&mut rig, 42), [42; 2]);
+    }
+
+    #[test]
+    fn a_note_muted_on_its_place_stays_silent() {
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, [step(4)]);
+        for pass in (0..20).map(|pass| pass * 96_000) {
+            for (until, mute) in [(20_000, true), (24_100, false), (95_999, false)] {
+                assert_eq!(rig.sounded(pass + until), []);
+                rig.sequencer.mute(0, mute);
+            }
+        }
+    }
+
+    #[test]
+    fn stop_and_a_jump_drop_the_notes_that_wait() {
+        // At step 4's place in the first pass that comes to it with no start: the note waits to
+        // sound late.
+        let waiting = |rig: &mut Rig<'_>| -> u64 {
+            (0..20)
+                .map(|pass| pass * 96_000)
+                .find(|pass| {
+                    rig.sounded(*pass);
+                    rig.sounded(pass + 24_000).is_empty()
+                })
+                .unwrap()
+                + 24_000
+        };
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, [step(4)]);
+        let place = waiting(&mut rig);
+        assert_eq!(rig.sounded(place + 3_031).len(), 1);
+        assert_eq!(rig.sequencer.strays, 0);
+
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, [step(4)]);
+        let place = waiting(&mut rig);
+        rig.sequencer.stop(|_| {});
+        assert!(rig.sequencer.strayed.iter().all(Option::is_none));
+        assert_eq!(rig.sounded(place + 3_031), []);
+
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, [step(4)]);
+        let place = waiting(&mut rig);
+        let jump = Run {
+            anchor: place,
+            ..RUN
+        };
+        rig.sequencer.play(jump, false, 1, &rig.notes);
+        assert_eq!(rig.sounded(place + 20_999), []);
+        assert_eq!(rig.sounded(place + 27_031).len(), 1);
+    }
+
+    #[test]
+    fn a_full_table_plays_the_rest_on_their_place() {
+        let ram = NoteRam::boxed();
+        let mut rig = straying(
+            &ram,
+            (0..256).map(|n| Note {
+                sound: SoundNumber(1 + n / 128),
+                pitch: (n % 128) as u8,
+                ..step(4)
+            }),
+        );
+        for pass in 1..=5 {
+            let mut starts = rig.sounded(pass * 96_000 - 1);
+            assert_eq!(starts.len(), 256);
+            starts.sort_by_key(|(_, note)| note.key());
+            starts.dedup_by_key(|(_, note)| note.key());
+            assert_eq!(starts.len(), 256);
+        }
+    }
+
+    #[test]
+    fn one_long_advance_plays_what_short_ones_do() {
+        // At Timing 1 many notes of a chord sound at one sample.
+        for (swing, timing) in [(SWUNG, 50), (unswung(1_920), 50), (unswung(1_920), 1)] {
+            let played = |by: usize| -> Vec<Event> {
+                let chords = || {
+                    (0..16).flat_map(|k| [60, 64, 67, 71].map(|pitch| Note { pitch, ..step(k) }))
+                };
+                let ram = NoteRam::boxed();
+                let mut rig = Rig::new(&ram, chords());
+                rig.amounts.timing = timing;
+                rig.switch(1, chords());
+                rig.sequencer.set_swing(0, swing);
+                queued(&mut rig, [step(0), step(3)]);
+                rig.sequencer.queue(Some(one_bar(10 * 7_680)));
+                (0..=15 * 96_000)
+                    .step_by(by)
+                    .flat_map(|sample| rig.events(sample))
+                    .collect()
+            };
+
+            assert!(played(15 * 96_000) == played(32), "{swing:?}, {timing}");
+        }
+    }
+
+    #[test]
+    fn a_dropped_switch_lets_the_early_note_it_held_back_sound_once() {
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, [step(0)]);
+        rig.sequencer.set_swing(0, unswung(1_920));
+        let mut held_back = 0;
+        for pass in 1..=20 {
+            let place = pass * 96_000;
+            rig.sounded(place - 12_100);
+            // Within the note's reach, so it can have sounded or be found and wait.
+            let before = rig.sounded(place - 10_000).len();
+            rig.sequencer.queue(Some(one_bar(pass * 7_680)));
+            assert_eq!(rig.sounded(place - 1_000), []);
+            rig.sequencer.queue(None);
+
+            let starts = rig.sounded(place - 960);
+            for &(start, _) in &starts {
+                held_back += 1;
+                let end = rig.sequencer.sounding().next().unwrap().end;
+                assert!(end.abs_diff(start + 6_000) <= 32, "{start} to {end}");
+            }
+
+            let after = rig.sounded(place + 12_031).len();
+            assert_eq!(before + starts.len() + after, 1);
+        }
+        assert!(held_back > 0);
+    }
+
+    #[test]
+    fn a_deleted_note_that_sounded_early_is_forgotten_past_its_place() {
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, [step(4)]);
+        let place = (0..20)
+            .map(|pass| pass * 96_000 + 24_000)
+            .find(|place| {
+                rig.sounded(place - 4_000);
+                rig.sounded(place - 500).len() == 1
+            })
+            .unwrap();
+
+        rig.switch(0, []);
+        rig.sounded(place - 400);
+        // Put back before its place, it does not sound again.
+        rig.switch(0, [step(4)]);
+        assert_eq!(rig.sounded(place - 300), []);
+        rig.switch(0, []);
+
+        assert_eq!(rig.sounded(place + 12_000), []);
+        assert!(rig.sequencer.strayed.iter().all(Option::is_none));
     }
 }

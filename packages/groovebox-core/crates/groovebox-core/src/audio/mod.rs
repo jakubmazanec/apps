@@ -554,8 +554,9 @@ mod tests {
     use crate::param::{
         CHOKE_GROUP, CUTOFF, DECAY, DELAY_FEEDBACK, DELAY_LEVEL, DELAY_TIME, END, Entry, GATE,
         GRID, KEY, LEGATO, LEVEL, LOOP, LOOP_END, METRONOME, METRONOME_LEVEL, MONO, MUTE, ONE_SHOT,
-        OUTPUT_VOLUME, PLAY_MODE, POLY, RANDOM_LENGTH, RANDOM_PITCH, RANDOM_VELOCITY, RESONANCE,
-        REVERB_LEVEL, SCALE, SPREAD, SUPERSAW, SUSTAIN, SWING, TEMPO, TRIGGER, WAVE,
+        OUTPUT_VOLUME, PLAY_MODE, POLY, RANDOM_LENGTH, RANDOM_PITCH, RANDOM_TIMING,
+        RANDOM_VELOCITY, RESONANCE, REVERB_LEVEL, SCALE, SPREAD, SUPERSAW, SUSTAIN, SWING, TEMPO,
+        TRIGGER, WAVE,
     };
     use crate::project::pool::{SOUND_DEFAULTS, SOUND_VALUES, Sound, SoundNumber};
     use crate::project::track::Effect;
@@ -2855,6 +2856,48 @@ mod tests {
         // touches no voice.
         assert_eq!(bits(&out[3_040..]), alone);
         assert_eq!(rig.audio.voices.sounding(), 1);
+    }
+
+    #[test]
+    fn a_deleted_sounds_waiting_note_plays_nothing() {
+        // Step 0's note at Timing 50 as it strays on time `times` through, its sound deleted
+        // `deleted` samples after its place.
+        let played = |times, deleted| {
+            let (messages, reports) = (Queue::new(), Queue::new());
+            let mut rig = Rig::new(&messages, &reports);
+            rig.send(0, 0, new_sound(1));
+            rig.send(
+                1,
+                0,
+                set_level(Target::Sound(SoundNumber(1)), &RANDOM_TIMING, 50),
+            );
+            rig.send(
+                2,
+                0,
+                MessageKind::Play {
+                    run: Run {
+                        anchor: 0,
+                        tick: 0,
+                        tempo: 12_000,
+                    },
+                    count_in: false,
+                    times,
+                },
+            );
+            rig.version(3, 0, 0, &[step(0)], false);
+            rig.send(4, deleted, delete_sound(1));
+            rig.render(4_000)
+        };
+
+        let mut waited = 0;
+        for times in 1..=4 {
+            for deleted in (0..=3_000).step_by(CHUNK) {
+                let out = played(times, deleted as u64);
+                assert!(is_silent(&out[deleted + CHUNK..]), "{times}, {deleted}");
+                waited += u32::from(deleted > 0 && is_silent(&out));
+            }
+        }
+        assert!(waited > 0);
     }
 
     #[test]
