@@ -87,7 +87,7 @@ fn opened<'a>(queue: &'a Queue<Message, MESSAGE_QUEUE>, extras: &[Extras]) -> Ri
         })
         .collect();
     put(&mut rig, 0, 0, &notes);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.step(200);
     rig
 }
@@ -390,7 +390,7 @@ fn the_menu_nudges_its_cell_and_the_cursor_stays() {
     let syn_1 = rig.synth_on(0);
     put(&mut rig, 0, 0, &[entered(4, syn_1, 60)]);
     rig.control.view.steps.place = 1_920;
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.step(200);
     let at = taps(&mut rig, 300, Button::Down, false, 7);
 
@@ -579,9 +579,8 @@ fn extras_travel_with_copy_paste_and_undo() {
     let mut rig = Rig::new(&queue);
     let syn_1 = rig.synth_on(0);
     rig.tap(10, Button::Step(0));
-    let mut at = 100;
+    let mut at = taps(&mut rig, 100, Button::Ok, true, 1);
     for (button, times) in [
-        (Button::Ok, 1),
         (Button::Down, 4),
         (Button::Plus, 1),
         (Button::Down, 1),
@@ -636,7 +635,7 @@ fn playing_1_of_2(queue: &Queue<Message, MESSAGE_QUEUE>) -> Rig<'_> {
     let mut rig = Rig::new(queue);
     rig.synth_on(0);
     rig.tap(10, Button::Step(0));
-    let at = taps(&mut rig, 100, Button::Ok, false, 1);
+    let at = taps(&mut rig, 100, Button::Ok, true, 1);
     let at = taps(&mut rig, at, Button::Down, false, 4);
     let at = taps(&mut rig, at, Button::Plus, false, 1);
     taps(&mut rig, at, Button::Cancel, false, 1);

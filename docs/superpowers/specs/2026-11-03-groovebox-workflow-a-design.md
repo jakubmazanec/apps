@@ -140,8 +140,8 @@ Where the controls sit on the panel is the Look spec's job.
   screen gets one in part 1; giving one a button later is a small code change.
 - **No hierarchy.** A screen never opens another screen. The only second levels are a picker, opened
   from an item and closed once you have picked, a question, answered with OK or CANCEL, and the
-  context menu, opened with OK or SHIFT + OK on a cell with notes on STEP or ROLL or on a list row,
-  and closed by running an action or with CANCEL.
+  context menu, opened with SHIFT + OK on a cell with notes on STEP or ROLL or with OK or SHIFT + OK
+  on a list row, and closed by running an action or with CANCEL.
 
 ### What every screen shows
 
@@ -184,7 +184,8 @@ Where the controls sit on the panel is the Look spec's job.
 - **Each page remembers its cursor (owner's choice)** until the project closes; it is not saved. An
   item that vanishes moves the cursor to the nearest item above it, where it stays.
 - **OK** uses the item under the cursor: it opens the item's picker, flips a switch, runs an action
-  or chooses a list entry. On a list row it opens the row's context menu.
+  or chooses a list entry. On a list row it opens the row's context menu, and on STEP and ROLL cells
+  it adds and removes notes (Workflow B).
 - **SHIFT + OK** opens the context menu of what the cursor is on **(owner's choice)**, on every
   screen where that target has one ([Context menu](./2026-12-22-groovebox-context-menu-design.md)).
   Where OK opens a context menu, both do the same; where the target has none, SHIFT + OK does

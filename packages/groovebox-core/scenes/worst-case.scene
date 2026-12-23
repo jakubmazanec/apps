@@ -115,11 +115,11 @@ input 254400 release step-16
 # MENU + step 3 shows SOUND again. PLAY, then REC drops in. Pads 1 to 12 in KEYS mode and MIDI
 # notes 72 to 75, hit together and let go of 2 samples later, record C4 to D#5 on tick 0, each 1
 # tick long, the least a take keeps; C4 takes the place of the note step 1's tap entered. REC drops
-# out and STOP stops. MENU + step 1 shows STEP, left fifteen times goes to step 1, OK opens its
-# cell's context menu, down five times goes onto Ratchet and + seven times gives all 16 notes 8
+# out and STOP stops. MENU + step 1 shows STEP, left fifteen times goes to step 1, SHIFT + OK opens
+# its cell's context menu, down five times goes onto Ratchet and + seven times gives all 16 notes 8
 # hits. CANCEL closes the menu, right goes back and MENU + step 3 shows SOUND again. Those inputs
-# come 12 samples apart, the others 2. A note of 1 tick lasts 12 or 13 samples at 120 BPM, so all 8
-# of its hits start in the busiest batch.
+# come 12 samples apart, with SHIFT's halfway between two, the others 2. A note of 1 tick lasts 12
+# or 13 samples at 120 BPM, so all 8 of its hits start in the busiest batch.
 input 254402 press menu
 input 254404 press step-9
 input 254406 release step-9
@@ -203,8 +203,10 @@ input 254800 press left
 input 254812 release left
 input 254824 press left
 input 254836 release left
+input 254842 press shift
 input 254848 press ok
 input 254860 release ok
+input 254866 release shift
 input 254872 press down
 input 254884 release down
 input 254896 press down

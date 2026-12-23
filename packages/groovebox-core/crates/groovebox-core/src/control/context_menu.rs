@@ -1,5 +1,5 @@
-//! The context menu: OK or SHIFT + OK opens it for what the cursor is on, one list of its values
-//! and actions (Workflow A).
+//! The context menu: SHIFT + OK, or OK on a list's row, opens it for what the cursor is on, one
+//! list of its values and actions (Workflow A).
 
 use super::pages::{ItemDef, NOTE};
 use super::samples::Row;

@@ -795,7 +795,7 @@ fn an_erase_that_takes_the_open_menus_notes_closes_it() {
     rig.hit(10_010, 0, 100);
     // On beat 2, which the music reaches at 24,000.
     rig.control.view.steps.place = 1_920;
-    rig.tap(10_020, Button::Ok);
+    rig.shift_ok(10_020);
     rig.press(10_030, Button::Down);
     rig.step(10_040);
     assert!(rig.control.in_cell_menu());

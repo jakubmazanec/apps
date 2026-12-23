@@ -111,6 +111,82 @@ fn shift_cancel_takes_back_a_tapped_note_and_again_puts_it_back() {
 }
 
 #[test]
+fn a_note_put_where_notes_were_just_cleared_undoes_with_the_clearing() {
+    for [clear, enter] in [
+        [Button::Step(4); 2],
+        [Button::Ok; 2],
+        [Button::Cancel, Button::Ok],
+    ] {
+        let queue = Queue::new();
+        let (mut rig, syn_1, _) = two_synths(&queue);
+        let recorded = played(4 * 480, 80, syn_1);
+        put(&mut rig, 0, 0, &[recorded]);
+        rig.control.view.steps.place = 4 * 480;
+        rig.tap(100, clear);
+        rig.step(200);
+        assert_eq!(on(&rig, 0), [], "{clear:?}");
+        rig.tap(300, enter);
+        rig.step(400);
+        assert_eq!(on(&rig, 0), [entered(4, syn_1, 60)], "{clear:?}");
+
+        shift_cancel(&mut rig, 500);
+        assert_eq!(on(&rig, 0), [recorded], "{clear:?}");
+        shift_cancel(&mut rig, 600);
+        assert_eq!(on(&rig, 0), [entered(4, syn_1, 60)], "{clear:?}");
+    }
+}
+
+#[test]
+fn a_note_put_elsewhere_or_later_is_its_own_action() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    put(&mut rig, 0, 0, &[played(4 * 480, 80, syn_1)]);
+    // Step 5 cleared, then a note on step 9: the clearing stays.
+    rig.tap(100, Button::Step(4));
+    rig.tap(200, Button::Step(8));
+    shift_cancel(&mut rig, 300);
+    assert_eq!(on(&rig, 0), []);
+
+    // One on step 5 after the one on step 9 is not put there straight away.
+    rig.tap(400, Button::Step(8));
+    rig.tap(500, Button::Step(4));
+    shift_cancel(&mut rig, 600);
+    assert_eq!(on(&rig, 0), [entered(8, syn_1, 60)]);
+
+    // On ROLL another pitch is another cell.
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = two_synths(&queue);
+    put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
+    rig.menu(0, 1);
+    rig.control.view.roll.pitch = 60;
+    rig.tap(100, Button::Ok);
+    rig.tap(200, Button::Up);
+    rig.tap(300, Button::Ok);
+    rig.step(400);
+    assert_eq!(on(&rig, 0), [entered(0, syn_1, 61)]);
+    shift_cancel(&mut rig, 500);
+    assert_eq!(on(&rig, 0), []);
+}
+
+#[test]
+fn a_note_put_after_the_pass_that_cleared_its_step_leaves_the_pass() {
+    let queue = Queue::new();
+    let (mut rig, syn_1, _) = recording(&queue);
+    hit_and_release(&mut rig, 24_000, 25_000);
+    hit_and_release(&mut rig, 48_000, 49_000);
+    rig.tap(60_000, Button::Step(4));
+    rig.tap(70_000, Button::Rec);
+    rig.tap(80_000, Button::Step(4));
+    rig.step(90_000);
+    let kept = played(3_840, 80, syn_1);
+    assert_eq!(on(&rig, 0), [entered(4, syn_1, 60), kept]);
+
+    shift_cancel(&mut rig, 91_000);
+
+    assert_eq!(on(&rig, 0), [kept]);
+}
+
+#[test]
 fn a_new_change_after_an_undo_lets_go_of_the_redo() {
     let queue = Queue::new();
     let (mut rig, syn_1, _) = two_synths(&queue);
@@ -305,7 +381,7 @@ fn with_the_menu_open_or_a_step_held_shift_cancel_does_nothing() {
     let (mut rig, syn_1, _) = two_synths(&queue);
     rig.tap(100, Button::Step(4));
     // The cursor is on the tapped note, whose menu OK opens.
-    rig.tap(200, Button::Ok);
+    rig.shift_ok(200);
     rig.step(210);
     assert!(rig.control.view.context_menu.is_some());
     versions(&mut rig);
@@ -386,7 +462,7 @@ fn the_menu_from_open_to_close_is_one_action() {
     let queue = Queue::new();
     let (mut rig, syn_1, _) = two_synths(&queue);
     put(&mut rig, 0, 0, &[entered(0, syn_1, 60)]);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.turn(200, 0, 2);
     rig.turn(300, 1, -5);
     rig.tap(400, Button::Cancel);
@@ -1046,18 +1122,21 @@ fn cancelled_chord(queue: &Queue<Message, MESSAGE_QUEUE>) -> (Rig<'_>, SoundNumb
 
 #[test]
 fn the_kept_version_of_an_ended_action_gives_way_without_a_word() {
-    let queue = Queue::new();
-    let (mut rig, syn_1) = cancelled_chord(&queue);
-    fill_until(&rig, RESERVE - 1);
+    // On another step and on the one CANCEL cleared, whose action the note then cannot join.
+    for step in [4, 3] {
+        let queue = Queue::new();
+        let (mut rig, syn_1) = cancelled_chord(&queue);
+        fill_until(&rig, RESERVE - 1);
 
-    rig.tap(300, Button::Step(4));
-    rig.step(310);
+        rig.tap(300, Button::Step(step));
+        rig.step(310);
 
-    assert_eq!(on(&rig, 0), [entered(4, syn_1, 60)]);
-    assert_eq!(said(&rig), None);
-    shift_cancel(&mut rig, 400);
-    assert_eq!(on(&rig, 0), []);
-    assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+        assert_eq!(on(&rig, 0), [entered(u16::from(step), syn_1, 60)]);
+        assert_eq!(said(&rig), None);
+        shift_cancel(&mut rig, 400);
+        assert_eq!(on(&rig, 0), []);
+        assert_eq!(said(&rig), Some(("Undo", ACCENT)));
+    }
 }
 
 #[test]
@@ -1155,7 +1234,7 @@ fn a_take_under_the_menu_short_of_room_drops_the_edits_undo() {
     let (mut rig, syn_1, _) = recording(&queue);
     put(&mut rig, 0, 0, &[entered(12, syn_1, 60)]);
     rig.control.view.steps.place = 12 * 480;
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.turn(200, 1, -1);
     rig.step(300);
     report(&mut rig, 400);

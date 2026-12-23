@@ -4,7 +4,6 @@
 use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
 use super::timing::{choose, on_bars, playing_4_bars, timing_cells};
 use super::*;
-use crate::control::context_menu::ContextMenu;
 use crate::control::lanes::Lane;
 use crate::control::step_view::{GRID_CELLS, LANES_SHOWN};
 use crate::control::steps::sixteenth;
@@ -1104,7 +1103,7 @@ fn an_arrow_into_another_bar_stops_following() {
 }
 
 #[test]
-fn ok_on_an_empty_cell_enters_and_on_notes_opens_the_menu() {
+fn ok_on_an_empty_cell_enters_and_on_notes_removes_them() {
     let queue = Queue::new();
     let mut rig = shaped(&queue, 1, FOUR_FOUR, place(0, 4));
     let syn_1 = rig.synth_on(0);
@@ -1118,19 +1117,15 @@ fn ok_on_an_empty_cell_enters_and_on_notes_opens_the_menu() {
     assert_eq!(sent[0].tree, track_1(&rig));
     assert_eq!(on_tracks(&rig, syn_1), [1, 0, 0, 0]);
 
-    // The cell has a note now: OK opens its context menu and adds nothing, and CANCEL closes it.
+    // The cell has a note now: OK removes it and opens no context menu, and a third adds one again.
     rig.tap(30, Button::Ok);
     rig.step(40);
-    assert_eq!(
-        rig.control.view.context_menu,
-        Some(ContextMenu::Cell {
-            from: place(0, 4),
-            nudge: 0
-        })
-    );
-    assert_eq!(notes_in(&rig, track_1(&rig)).len(), 1);
-    assert_eq!(versions(&mut rig), []);
-    rig.tap(45, Button::Cancel);
+    assert_eq!(rig.control.view.context_menu, None);
+    assert_eq!(notes_in(&rig, track_1(&rig)), []);
+    assert_eq!(versions(&mut rig).len(), 1);
+    assert_eq!(on_tracks(&rig, syn_1), [0; 4]);
+    rig.tap(45, Button::Ok);
+    rig.step(48);
 
     // In KEYS mode the last key sets the pitch: D4 on pad 3.
     rig.tap(50, Button::PadsKeys);
@@ -1500,26 +1495,14 @@ fn ok_and_cancel_act_on_the_notes_that_start_in_the_cell() {
     let mut rig = shaped(&queue, 1, FOUR_FOUR, place(0, 0));
     let syn_1 = rig.synth_on(0);
     rig.control.project.tracks[0].set(GRID.id, 1_920);
-    put(&mut rig, 0, 0, &[entered(2, syn_1, 60)]);
-    rig.step(5);
 
     // At 1/4 the note at 960 starts in the cursor's cell.
-    rig.tap(10, Button::Ok);
-    rig.step(20);
-    assert_eq!(
-        rig.control.view.context_menu,
-        Some(ContextMenu::Cell {
-            from: place(0, 0),
-            nudge: 0
-        })
-    );
-    rig.tap(30, Button::Cancel);
-    rig.step(40);
-    assert_eq!(rig.control.view.context_menu, None);
-    assert_eq!(notes_in(&rig, track_1(&rig)), [entered(2, syn_1, 60)]);
-    rig.tap(50, Button::Cancel);
-    rig.step(60);
-    assert_eq!(notes_in(&rig, track_1(&rig)), []);
+    for button in [Button::Ok, Button::Cancel] {
+        put(&mut rig, 0, 0, &[entered(2, syn_1, 60)]);
+        rig.tap(10, button);
+        rig.step(20);
+        assert_eq!(notes_in(&rig, track_1(&rig)), [], "{button:?}");
+    }
 
     // At 1/64 a note at 0 lies in the cursor's sixteenth but not in its cell at 120.
     let queue = Queue::new();

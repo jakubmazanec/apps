@@ -61,7 +61,7 @@ The sections below mark which points the owner chose.
 | Grid           | Each track's: step entry, quantize, note repeat and the arpeggiator; a new track is at 1/16                                                       |
 | Tempo          | Per project, 30 to 300 BPM; holding TEMPO shows the timing strip, a tap turns the metronome on or off                                             |
 | STEP and ROLL  | One scrolling view at a fixed scale for each grid; rows are sounds on STEP and pitches on ROLL                                                    |
-| Cursor         | A cell; OK adds a note or opens the cell's context menu, CANCEL removes                                                                           |
+| Cursor         | A cell; OK adds a note or removes the cell's, CANCEL removes them, SHIFT + OK opens the cell's context menu                                       |
 | Editing        | Hold a step for the NOTE strip: pitch, velocity, length and position; condition, ratchet, shape and nudge are in the cell's context menu (Groove) |
 | Recording      | REC drops in and out while playing and arms when stopped; overdub; quantize to the nearest grid position                                          |
 | Undo           | One level of undo and redo with SHIFT + CANCEL                                                                                                    |
@@ -679,9 +679,12 @@ clashes with holding several steps, and LENGTH covers it.
   the note is a step-entered one at that pitch. It is refused with NOT ENOUGH MEMORY when it does
   not fit, as every step entry is. On the lane of an empty pad, and on ROLL with no selected sound,
   OK does nothing.
-- **OK or SHIFT + OK on a cell with notes** opens the cell's context menu: on STEP where the
-  selected sound has notes starting in the cell, whatever their pitch, and on ROLL where it has
-  notes of the row's pitch.
+- **OK on a cell with notes** removes them, as a short tap on a lit step does **(owner's choice,
+  2026-12-23)**: the notes CANCEL removes there. It acts at its press. Put back with a second press,
+  a note is a new step-entered one; an undo brings the removed notes back (see "Undo").
+- **SHIFT + OK on a cell with notes** opens the cell's context menu: on STEP where the selected
+  sound has notes starting in the cell, whatever their pitch, and on ROLL where it has notes of the
+  row's pitch.
 - **CANCEL on a cell with notes** removes them: on STEP every note of the lane's sound that starts
   in the cell, whatever its pitch; on ROLL the selected sound's notes of the row's pitch that start
   in it. Like every button that also does something when held, its tap acts when you let go, on the
@@ -695,7 +698,7 @@ clashes with holding several steps, and LENGTH covers it.
 ### The cell's context menu
 
 - A second level like a picker, drawn over the main area of STEP or ROLL: the context menu of a cell
-  with notes, opened with OK or SHIFT + OK
+  with notes, opened with SHIFT + OK
   ([Context menu](./2026-12-22-groovebox-context-menu-design.md)). One list holds PITCH, VELOCITY,
   LENGTH, POSITION, CONDITION, RATCHET, SHAPE and NUDGE (Groove), for the cell's notes only
   **(owner's choice)**. It opens on the line used last for a cell, kept until the project closes and
@@ -858,7 +861,11 @@ Rejected: adding the new note next to the old one, and cutting notes where the l
   actions inside a pass would each replace the pass's undo, so a pass is one. The actions are:
   - a whole recording pass, from REC on to REC off, on any track and whether by pads, steps or the
     cell's context menu;
-  - adding or removing notes;
+  - adding or removing notes, where a note put in with a step, or OK, right after a step, OK or
+    CANCEL removed the notes at that same spot counts as one action with the removal, so one undo
+    brings them back **(owner's choice, 2026-12-23)**. The spot is the same when both were made for
+    the same sound, start and, on ROLL's cells, pitch, and no other change to the notes came
+    between;
   - editing notes' values, all clicks while one NOTE strip or cell's context menu is shown counting
     as one;
   - an erase, until its notes have gone;
@@ -1219,7 +1226,7 @@ stay as they are except where "Changes to Workflow A" says otherwise.
 | Arrows                    | Move the cursor; on STEP and ROLL one grid step left or right, one lane or semitone up or down, and the view scrolls                                                                                                                                                               |
 | SHIFT + left, right       | Jump the cursor a page; into another bar, that stops following                                                                                                                                                                                                                     |
 | SHIFT + up, down          | Jump the cursor 12 rows                                                                                                                                                                                                                                                            |
-| OK                        | Use the item under the cursor; on the Timing page's Tempo, tap the tempo; on STEP and ROLL, add a note on an empty cell or open the cell's context menu on a cell with notes; on a list row, open its context menu                                                                 |
+| OK                        | Use the item under the cursor; on the Timing page's Tempo, tap the tempo; on STEP and ROLL, add a note on an empty cell or remove the notes of a cell that has some; on a list row, open its context menu                                                                          |
 | SHIFT + OK                | Open the context menu of what the cursor is on; nothing while TEMPO is held **(my call)**                                                                                                                                                                                          |
 | CANCEL                    | Back out; on STEP and ROLL, remove the cell's notes; a tap acts when you let go                                                                                                                                                                                                    |
 | CANCEL held + pad, key    | While playing, silence that sound's or pitch's notes and remove them when the erase ends; while stopped, clear them, after a question; the pad or key only points, in KEYS mode at the selected sound at the chord's pitches                                                       |

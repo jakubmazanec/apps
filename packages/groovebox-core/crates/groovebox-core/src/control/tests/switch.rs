@@ -528,7 +528,7 @@ fn a_held_step_or_the_open_menu_keeps_the_pattern_until_let_go() {
     rig.menu(10_000, 0);
     rig.control.view.steps.place = 4 * 480;
     shift_step(&mut rig, 200_000, 1);
-    rig.tap(380_000, Button::Ok);
+    rig.shift_ok(380_000);
     rig.step(380_010);
     assert!(rig.control.view.context_menu.is_some());
     rig.step(384_200);
@@ -572,7 +572,7 @@ fn a_menu_whose_notes_an_erase_takes_at_the_switch_gives_way_to_the_new_pattern(
     shift_step(&mut rig, 200_000, 1);
     rig.press(300_000, Button::Cancel);
     rig.hit(300_010, 0, 100);
-    rig.tap(300_020, Button::Ok);
+    rig.shift_ok(300_020);
     rig.step(300_030);
     assert!(rig.control.in_cell_menu());
 

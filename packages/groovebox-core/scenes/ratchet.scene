@@ -12,11 +12,11 @@ input 11200 press step-9
 input 12800 release step-9
 input 14400 press step-13
 input 16000 release step-13
-# Left eight times goes to step 5, OK opens its cell's context menu, down five times goes onto
-# Ratchet and + sets Ratchet 2. CANCEL closes the menu, right four times goes to step 9 and OK opens
-# its menu on Ratchet: + twice sets Ratchet 3 and, once it has hits, down onto Shape and + sets
-# Shape Rising. Step 13's menu opens on Shape: up onto Ratchet and + seven times set Ratchet 8, and
-# down onto Shape and + twice set Shape Falling. Step 5 keeps Flat.
+# Left eight times goes to step 5, SHIFT + OK opens its cell's context menu, down five times goes
+# onto Ratchet and + sets Ratchet 2. CANCEL closes the menu, right four times goes to step 9 and
+# SHIFT + OK opens its menu on Ratchet: + twice sets Ratchet 3 and, once it has hits, down onto
+# Shape and + sets Shape Rising. Step 13's menu opens on Shape: up onto Ratchet and + seven times
+# set Ratchet 8, and down onto Shape and + twice set Shape Falling. Step 5 keeps Flat.
 # Frame: step 13's menu.
 input 17600 press left
 input 17800 release left
@@ -34,8 +34,10 @@ input 20000 press left
 input 20200 release left
 input 20400 press left
 input 20600 release left
+input 20700 press shift
 input 20800 press ok
 input 21000 release ok
+input 21100 release shift
 input 21200 press down
 input 21400 release down
 input 21600 press down
@@ -58,8 +60,10 @@ input 24800 press right
 input 25000 release right
 input 25200 press right
 input 25400 release right
+input 25500 press shift
 input 25600 press ok
 input 25800 release ok
+input 25900 release shift
 input 26000 press plus
 input 26200 release plus
 input 26400 press plus
@@ -78,8 +82,10 @@ input 28800 press right
 input 29000 release right
 input 29200 press right
 input 29400 release right
+input 29500 press shift
 input 29600 press ok
 input 29800 release ok
+input 29900 release shift
 input 30000 press up
 input 30200 release up
 input 30400 press plus

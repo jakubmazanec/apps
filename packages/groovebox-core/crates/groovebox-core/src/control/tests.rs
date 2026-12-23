@@ -99,6 +99,13 @@ impl<'a> Rig<'a> {
         self.let_go(sample + 1, button);
     }
 
+    /// SHIFT + OK, which opens the context menu of what the cursor is on.
+    fn shift_ok(&mut self, sample: u64) {
+        self.press(sample, Button::Shift);
+        self.tap(sample, Button::Ok);
+        self.let_go(sample + 1, Button::Shift);
+    }
+
     fn note_on(&mut self, sample: u64, note: u8, velocity: u8) {
         self.queue(sample, Input::NoteOn { note, velocity });
     }

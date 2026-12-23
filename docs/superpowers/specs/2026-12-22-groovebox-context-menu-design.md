@@ -64,13 +64,15 @@ official manuals (2026-12-22). In short:
 - **OK keeps its meanings (approved proposal).** Where OK opened the NOTE panel (a cell with notes)
   or an action picker (a list row), it now opens the context menu, so there OK and SHIFT + OK do the
   same. Where OK does something else, such as adding a note on an empty cell, flipping a switch,
-  opening a value picker or running NEW, it still does that.
+  opening a value picker or running NEW, it still does that. **Changed for cells (owner's choice,
+  2026-12-23):** OK on a cell with notes removes them, as a tap on a lit step does, so only SHIFT +
+  OK opens a cell's menu. On list rows both still open it.
 - **Where the target has no menu, SHIFT + OK does nothing (approved proposal):** an empty cell, an
   item on a page, a tile, NEW, REMOVE UNUSED, a folder or ".." on SAMPLES. With a picker, a
   question or a context menu open it does nothing either **(my call)**.
 
-So today SHIFT + OK opens nothing that OK does not. It is the gesture that later targets use where OK
-already has another job, such as an item on a page.
+So SHIFT + OK is the gesture where OK already has another job: a cell with notes, and later targets
+such as an item on a page.
 
 ### Targets now
 

@@ -43,9 +43,8 @@ pub(super) fn is_of(note: &Note, sound: SoundNumber, pitch: Option<Chord>) -> bo
 impl Control {
     /// A tap of step `button` (0 to 15) on the page the step buttons show (S1 to S5) acts on the
     /// bar and sixteenth the button showed when it went down (`pressed`, S16), at every grid: the
-    /// cursor's place goes to the sixteenth, and a step past the bar's end does nothing. With a
-    /// selected sound, the sound's notes that start in the sixteenth are removed (`remove_notes`),
-    /// whatever their pitch, and with none there a note goes in at the sixteenth (`enter_note`).
+    /// cursor's place goes to the sixteenth, and a step past the bar's end does nothing. The notes
+    /// that start in the sixteenth go, whatever their pitch, or one goes in at it (`toggle`).
     pub(super) fn tap_step(
         &mut self,
         button: u8,
@@ -58,15 +57,29 @@ impl Control {
             return;
         }
         self.view.steps.place = place.place;
-        if !self.remove_notes(
-            self.project.pattern,
+        self.toggle(
+            place,
             sixteenth(place, self.project.signature),
             None,
             sample,
             versions,
             store,
-        ) {
-            self.enter_note(place, None, sample, versions, store);
+        );
+    }
+
+    /// The notes of the selected sound that start at `keys`, of `pitch` or of every pitch, are
+    /// removed (`remove_notes`), and with none there a note goes in at `place` (`enter_note`).
+    pub(super) fn toggle(
+        &mut self,
+        place: StepCursor,
+        keys: Range<Key>,
+        pitch: Option<Chord>,
+        sample: u64,
+        versions: &mut Producer<'_, Version, VERSION_QUEUE>,
+        store: &mut Store<'_>,
+    ) {
+        if !self.remove_notes(self.project.pattern, keys, pitch, sample, versions, store) {
+            self.enter_note(place, pitch, sample, versions, store);
         }
     }
 
@@ -77,7 +90,7 @@ impl Control {
 
     /// Removes the notes of the selected sound that start at `keys` of pattern `pattern`, of
     /// `pitch` or of every pitch, and says whether there were any. A removal may use the reserve
-    /// (S19).
+    /// (S19). An action's first change leaves its spot in `removed_at`.
     pub(super) fn remove_notes(
         &mut self,
         pattern: u16,
@@ -90,13 +103,21 @@ impl Control {
         let Some(sound) = self.track().selected_sound else {
             return false;
         };
-        let (tree, removed) =
-            self.cleared(pattern, self.tree_in(pattern), keys, sound, pitch, store);
+        let (tree, removed) = self.cleared(
+            pattern,
+            self.tree_in(pattern),
+            keys.clone(),
+            sound,
+            pitch,
+            store,
+        );
         if removed == 0 {
             return false;
         }
+        let first = !self.open;
         self.edit(pattern, self.project.track, tree, sample, versions, store);
         store.release(tree, None);
+        self.removed_at = first.then_some((pattern, self.project.track, sound, pitch, keys.start));
         true
     }
 
@@ -104,7 +125,8 @@ impl Control {
     /// long, has velocity 127 and no pressure curve. Without `chord` it is where the sound plays
     /// unchanged in PADS mode, and in KEYS mode the last key played, or pad 1's chord before any
     /// key (S7). With fewer than `RESERVE` blocks free once undo gave way (`room`), no note goes
-    /// in, and "Not enough memory" shows in red instead (S19).
+    /// in, and "Not enough memory" shows in red instead (S19). A note put where the last action
+    /// only removed notes (`removed_at`) joins that action, so an undo brings those back.
     pub(super) fn enter_note(
         &mut self,
         place: StepCursor,
@@ -120,6 +142,16 @@ impl Control {
             self.say("Not enough memory", RECORD);
             return;
         }
+        // Without its kept version, which `room` can let go of, that action has nothing to undo.
+        self.open |= self.kept.is_some()
+            && self.removed_at
+                == Some((
+                    self.project.pattern,
+                    self.project.track,
+                    sound.number,
+                    chord,
+                    Key::at(place.bar, place.place),
+                ));
         let tree = self.added(
             self.track_tree(),
             place,

@@ -98,7 +98,7 @@ fn values(rig: &Rig<'_>) -> Vec<(u8, u32)> {
 }
 
 #[test]
-fn ok_on_a_cell_with_notes_opens_its_menu_on_pitch() {
+fn shift_ok_on_a_cell_with_notes_opens_its_menu_on_pitch() {
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = chord(&queue);
     let before = rig.control.track_tree();
@@ -106,7 +106,7 @@ fn ok_on_a_cell_with_notes_opens_its_menu_on_pitch() {
     // - is held from before OK: it stops repeating once the menu opens, where it would lower the
     // pitch.
     rig.press(100, Button::Minus);
-    rig.tap(200, Button::Ok);
+    rig.shift_ok(200);
     rig.let_go(200 + REPEAT_DELAY + 5 * REPEAT_EVERY, Button::Minus);
     rig.step(200 + REPEAT_DELAY + 10 * REPEAT_EVERY);
 
@@ -138,7 +138,7 @@ fn ok_on_a_cell_with_notes_opens_its_menu_on_pitch() {
     at_cell(&mut rig, 52, 3);
     let before = rig.control.track_tree();
 
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.step(110);
 
     assert_eq!(
@@ -169,7 +169,7 @@ fn the_menu_shows_its_cells_notes() {
     let queue = Queue::new();
     let (mut rig, _) = chord(&queue);
 
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.step(110);
 
     assert!(menu_shows(&rig, &chord_lines("+0"), 0));
@@ -179,7 +179,7 @@ fn the_menu_shows_its_cells_notes() {
     let (mut rig, _) = chord(&queue);
     at_cell(&mut rig, 52, 3);
 
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.step(110);
 
     assert!(menu_shows(
@@ -197,7 +197,7 @@ fn the_menu_shows_its_cells_notes() {
 fn the_arrows_minus_plus_and_the_encoders_edit_it() {
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = chord(&queue);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.step(110);
 
     // Down twice: Length, where + adds a sixteenth and SHIFT + - takes a fine click off.
@@ -261,7 +261,7 @@ fn the_name_under_the_menus_cursor_scrolls_from_where_it_landed() {
         bar: 0,
         place: 3 * 480,
     };
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     // The Length line in the menu, `scroll` samples after the cursor landed on it or shortened
     // with "…" without.
     let length = |rig: &Rig<'_>, scroll: Option<u64>| {
@@ -310,7 +310,7 @@ fn position_carries_the_cell_and_the_view_with_the_notes() {
         bar: 0,
         place: 15 * 480,
     };
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     let at = taps(&mut rig, 200, Button::Down, false, 3);
 
     // From bar 1's last sixteenth into bar 2's first, the cursor with them.
@@ -345,7 +345,7 @@ fn position_carries_the_cell_and_the_view_with_the_notes() {
     };
     put(&mut rig, 0, 1, &notes(before));
     rig.control.view.steps = before;
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.turn(200, 3, 1);
     rig.step(210);
     let on_last = place_of(last, FOUR_FOUR, 480).unwrap();
@@ -378,7 +378,7 @@ fn pitch_on_roll_carries_the_row_and_stops_at_the_ends() {
     put(&mut rig, 0, 1, &[entered(3, bass, 52)]);
     at_cell(&mut rig, 52, 3);
     rig.control.view.roll.top = 54;
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.turn(200, 0, 3);
     rig.step(210);
     assert_eq!(
@@ -394,7 +394,7 @@ fn pitch_on_roll_carries_the_row_and_stops_at_the_ends() {
         let (mut rig, [bass, ..]) = on_t2(&queue);
         put(&mut rig, 0, 1, &[entered(3, bass, pitch)]);
         at_cell(&mut rig, pitch, 3);
-        rig.tap(100, Button::Ok);
+        rig.shift_ok(100);
         rig.turn(200, 0, clicks);
         rig.step(210);
         assert_eq!(
@@ -411,7 +411,7 @@ fn on_roll_the_menu_edits_only_its_rows_note_of_a_chord() {
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = chord(&queue);
     at_cell(&mut rig, 52, 3);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
 
     rig.turn(200, 1, 1);
     rig.step(210);
@@ -438,7 +438,7 @@ fn a_moved_note_hops_over_the_one_it_would_land_on() {
     let moved = soft(0, 3, bass, 52);
     put(&mut rig, 0, 1, &[moved, entered(3, bass, 53)]);
     at_cell(&mut rig, 52, 3);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
 
     taps(&mut rig, 200, Button::Plus, false, 1);
 
@@ -462,7 +462,7 @@ fn pitch_hops_over_a_taken_pitch() {
         &[soft(0, 3, bass, 60), soft(0, 3, bass, 64)],
     );
     at_cell(&mut rig, 60, 3);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
 
     rig.turn(200, 0, 4);
     rig.step(210);
@@ -483,7 +483,7 @@ fn pitch_hops_over_a_taken_pitch() {
 fn cancel_closes_the_menu_on_its_cell() {
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = chord(&queue);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.turn(200, 3, 2);
     rig.step(210);
     let moved = [soft(0, 5, bass, 48), soft(0, 5, bass, 52)];
@@ -520,7 +520,7 @@ fn closing_the_menu_ends_held_repeats() {
     // Down held through the CANCEL that closes the menu would repeat on STEP into Sub's lane.
     let queue = Queue::new();
     let (mut rig, [bass, ..]) = chord(&queue);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.press(200, Button::Down);
     rig.tap(300, Button::Cancel);
     rig.step(200 + REPEAT_DELAY + 5 * REPEAT_EVERY);
@@ -543,7 +543,7 @@ fn the_menu_stops_following_and_play_follows_once_it_closes() {
     rig.control.view.steps.place = 7 * 480;
     assert!(rig.control.view.following);
 
-    rig.tap(1_000, Button::Ok);
+    rig.shift_ok(1_000);
     rig.step(1_010);
     assert!(!rig.control.view.following);
     assert!(rig.control.view.context_menu.is_some());
@@ -594,7 +594,7 @@ fn the_menu_stops_following_and_play_follows_once_it_closes() {
 fn the_menu_takes_the_controls_a_picker_takes() {
     let queue = Queue::new();
     let (mut rig, _) = chord(&queue);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     // The notes a grid step from the cell it opened on, which OK would lose by opening it again.
     let at = taps(&mut rig, 200, Button::Down, false, 3);
     let at = taps(&mut rig, at, Button::Plus, false, 1);
@@ -685,7 +685,7 @@ fn a_pad_sounds_but_selects_and_edits_nothing_while_the_menu_is_open() {
         place: 3 * 480,
     };
     rig.press(50, Button::Step(0));
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.step(110);
     rig.sent();
     let view = rig.control.view;
@@ -730,7 +730,7 @@ fn a_pad_sounds_but_selects_and_edits_nothing_while_the_menu_is_open() {
 fn a_turn_in_the_menu_under_the_reserve_changes_nothing() {
     let queue = Queue::new();
     let (mut rig, _) = chord(&queue);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     let at = taps(&mut rig, 200, Button::Down, false, 1);
     fill_until(&rig, RESERVE - 1);
     let before = rig.control.track_tree();
@@ -749,7 +749,7 @@ fn the_cells_menu_draws_eight_lines_as_a_pages_items() {
     let queue = Queue::new();
     let (mut rig, _) = chord(&queue);
 
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.step(110);
 
     let screen = picture(&rig.control);
@@ -764,42 +764,24 @@ fn the_cells_menu_draws_eight_lines_as_a_pages_items() {
 }
 
 #[test]
-fn shift_ok_opens_the_menu_ok_opens() {
-    for shift in [false, true] {
-        let queue = Queue::new();
-        let (mut rig, _) = chord(&queue);
-        let before = rig.control.track_tree();
-        if shift {
-            rig.press(100, Button::Shift);
-        }
+fn shift_stays_held_over_the_menu_it_opened() {
+    let queue = Queue::new();
+    let (mut rig, _) = chord(&queue);
+    rig.press(100, Button::Shift);
+    rig.tap(200, Button::Ok);
+    rig.step(210);
+    let opened = rig.control.view.context_menu;
+    assert!(opened.is_some());
 
-        rig.tap(200, Button::Ok);
-        rig.step(210);
-
-        let opened = Some(ContextMenu::Cell {
-            from: StepCursor {
-                bar: 0,
-                place: 1_440,
-            },
-            nudge: 0,
-        });
-        assert_eq!(rig.control.view.context_menu, opened, "{shift}");
-        assert_eq!(rig.control.track_tree(), before, "{shift}");
-        assert_eq!(versions(&mut rig), [], "{shift}");
-        if !shift {
-            continue;
-        }
-
-        // SHIFT is still held: an arrow does nothing and + is a fine click.
-        rig.tap(300, Button::Down);
-        rig.step(310);
-        assert_eq!(line(&rig), 0);
-        rig.control.view.move_in_menu(2);
-        rig.tap(400, Button::Plus);
-        rig.step(410);
-        assert_eq!(values(&rig), [(100, 510), (100, 510)]);
-        assert_eq!(rig.control.view.context_menu, opened);
-    }
+    // An arrow does nothing and + is a fine click.
+    rig.tap(300, Button::Down);
+    rig.step(310);
+    assert_eq!(line(&rig), 0);
+    rig.control.view.move_in_menu(2);
+    rig.tap(400, Button::Plus);
+    rig.step(410);
+    assert_eq!(values(&rig), [(100, 510), (100, 510)]);
+    assert_eq!(rig.control.view.context_menu, opened);
 }
 
 #[test]
@@ -816,7 +798,7 @@ fn shift_ok_does_nothing_without_a_target() {
     // again would lose.
     let queue = Queue::new();
     let (mut rig, _) = chord(&queue);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.turn(200, 3, 1);
     rig.step(210);
     rig.control.view.move_in_menu(2);
@@ -859,13 +841,13 @@ fn the_menu_opens_on_the_line_used_last() {
         1,
         &[soft(0, 0, bass, 48), soft(0, 1, bass, 48)],
     );
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     let at = taps(&mut rig, 200, Button::Down, false, 5);
     let at = taps(&mut rig, at, Button::Cancel, false, 1);
 
     // The next cell.
     let at = taps(&mut rig, at, Button::Right, false, 1);
-    let at = taps(&mut rig, at, Button::Ok, false, 1);
+    let at = taps(&mut rig, at, Button::Ok, true, 1);
     assert_eq!(line(&rig), 5);
 
     rig.turn(at, 1, 1);
@@ -875,7 +857,7 @@ fn the_menu_opens_on_the_line_used_last() {
 
     // It opens on Velocity while + is held from before, which stops repeating.
     rig.press(at, Button::Plus);
-    rig.tap(at + 10, Button::Ok);
+    rig.shift_ok(at + 10);
     rig.step(at + REPEAT_DELAY + 5 * REPEAT_EVERY);
     assert_eq!(line(&rig), 1);
     assert_eq!(values(&rig), [(100, 480), (101, 480)]);
@@ -885,7 +867,7 @@ fn the_menu_opens_on_the_line_used_last() {
 fn page_does_nothing_in_the_menu_or_under_a_held_step() {
     let queue = Queue::new();
     let (mut rig, _) = chord(&queue);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     rig.step(110);
     let view = rig.control.view;
     rig.press(200, Button::Page);
@@ -940,7 +922,7 @@ fn a_held_step_does_not_count_in_the_menu() {
     let (mut rig, _, at) = on_t1(&queue, 480);
     put(&mut rig, 0, 0, &[at(0, 0)]);
     rig.press(50, Button::Step(0));
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     let at_velocity = taps(&mut rig, 200, Button::Down, false, 1);
 
     // Outside the menu - would nudge the held note.
@@ -1316,7 +1298,7 @@ fn the_menu_moves_its_cell_a_grid_step() {
     let (mut rig, _, at) = on_t1(&queue, 240);
     put(&mut rig, 0, 0, &[at(0, 240)]);
     rig.control.view.steps = StepCursor { bar: 0, place: 240 };
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     let at_position = taps(&mut rig, 200, Button::Down, false, 3);
 
     taps(&mut rig, at_position, Button::Plus, false, 1);
@@ -1400,7 +1382,7 @@ fn the_menu_moves_only_its_notes() {
         ..at(0, place)
     };
     put(&mut rig, 0, 0, &[at(0, 0), d4(480)]);
-    rig.tap(100, Button::Ok);
+    rig.shift_ok(100);
     let at_position = taps(&mut rig, 200, Button::Down, false, 3);
 
     taps(&mut rig, at_position, Button::Plus, false, 2);
@@ -1566,7 +1548,7 @@ fn notes_hop_over_a_short_last_cell_they_would_meet_in() {
             bar: 0,
             place: 5_760,
         };
-        rig.tap(100, Button::Ok);
+        rig.shift_ok(100);
         let at_position = taps(&mut rig, 200, Button::Down, false, 3);
         versions(&mut rig);
 
@@ -1662,7 +1644,7 @@ fn position_keeps_a_nudged_note_in_the_menu_after_a_take() {
         rig.control.project.signature = Signature { beats, unit };
         put(&mut rig, 0, 0, &[at(1, 0)]);
         rig.control.view.steps = StepCursor { bar: 1, place: 0 };
-        rig.tap(0, Button::Ok);
+        rig.shift_ok(0);
         let on_nudge = taps(&mut rig, 10, Button::Down, false, 7);
         taps(&mut rig, on_nudge, Button::Minus, false, 1);
         rig.tap(100, Button::Rec);

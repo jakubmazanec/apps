@@ -207,7 +207,8 @@ input 609600 press roll
 input 611200 release roll
 frame 614400
 # Down moves the cursor to E2 and OK on the empty cell adds a note of E2. Up and a tap of CANCEL
-# remove the note of F2 under the cursor, and down and OK on the new note open its cell's menu.
+# remove the note of F2 under the cursor, and down and SHIFT + OK on the new note open its cell's
+# menu.
 # Frame: the cell's context menu on ROLL.
 input 616000 press down
 input 617600 release down
@@ -219,8 +220,10 @@ input 625600 press cancel
 input 627200 release cancel
 input 628800 press down
 input 630400 release down
+input 631200 press shift
 input 632000 press ok
 input 633600 release ok
+input 634400 release shift
 frame 636800
 # Pitch + moves the note up to F2 and encoder 2 turns Velocity down 40 clicks, to 87. A tap of
 # CANCEL closes the menu.
@@ -229,8 +232,8 @@ input 640000 release plus
 input 641600 turn encoder-2 -40
 input 643200 press cancel
 input 644800 release cancel
-# MENU + step 1 shows STEP. Left four times moves the cursor to step 9, and OK on Bass's chord
-# opens its cell's menu on its three notes, on Velocity, the line used last.
+# MENU + step 1 shows STEP. Left four times moves the cursor to step 9, and SHIFT + OK on Bass's
+# chord opens its cell's menu on its three notes, on Velocity, the line used last.
 # Frame: the cell's context menu on STEP (note-panel.png).
 input 646400 press menu
 input 648000 press step-1
@@ -244,8 +247,10 @@ input 659200 press left
 input 660800 release left
 input 662400 press left
 input 664000 release left
+input 664800 press shift
 input 665600 press ok
 input 667200 release ok
+input 668000 release shift
 frame 670464
 # A tap of CANCEL closes the menu. The Length picker goes on to 4 bars, so that bar 3 scrolls the
 # view, which two bars never do. Push 2 opens the Signature picker on 4/4: down onto 5/4 and OK.

@@ -1133,24 +1133,23 @@ fn ok_on_an_empty_roll_cell_adds_a_note_at_its_pitch() {
 }
 
 #[test]
-fn ok_on_a_cell_with_the_sounds_notes_adds_nothing() {
+fn ok_on_a_cell_with_the_sounds_notes_removes_those_of_its_pitch_only() {
     let queue = Queue::new();
-    let (mut rig, [bass, ..]) = on_t2(&queue);
+    let (mut rig, [bass, sub, _]) = on_t2(&queue);
     // The note starts at place 1_500, inside sixteenth 3.
     let note = Note {
         place: 1_500,
         ..entered(3, bass, 43)
     };
-    put(&mut rig, 0, 1, &[note]);
+    let others = [entered(3, bass, 46), entered(3, sub, 43)];
+    put(&mut rig, 0, 1, &[note, others[0], others[1]]);
     at_cell(&mut rig, 43, 3);
-    let before = rig.control.track_tree();
 
     rig.tap(100, Button::Ok);
     rig.step(110);
 
-    assert_eq!(rig.control.track_tree(), before);
-    assert_eq!(notes_in(&rig, before), [note]);
-    assert_eq!(versions(&mut rig), []);
+    assert_eq!(notes_in(&rig, rig.control.track_tree()), others);
+    assert_eq!(versions(&mut rig).len(), 1);
 }
 
 #[test]

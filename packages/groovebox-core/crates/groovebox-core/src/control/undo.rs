@@ -32,6 +32,7 @@ impl Control {
             self.kept = Some(self.hold_notes(false, store));
             self.open = true;
         }
+        self.removed_at = None;
     }
 
     /// Lets go of the kept version's trees, which wait for the report of the latest version sent

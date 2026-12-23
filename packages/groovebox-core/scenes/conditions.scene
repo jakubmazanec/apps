@@ -14,12 +14,14 @@ input 14400 press step-5
 input 16000 release step-5
 input 17600 press step-1
 input 19200 release step-1
-# OK on step 1's cell opens its context menu, four presses of down go onto Condition and + moves it
-# on one place: 1:2 is 1 press, 2:4 is 7, 50% is 38 and 25% is 39. CANCEL closes the menu, right
-# four times goes to the next note's cell and OK opens its menu on Condition. Left twelve times goes
-# back to step 1.
+# SHIFT + OK on step 1's cell opens its context menu, four presses of down go onto Condition and +
+# moves it on one place: 1:2 is 1 press, 2:4 is 7, 50% is 38 and 25% is 39. CANCEL closes the menu,
+# right four times goes to the next note's cell and SHIFT + OK opens its menu on Condition. Left
+# twelve times goes back to step 1.
+input 20760 press shift
 input 20800 press ok
 input 20880 release ok
+input 20920 release shift
 input 20960 press down
 input 21040 release down
 input 21120 press down
@@ -40,8 +42,10 @@ input 22240 press right
 input 22320 release right
 input 22400 press right
 input 22480 release right
+input 22520 press shift
 input 22560 press ok
 input 22640 release ok
+input 22680 release shift
 input 22720 press plus
 input 22800 release plus
 input 22880 press plus
@@ -66,8 +70,10 @@ input 24320 press right
 input 24400 release right
 input 24480 press right
 input 24560 release right
+input 24600 press shift
 input 24640 press ok
 input 24720 release ok
+input 24760 release shift
 input 24800 press plus
 input 24880 release plus
 input 24960 press plus
@@ -154,8 +160,10 @@ input 31360 press right
 input 31440 release right
 input 31520 press right
 input 31600 release right
+input 31640 press shift
 input 31680 press ok
 input 31760 release ok
+input 31800 release shift
 input 31840 press plus
 input 31920 release plus
 input 32000 press plus
@@ -271,10 +279,12 @@ input 51200 press minus
 input 52800 release minus
 frame 57600
 input 59200 release step-9
-# OK on step 1's cell opens its context menu on Condition, the line used last.
+# SHIFT + OK on step 1's cell opens its context menu on Condition, the line used last.
 # Frame: the cell's menu on Condition.
+input 66400 press shift
 input 67200 press ok
 input 68800 release ok
+input 69600 release shift
 frame 76800
 # A tap of CANCEL closes the menu.
 input 78400 press cancel

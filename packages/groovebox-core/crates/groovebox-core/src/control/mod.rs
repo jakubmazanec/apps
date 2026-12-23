@@ -320,6 +320,9 @@ pub struct Control {
     kept: Option<Kept>,
     /// Whether the current action began and lasts, so that every change joins it (S1).
     open: bool,
+    /// While the last action only removed the notes of one spot (`remove_notes`), its pattern,
+    /// track, sound, pitch or every one, and first key: a note put there joins the action.
+    removed_at: Option<(u16, u8, SoundNumber, Option<Chord>, Key)>,
     /// The number of the latest version sent, until its report (S12).
     unreported: Option<u32>,
     /// The samples the platform's output takes to sound what the audio part renders, as the latest
@@ -475,6 +478,7 @@ impl Control {
             full: false,
             kept: None,
             open: false,
+            removed_at: None,
             unreported: None,
             output_delay: 0,
             player: Sequencer::new(),
@@ -2114,11 +2118,11 @@ impl Control {
     /// meanwhile join the held ones.
     ///
     /// Otherwise the arrows, - and + nudge (`nudge`), OK taps the tempo (`tap_tempo`, S10) while
-    /// TEMPO is held, whatever the screen, else opens the context menu of what the cursor is on as
-    /// SHIFT + OK does, and where that has none uses the item under the cursor, or acts on
-    /// SAMPLES' row (`ok_in_samples`), POOL's (`ok_in_pool`) or the Patterns page's
-    /// (`new_pattern`), or on STEP and ROLL enters a note at the start of the cursor's cell, of
-    /// the row's pitch on ROLL (`enter_note`, S10, S11), and an encoder push uses the item its
+    /// TEMPO is held, whatever the screen, else on STEP and ROLL removes the notes of the cursor's
+    /// cell or enters one at its start, of the row's pitch on ROLL (`toggle`, S10, S11), elsewhere
+    /// opens the context menu of what the cursor is on as SHIFT + OK does, and where that has none
+    /// uses the item under the cursor, or acts on SAMPLES' row (`ok_in_samples`), POOL's
+    /// (`ok_in_pool`) or the Patterns page's (`new_pattern`), and an encoder push uses the item its
     /// encoder holds. The ROLL button shows ROLL (`show`), as MENU + 2 does. PLAY and
     /// SHIFT + PLAY start or jump (`play`), STOP stops (`stop`) and REC arms, disarms or drops in
     /// and out (`press_rec`), also while MENU or PAGE is held. A step and TEMPO act when they are
@@ -2595,6 +2599,17 @@ impl Control {
             Button::Ok if self.buttons.first_held(&[Button::Tempo]).is_some() => {
                 self.tap_tempo(sample, messages);
             }
+            Button::Ok if matches!(self.view.screen, Screen::Step | Screen::Roll) => {
+                let at = self.cursor_at(sample);
+                self.toggle(
+                    at,
+                    grid_keys(at, self.grid(), self.project.signature),
+                    self.cell_pitch(),
+                    sample,
+                    versions,
+                    store,
+                );
+            }
             Button::Ok if let Some(target) = self.menu_target(sample, store) => {
                 self.open_context_menu(target, sample, messages);
             }
@@ -2607,15 +2622,6 @@ impl Control {
             }
             Button::Ok if self.on_patterns() => {
                 self.new_pattern(sample, messages, versions, store);
-            }
-            Button::Ok if matches!(self.view.screen, Screen::Step | Screen::Roll) => {
-                self.enter_note(
-                    self.cursor_at(sample),
-                    self.cell_pitch(),
-                    sample,
-                    versions,
-                    store,
-                );
             }
             Button::Ok => {
                 let screen = self.view.screen;
