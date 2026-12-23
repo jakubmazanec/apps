@@ -89,7 +89,7 @@ input 396800 press step-6
 input 398400 release step-6
 input 400000 release page
 frame 403200
-# PAGE held on SOUND after PAGE + step 3: the tiles of SOUND's seven pages, Filter current.
+# PAGE held on SOUND after PAGE + step 3: the tiles of SOUND's eight pages, Filter current.
 input 404800 press page
 input 406400 press step-3
 input 408000 release step-3

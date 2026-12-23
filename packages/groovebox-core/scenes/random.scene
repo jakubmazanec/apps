@@ -1,0 +1,82 @@
+groovebox-scene 1
+# T1's Hat and T3's Strings played with random amounts, on the factory project at 120 BPM. A hit on
+# pad 3 selects Hat, and taps of steps 1 to 16 put it on every sixteenth.
+input 1600 pad-hit 2 100
+input 3200 pad-release 2
+input 4800 press step-1
+input 5600 release step-1
+input 6400 press step-2
+input 7200 release step-2
+input 8000 press step-3
+input 8800 release step-3
+input 9600 press step-4
+input 10400 release step-4
+input 11200 press step-5
+input 12000 release step-5
+input 12800 press step-6
+input 13600 release step-6
+input 14400 press step-7
+input 15200 release step-7
+input 16000 press step-8
+input 16800 release step-8
+input 17600 press step-9
+input 18400 release step-9
+input 19200 press step-10
+input 20000 release step-10
+input 20800 press step-11
+input 21600 release step-11
+input 22400 press step-12
+input 23200 release step-12
+input 24000 press step-13
+input 24800 release step-13
+input 25600 press step-14
+input 26400 release step-14
+input 27200 press step-15
+input 28000 release step-15
+input 28800 press step-16
+input 29600 release step-16
+# MENU + step 3 shows SOUND and PAGE + step 8 its Random page, where encoder 1 turned up 30 clicks
+# sets Velocity, encoder 2 up 20 Timing and encoder 4 up 50 Length.
+# Frame: SOUND's Random page for Hat: Velocity 30, Timing 20%, Pitch 0 and Length 50%.
+input 30400 press menu
+input 31600 press step-3
+input 32800 release step-3
+input 34000 release menu
+input 35200 press page
+input 36400 press step-8
+input 37600 release step-8
+input 38800 release page
+input 40000 turn encoder-1 30
+input 40400 turn encoder-2 20
+input 40800 turn encoder-4 50
+frame 42240
+# T3, a hit on pad 3 selects Strings, and a tap of PADS/KEYS makes the pads keys. PADS/KEYS held
+# with encoder 1 up 9 clicks sets Key A, encoder 2 up 2 Scale Minor and encoder 3 up 1 Chord Triads.
+# Pad 1 played, then taps of steps 1 and 9 enter its chord, A minor.
+input 43200 press t3
+input 44400 release t3
+input 45600 pad-hit 2 100
+input 46800 pad-release 2
+input 48000 press pads-keys
+input 49200 release pads-keys
+input 50400 press pads-keys
+input 51600 turn encoder-1 9
+input 52800 turn encoder-2 2
+input 54000 turn encoder-3 1
+input 55200 release pads-keys
+input 56400 pad-hit 0 100
+input 57600 pad-release 0
+input 58800 press step-1
+input 60000 release step-1
+input 61200 press step-9
+input 62400 release step-9
+# Still on the Random page, now of Strings: encoder 1 up 20 clicks sets Velocity and encoder 3 up 4
+# Pitch.
+input 63600 turn encoder-1 20
+input 64800 turn encoder-3 4
+# Four passes of the pattern, each with other changes; STOP comes before the fifth.
+input 70400 press play
+input 72000 release play
+input 452800 press stop
+input 454400 release stop
+end 480000

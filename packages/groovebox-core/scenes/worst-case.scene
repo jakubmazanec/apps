@@ -23,7 +23,10 @@ file samples/pad.wav ours 220 10 2
 # without it, the step extras' code (the hits table's scan and the conditions) having added
 # 95,894. Its hits fell 750 samples apart, one of each note in the busiest batch. At LENGTH's
 # floor of 30 ticks 3 of each fall there, 143 voice starts in all: 28,269,038. Recorded 1 tick
-# long, as here, all 128 do, 223 voice starts in all: 41,947,271.
+# long, as here, all 128 do, 223 voice starts in all: 41,947,271. With every sound's Random amounts
+# at 0, as here, the batch now counts 41,575,226. With Velocity, Pitch and Length at their highest
+# on every sound it counted 41,486,690, and with Timing too 21,514,388, as moved hits leave the
+# busiest batch: the amounts stay at 0.
 input 3200 press menu
 input 4800 press step-3
 input 6400 release step-3
