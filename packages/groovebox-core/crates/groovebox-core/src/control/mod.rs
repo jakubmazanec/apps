@@ -47,6 +47,7 @@ use crate::project::settings::DeviceSettings;
 use crate::project::track::{Effect, MAX_OCTAVE, PadMode, Slot, Track};
 use crate::project::{Project, Signature};
 use crate::queue::Producer;
+use crate::random::Amounts;
 use crate::repeat::{RepeatChange, RepeatId};
 use crate::ring::Ring;
 use crate::sample_ram::{SampleRam, Tables};
@@ -1982,7 +1983,7 @@ impl Control {
     fn advance_player(&mut self, until: u64, store: &Store<'_>) {
         let recording = self.rec != Rec::Off && self.player.run().is_some();
         let repeated = &mut self.repeated;
-        self.player.advance(until, &store.reader(), |event| {
+        let out = |event| {
             if let crate::sequencer::Event::Repeated {
                 track, note, tick, ..
             } = event
@@ -1992,7 +1993,18 @@ impl Control {
                 // sounding table holds no more at once; size the ring for them if one is missed
                 let _ = repeated.push((track, note, tick, until));
             }
-        });
+        };
+        self.player.advance(
+            until,
+            &store.reader(),
+            |sound| {
+                self.project
+                    .pool
+                    .get(sound)
+                    .map_or(Amounts::NONE, |sound| Amounts::of(&sound.values))
+            },
+            out,
+        );
     }
 
     /// Sets the current track's own shape to `chord`'s and CHORD to Own shape, each as a value
@@ -3173,7 +3185,8 @@ impl Control {
     /// PLAY carries it; while playing the music goes on at it from the first tick
     /// after `sample`, in both parts (S2, S14), or from a waiting switch's tick when the switch is
     /// set or going on at once would bring it so near that it is set (`switch_set`). While stopped
-    /// an armed REC's blink goes on at it from the first tick after `sample` too (S7).
+    /// an armed REC's blink goes on at it from the first tick after `sample` too (S7). KEY and
+    /// SCALE also set the scale the control part's own sequencer strays pitches in (Random S3).
     fn set_on(
         &mut self,
         target: Target,
@@ -3230,8 +3243,14 @@ impl Control {
                 .set(id, value),
             Target::Project if id == QUANTIZE.id => self.project.quantize = value != 0,
             // A list's value is one of its keys, 0 to 11 and 0 to 12, so they fit.
-            Target::Project if id == KEY.id => self.project.key = value as u8,
-            Target::Project if id == SCALE.id => self.project.scale = value as u8,
+            Target::Project if id == KEY.id => {
+                self.project.key = value as u8;
+                self.player.set_key(self.project.key);
+            }
+            Target::Project if id == SCALE.id => {
+                self.project.scale = value as u8;
+                self.player.set_scale(self.project.scale);
+            }
             Target::Project => self.project.master = value,
             Target::Track(track) => {
                 self.project.tracks[usize::from(track)].set(id, value);

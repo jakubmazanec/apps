@@ -4,6 +4,7 @@ use crate::message::NoteEngine;
 use crate::param::ParamId;
 use crate::project::FACTORY_SOUNDS;
 use crate::project::pool::{SOUND_DEFAULTS, SOUND_VALUES, Sound, SoundNumber};
+use crate::random::Amounts;
 
 /// The audio part's own copy of every sound's values and of what its pattern notes play, in number
 /// order like the pool, so the audio thread reads them without sharing anything with the control
@@ -92,6 +93,13 @@ impl Sounds {
     /// When the audio part does not hold `sound`: the control part adds a sound before it uses it.
     pub fn values(&self, sound: SoundNumber) -> &[i32; SOUND_VALUES] {
         &self.sounds[self.find(sound)].1
+    }
+
+    /// How far the pattern notes of `sound` may stray, `NONE` for a sound the audio part does not
+    /// hold.
+    pub fn amounts(&self, sound: SoundNumber) -> Amounts {
+        self.slot(sound)
+            .map_or(Amounts::NONE, |index| Amounts::of(&self.sounds[index].1))
     }
 
     /// Stores the value of the `Sound` entry `id` of `sound`. The control part has held it within

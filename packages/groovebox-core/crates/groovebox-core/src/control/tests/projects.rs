@@ -838,8 +838,8 @@ fn inputs_wait_for_the_switch() {
 
 /// What the sending sends of `project` once its sounds are sent (S11): every track's level, mute,
 /// grid, swing, chord, shape, repeat, mode, range and length, every slot's effect, the master
-/// level, the tempo and the meter, the last three as a new project has them: 120 BPM in 4/4 with 1
-/// bar.
+/// level, the tempo, the key, the scale and the meter, the last five as a new project has them: 120
+/// BPM in C Chromatic and in 4/4 with 1 bar.
 fn every_value_of(project: &Project) -> Vec<MessageKind> {
     let mut sent = Vec::new();
     for track in 0..4 {
@@ -870,6 +870,8 @@ fn every_value_of(project: &Project) -> Vec<MessageKind> {
     sent.extend([
         set(Target::Project, MASTER_LEVEL.id, MASTER_LEVEL.default),
         set(Target::Project, TEMPO.id, 12_000),
+        set(Target::Project, KEY.id, KEY.default),
+        set(Target::Project, SCALE.id, SCALE.default),
         MessageKind::Meter {
             meter: Meter {
                 tick: 0,

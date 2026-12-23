@@ -4,8 +4,8 @@ use crate::message::{
     MESSAGE_QUEUE, Message, MessageKind, REPORT_QUEUE, Report, Target, VERSION_QUEUE, Version,
 };
 use crate::param::{
-    self, ARP_MODE, Entry, GRID, MASTER_LEVEL, METRONOME, METRONOME_LEVEL, MUTE, OUTPUT_VOLUME,
-    RANGE, REPEAT_LENGTH, SWING, TEMPO, TRACK_LEVEL,
+    self, ARP_MODE, Entry, GRID, KEY, MASTER_LEVEL, METRONOME, METRONOME_LEVEL, MUTE,
+    OUTPUT_VOLUME, RANGE, REPEAT_LENGTH, SCALE, SWING, TEMPO, TRACK_LEVEL,
 };
 use crate::project::pool::SOUND_DEFAULTS;
 use crate::queue::{Consumer, Producer};
@@ -339,6 +339,17 @@ impl Audio {
                         self.slots.set_tempo(value as u32);
                         self.sequencer.set_tempo(value as u32);
                     }
+                    // KEY is at most 11 and SCALE at most 12, so they fit.
+                    MessageKind::SetParam {
+                        target: Target::Project,
+                        id,
+                        value,
+                    } if id == KEY.id => self.sequencer.set_key(value as u8),
+                    MessageKind::SetParam {
+                        target: Target::Project,
+                        id,
+                        value,
+                    } if id == SCALE.id => self.sequencer.set_scale(value as u8),
                     MessageKind::SetParam {
                         target: Target::Slot { track, slot },
                         id,
@@ -456,7 +467,7 @@ impl Audio {
         reader: &Reader<'_>,
         fades: &mut Buses,
     ) {
-        self.sequencer.advance(until, notes, |event| match event {
+        let out = |event| match event {
             Event::Start {
                 id,
                 track,
@@ -507,7 +518,9 @@ impl Audio {
             | Event::Beat { .. }
             | Event::Repeated { .. } => {}
             Event::End(sounding) => self.voices.note_off(sounding.id, &self.sounds, reader),
-        });
+        };
+        self.sequencer
+            .advance(until, notes, |sound| self.sounds.amounts(sound), out);
     }
 }
 
@@ -540,9 +553,9 @@ mod tests {
     };
     use crate::param::{
         CHOKE_GROUP, CUTOFF, DECAY, DELAY_FEEDBACK, DELAY_LEVEL, DELAY_TIME, END, Entry, GATE,
-        GRID, LEGATO, LEVEL, LOOP, LOOP_END, METRONOME, METRONOME_LEVEL, MONO, MUTE, ONE_SHOT,
-        OUTPUT_VOLUME, PLAY_MODE, POLY, RESONANCE, REVERB_LEVEL, SPREAD, SUPERSAW, SUSTAIN, SWING,
-        TEMPO, TRIGGER, WAVE,
+        GRID, KEY, LEGATO, LEVEL, LOOP, LOOP_END, METRONOME, METRONOME_LEVEL, MONO, MUTE, ONE_SHOT,
+        OUTPUT_VOLUME, PLAY_MODE, POLY, RANDOM_LENGTH, RANDOM_PITCH, RANDOM_VELOCITY, RESONANCE,
+        REVERB_LEVEL, SCALE, SPREAD, SUPERSAW, SUSTAIN, SWING, TEMPO, TRIGGER, WAVE,
     };
     use crate::project::pool::{SOUND_DEFAULTS, SOUND_VALUES, Sound, SoundNumber};
     use crate::project::track::Effect;
@@ -2714,6 +2727,54 @@ mod tests {
         let out = played(&[(&SWING, 75), (&GRID, 320)], 6_048);
         assert!(is_silent(&out[..6_016]));
         assert!(!is_silent(&out[6_016..]));
+    }
+
+    #[test]
+    fn the_audio_part_plays_a_sounds_random_amounts_in_the_projects_scale() {
+        // Four passes of step 0's note in a bar of 1/4, 24,000 samples each.
+        let played = |values: &[(Target, &Entry, i32)]| {
+            let (messages, reports) = (Queue::new(), Queue::new());
+            let mut rig = Rig::new(&messages, &reports);
+            rig.send(0, 0, new_sound(1));
+            for (number, &(target, entry, value)) in (1..).zip(values) {
+                rig.send(number, 0, set_level(target, entry, value));
+            }
+            rig.send(
+                4,
+                0,
+                MessageKind::Meter {
+                    meter: Meter {
+                        tick: 0,
+                        bar: 0,
+                        bars: 1,
+                        signature: Signature { beats: 1, unit: 4 },
+                    },
+                },
+            );
+            rig.send(5, 0, play(0));
+            rig.version(6, 0, 0, &[step(0)], false);
+            bits(&rig.render(96_000))
+        };
+        let sound = Target::Sound(SoundNumber(1));
+        let plain = played(&[]);
+
+        for amount in [
+            (sound, &RANDOM_VELOCITY, 127),
+            (sound, &RANDOM_PITCH, 12),
+            (sound, &RANDOM_LENGTH, 100),
+        ] {
+            let strayed = played(&[amount]);
+            assert!(strayed != plain, "{}", amount.1.name);
+            assert!(strayed == played(&[amount]), "{}", amount.1.name);
+        }
+        let [chromatic, c_minor, a_minor] = [[0, 0], [0, 2], [9, 2]].map(|[key, scale]| {
+            played(&[
+                (sound, &RANDOM_PITCH, 12),
+                (Target::Project, &KEY, key),
+                (Target::Project, &SCALE, scale),
+            ])
+        });
+        assert!(c_minor != chromatic && a_minor != chromatic && a_minor != c_minor);
     }
 
     #[test]

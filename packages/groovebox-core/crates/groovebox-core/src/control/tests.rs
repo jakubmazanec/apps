@@ -35,6 +35,7 @@ mod pattern;
 mod patterns;
 mod pool;
 mod projects;
+mod random;
 mod record;
 mod region;
 mod repeat;

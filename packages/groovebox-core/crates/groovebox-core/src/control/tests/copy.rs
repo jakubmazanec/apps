@@ -13,6 +13,7 @@ use super::step_view::on_tracks;
 use super::timing::{choose, on_bars, playing_4_bars};
 use super::undo::{in_bar, on, put_each, recording, report, shift_cancel, two_synths};
 use super::*;
+use crate::random::Amounts;
 use crate::sequencer::{Event, Sequencer};
 use crate::store::note::{Key, Note};
 use crate::store::{NoteReader, Tree};
@@ -1178,11 +1179,16 @@ fn a_paste_is_one_action_and_undo_brings_back_what_it_replaced() {
 /// The sixteenths, from 0, of T2's notes that `audio` starts up to `until`.
 fn t2_starts(audio: &mut Sequencer, until: u64, reader: &NoteReader<'_>) -> Vec<u16> {
     let mut starts = Vec::new();
-    audio.advance(until, reader, |event| {
-        if let Event::Start { track: 1, note, .. } = event {
-            starts.push(note.place / 480);
-        }
-    });
+    audio.advance(
+        until,
+        reader,
+        |_| Amounts::NONE,
+        |event| {
+            if let Event::Start { track: 1, note, .. } = event {
+                starts.push(note.place / 480);
+            }
+        },
+    );
     starts
 }
 

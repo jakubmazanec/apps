@@ -109,6 +109,19 @@ impl Keyboard {
     }
 }
 
+/// `pitch` moved by `notes` notes of the scale up or down, counted from it, stopping at the last
+/// scale note within 0 to 127.
+pub fn in_scale(pitch: u8, notes: i32, key: u8, scale: u8) -> u8 {
+    let held = |pitch: &u8| SCALES[usize::from(scale)].contains(&((pitch + 12 - key) % 12));
+    let count = notes.unsigned_abs() as usize;
+    if notes > 0 {
+        (pitch + 1..=127).filter(held).take(count).last()
+    } else {
+        (0..pitch).rev().filter(held).take(count).last()
+    }
+    .unwrap_or(pitch)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +227,27 @@ mod tests {
             [Some(2), Some(11), None, None, None]
         );
         assert_eq!([71, 72].map(|pitch| chromatic.pad(pitch)), [Some(11), None]);
+    }
+
+    #[test]
+    fn a_pitch_moves_by_notes_of_the_scale() {
+        for ((pitch, notes, key, scale), moved) in [
+            // A minor, 61 being outside it.
+            ((57, 1, 9, 2), 59),
+            ((57, 2, 9, 2), 60),
+            ((57, -1, 9, 2), 55),
+            ((61, 1, 9, 2), 62),
+            ((61, -1, 9, 2), 60),
+            ((61, 0, 9, 2), 61),
+            // C Chromatic.
+            ((60, 5, 0, 0), 65),
+            ((127, 3, 0, 0), 127),
+            ((0, -2, 0, 0), 0),
+            // C Major.
+            ((125, 3, 0, 1), 127),
+        ] {
+            assert_eq!(in_scale(pitch, notes, key, scale), moved, "{pitch} {notes}");
+        }
     }
 
     #[test]

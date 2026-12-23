@@ -3,9 +3,10 @@ use crate::extras::{Extras, hit_velocity, plays};
 use crate::input::PADS;
 use crate::keys::Chord;
 use crate::message::NoteId;
-use crate::param::{ARP_MODE, RANGE, REPEAT_LENGTH, TEMPO};
+use crate::param::{ARP_MODE, KEY, RANGE, REPEAT_LENGTH, TEMPO};
 use crate::project::pool::SoundNumber;
 use crate::project::{FOUR_FOUR, Signature};
+use crate::random::{Amounts, draw, strayed};
 use crate::repeat::{ARP_KEYS, REPEATS, RepeatChange, RepeatId, RepeatSettings, arp_step};
 use crate::store::note::{Key, Note};
 use crate::store::tree::Cursor;
@@ -87,8 +88,9 @@ pub struct Sounding {
 /// A note's start or end, or a beat, `first` at a bar's start (S7) and `count_in` in the bar
 /// before the pattern's start (S4), or a note of a repeat's step: `note` at the grid position it
 /// counts for, whose straight tick is `tick`, of the run or, stopped, counted from the repeat's
-/// first step (S8), or a ratcheted note's later hit (S6). A `Start`'s `note` carries its first
-/// hit's velocity, so a Rising or Falling ratchet's differs from the stored note's.
+/// first step (S8), or a ratcheted note's later hit (S6). A `Start`'s `note` is the stored note as
+/// its sound's random amounts changed it (Random S3) and carries its first hit's velocity, which a
+/// Rising or Falling ratchet changes too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Start {
@@ -122,6 +124,8 @@ struct Hits {
     track: u8,
     sound: SoundNumber,
     pitch: u8,
+    /// The stored note's pitch, which erases match (Random S4).
+    stored: u8,
     velocity: u8,
     shape: u8,
     hits: u8,
@@ -137,6 +141,16 @@ impl Hits {
     fn sample(&self, hit: u8) -> u64 {
         self.start + (self.end - self.start) * u64::from(hit) / u64::from(self.hits)
     }
+}
+
+/// A pattern note as it comes due: its place's straight tick, the tick it starts at as heard and
+/// its time through.
+struct Placed {
+    track: u8,
+    straight: u64,
+    tick: u64,
+    times: u32,
+    note: Note,
 }
 
 /// A running repeat: whether it is kept, its velocity and the sample its count runs from: its first
@@ -248,6 +262,9 @@ pub struct Sequencer {
     settings: [RepeatSettings; 4],
     /// The latest tempo given, which times the repeats while stopped (S8).
     tempo: u32,
+    /// The project's KEY and SCALE, which the pattern notes' pitches stray in (Random S3).
+    key: u8,
+    scale: u8,
     /// The latest sample advanced to: an earlier advance leaves it.
     advanced: u64,
 }
@@ -294,6 +311,8 @@ impl Sequencer {
                 length: REPEAT_LENGTH.default as u8,
             }; 4],
             tempo: TEMPO.default as u32,
+            key: KEY.default as u8,
+            scale: crate::param::SCALE.default as u8,
             advanced: 0,
         }
     }
@@ -556,6 +575,16 @@ impl Sequencer {
         }
     }
 
+    /// The project's KEY is `key` for the notes that start from now on.
+    pub fn set_key(&mut self, key: u8) {
+        self.key = key;
+    }
+
+    /// The project's SCALE is `scale` for the notes that start from now on.
+    pub fn set_scale(&mut self, scale: u8) {
+        self.scale = scale;
+    }
+
     /// Ends every repeat with `all`, else every kept one (S15).
     pub fn end_repeats(&mut self, all: bool) {
         for repeat in &mut self.repeats {
@@ -726,7 +755,8 @@ impl Sequencer {
     /// waiting meters (S4), and a waiting run maps the ticks from its own on; a note's end goes
     /// by the run of its start, so a note sounding when a run takes over keeps its end. A note
     /// starts at its tick as its track's swing hears it and ends at its straight end as heard, a
-    /// tick after its start at the least (S4). Then nothing at `until` or before is due again, and
+    /// tick after its start at the least (S4), and its velocity, pitch and length stray within its
+    /// sound's `amounts` first (Random S3). Then nothing at `until` or before is due again, and
     /// an `until` earlier than the one before leaves due what was. Each start takes the next number
     /// with the top bit set (S24); a full table first ends the note that ends soonest. A muted
     /// track's notes only pass (`mute`), and so do those of a running erase and those of an ended
@@ -737,7 +767,13 @@ impl Sequencer {
     /// at the samples split from its start to its end as heard when it started, each a start of its
     /// own on its track before the track's pattern note; one that would only pass drops the note's
     /// later hits (S6, S8).
-    pub fn advance(&mut self, until: u64, notes: &NoteReader<'_>, mut out: impl FnMut(Event)) {
+    pub fn advance(
+        &mut self,
+        until: u64,
+        notes: &NoteReader<'_>,
+        amounts: impl Fn(SoundNumber) -> Amounts,
+        mut out: impl FnMut(Event),
+    ) {
         let run = self.run;
         loop {
             let end = self.soonest();
@@ -749,8 +785,7 @@ impl Sequencer {
                         let tick = self
                             .swung_tick(straight, self.tracks[t].swing)
                             .max(self.due);
-                        let timing = self.run_at(run, tick);
-                        Some((timing.sample(tick), t, tick, straight, note, timing))
+                        Some((self.sample(run, tick), t, tick, straight, note, run))
                     })
                     .min_by_key(|&(sample, t, ..)| (sample, t))
             });
@@ -823,7 +858,7 @@ impl Sequencer {
                             .is_none_or(|(start, start_t, ..)| (sample, t) <= (start, start_t)) =>
                 {
                     self.hits[slot] = None;
-                    if !self.silent(t, hits.sound, hits.pitch, sample) {
+                    if !self.silent(t, hits.sound, hits.stored, sample) {
                         let id = self.start_note(
                             hits.sample(hits.next + 1),
                             hits.track,
@@ -842,64 +877,21 @@ impl Sequencer {
                         self.hits[slot] = (hits.next < hits.hits).then_some(hits);
                     }
                 }
-                (_, Some((sample, t, tick, straight, note, timing)), _)
+                (_, Some((sample, t, tick, straight, note, run)), _)
                     if sample <= until && before_step(sample) =>
                 {
-                    let times = self.times + self.tracks[t].pass as u32;
-                    if !self.silent(t, note.sound, note.pitch, sample)
-                        && plays(
-                            note.extras.condition,
-                            times,
-                            seed(
-                                seed(times ^ ((u32::from(note.bar) << 15) + u32::from(note.place)))
-                                    ^ note.sound.0.wrapping_mul(128)
-                                    ^ u32::from(note.pitch)
-                                    ^ (t as u32) << 29,
-                            ) % 100,
-                        )
-                    {
-                        let hits = Hits {
+                    self.sound(
+                        run,
+                        Placed {
                             track: t as u8,
-                            sound: note.sound,
-                            pitch: note.pitch,
-                            velocity: note.velocity,
-                            shape: note.extras.shape,
-                            hits: note.extras.hits,
-                            next: 1,
-                            start: sample,
-                            end: timing
-                                .sample(
-                                    self.swung_tick(
-                                        straight + u64::from(note.length),
-                                        self.tracks[t].swing,
-                                    )
-                                    .max(tick + 1),
-                                )
-                                .max(sample + u64::from(note.extras.hits)),
-                        };
-                        let id = self.start_note(
-                            hits.sample(1),
-                            t as u8,
-                            note.sound,
-                            note.pitch,
-                            &mut out,
-                        );
-                        out(Event::Start {
-                            id,
-                            track: t as u8,
-                            note: Note {
-                                velocity: hit_velocity(note.velocity, hits.hits, hits.shape, 0),
-                                ..note
-                            },
-                        });
-                        // shortcut: a ratcheted note that starts while `SOUNDING` others wait
-                        // plays its first hit only, give the table more entries if that is heard
-                        if hits.hits > 1
-                            && let Some(free) = self.hits.iter_mut().find(|slot| slot.is_none())
-                        {
-                            *free = Some(hits);
-                        }
-                    }
+                            straight,
+                            tick,
+                            times: self.times + self.tracks[t].pass as u32,
+                            note,
+                        },
+                        &amounts,
+                        &mut out,
+                    );
                     self.tracks[t].after = straight + 1;
                     notes.advance(&mut self.tracks[t].cursor);
                     self.find_next(t, notes);
@@ -1247,8 +1239,79 @@ impl Sequencer {
         };
     }
 
-    /// Whether a note of `sound` at `pitch` due on track `t` at `sample` only passes: the track is
-    /// muted, or an erase of it runs or ended after `sample` (S12).
+    /// Plays `placed` as its sound's `amounts` change it (Random S3), its hits after the first
+    /// waiting in the table, unless the stored note only passes (`silent`) or its condition does
+    /// not play.
+    fn sound(
+        &mut self,
+        run: Run,
+        placed: Placed,
+        amounts: &impl Fn(SoundNumber) -> Amounts,
+        out: &mut impl FnMut(Event),
+    ) {
+        let Placed {
+            track,
+            straight,
+            tick,
+            times,
+            note: stored,
+        } = placed;
+        let timing = self.run_at(run, tick);
+        let sample = timing.sample(tick);
+        let own = draw(times, track, stored, stored.pitch);
+        if self.silent(usize::from(track), stored.sound, stored.pitch, sample)
+            || !plays(stored.extras.condition, times, own % 100)
+        {
+            return;
+        }
+        let note = strayed(
+            stored,
+            amounts(stored.sound),
+            own,
+            draw(times, track, stored, 0),
+            self.key,
+            self.scale,
+        );
+        let hits = Hits {
+            track,
+            sound: note.sound,
+            pitch: note.pitch,
+            stored: stored.pitch,
+            velocity: note.velocity,
+            shape: note.extras.shape,
+            hits: note.extras.hits,
+            next: 1,
+            start: sample,
+            end: timing
+                .sample(
+                    self.swung_tick(
+                        straight + u64::from(note.length),
+                        self.tracks[usize::from(track)].swing,
+                    )
+                    .max(tick + 1),
+                )
+                .max(sample + u64::from(note.extras.hits)),
+        };
+        let id = self.start_note(hits.sample(1), track, note.sound, note.pitch, out);
+        out(Event::Start {
+            id,
+            track,
+            note: Note {
+                velocity: hit_velocity(note.velocity, hits.hits, hits.shape, 0),
+                ..note
+            },
+        });
+        // shortcut: a ratcheted note that starts while `SOUNDING` others wait plays its first hit
+        // only, give the table more entries if that is heard
+        if hits.hits > 1
+            && let Some(free) = self.hits.iter_mut().find(|slot| slot.is_none())
+        {
+            *free = Some(hits);
+        }
+    }
+
+    /// Whether a note of `sound` stored at `pitch` due on track `t` at `sample` only passes: the
+    /// track is muted, or an erase of it runs or ended after `sample` (S12).
     fn silent(&self, t: usize, sound: SoundNumber, pitch: u8, sample: u64) -> bool {
         self.muted[t]
             || self.erases.iter().flatten().any(|erase| {
@@ -1415,6 +1478,7 @@ impl Default for Sequencer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::in_scale;
     use crate::store::{NoteRam, Store};
     use std::vec::Vec;
 
@@ -1451,6 +1515,8 @@ mod tests {
         store: Store<'a>,
         notes: NoteReader<'a>,
         sequencer: Sequencer,
+        /// Every sound's.
+        amounts: Amounts,
     }
 
     impl<'a> Rig<'a> {
@@ -1475,6 +1541,7 @@ mod tests {
                 store,
                 notes,
                 sequencer: Sequencer::new(),
+                amounts: Amounts::NONE,
             };
             rig.sequencer.meter(meter, &rig.notes);
             rig.switch(0, track);
@@ -1522,8 +1589,12 @@ mod tests {
 
         fn events(&mut self, until: u64) -> Vec<Event> {
             let mut events = Vec::new();
-            self.sequencer
-                .advance(until, &self.notes, |event| events.push(event));
+            self.sequencer.advance(
+                until,
+                &self.notes,
+                |_| self.amounts,
+                |event| events.push(event),
+            );
             events
         }
 
@@ -4403,5 +4474,167 @@ mod tests {
         assert_eq!(rig.starts(96_000), [(0, 1, 60, 0)]);
         assert_eq!(rig.starts(287_999), []);
         assert_eq!(rig.starts(288_000), [(0, 1, 60, 0)]);
+    }
+
+    #[test]
+    fn velocity_strays_both_ways_and_the_same_every_replay() {
+        let played = || -> Vec<u8> {
+            let ram = NoteRam::boxed();
+            let mut rig = Rig::new(
+                &ram,
+                [Note {
+                    velocity: 64,
+                    ..step(0)
+                }],
+            );
+            rig.amounts.velocity = 20;
+            rig.hits(200 * 96_000 - 1, 96_000)
+                .into_iter()
+                .map(|(_, velocity)| velocity)
+                .collect()
+        };
+        let velocities = played();
+
+        assert_eq!(velocities.len(), 200);
+        assert!(
+            velocities
+                .iter()
+                .all(|velocity| (44..=84).contains(velocity))
+        );
+        assert!(velocities.iter().any(|&velocity| velocity < 64));
+        assert!(velocities.iter().any(|&velocity| velocity > 64));
+        assert_eq!(played(), velocities);
+    }
+
+    #[test]
+    fn a_chord_keeps_its_shape_and_its_notes_differ_in_velocity() {
+        // The pitches and the velocities of each of 20 passes in C at SCALE `scale`.
+        let played = |scale| -> Vec<(Vec<u8>, Vec<u8>)> {
+            let ram = NoteRam::boxed();
+            let mut rig = Rig::new(&ram, [60, 64, 67].map(|pitch| Note { pitch, ..step(4) }));
+            rig.sequencer.set_scale(scale);
+            rig.amounts = Amounts {
+                velocity: 20,
+                pitch: 12,
+                ..Amounts::NONE
+            };
+            (1..=20)
+                .map(|pass| {
+                    rig.events(pass * 96_000 - 1)
+                        .into_iter()
+                        .filter_map(|event| match event {
+                            Event::Start { note, .. } => Some((note.pitch, note.velocity)),
+                            Event::Hit { .. }
+                            | Event::End(_)
+                            | Event::Beat { .. }
+                            | Event::Repeated { .. } => None,
+                        })
+                        .unzip()
+                })
+                .collect()
+        };
+
+        let chromatic = played(0);
+        assert!(
+            chromatic
+                .iter()
+                .all(|(pitches, _)| *pitches == [0, 4, 7].map(|above| pitches[0] + above))
+        );
+        assert!(
+            chromatic
+                .iter()
+                .any(|(pitches, _)| pitches != &chromatic[0].0)
+        );
+        assert!(
+            chromatic.iter().any(|(_, velocities)| velocities
+                .iter()
+                .any(|velocity| *velocity != velocities[0]))
+        );
+        for (pitches, _) in played(1) {
+            assert!(
+                (-12..=12)
+                    .any(|notes| pitches == [60, 64, 67].map(|pitch| in_scale(pitch, notes, 0, 1))),
+                "{pitches:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_ratchets_hits_share_one_change() {
+        let ram = NoteRam::boxed();
+        let mut rig = Rig::new(&ram, [ratchet(1_920, 480, 4, 0)]);
+        rig.amounts = Amounts {
+            velocity: 20,
+            pitch: 12,
+            length: 50,
+            ..Amounts::NONE
+        };
+
+        let gaps: Vec<u64> = (1..=20)
+            .map(|pass| {
+                let events = rig.events(pass * 96_000 - 1);
+                let velocities: Vec<u8> = events
+                    .iter()
+                    .filter_map(|event| match event {
+                        Event::Start { note, .. } => Some(note.velocity),
+                        Event::Hit { velocity, .. } => Some(*velocity),
+                        Event::End(_) | Event::Beat { .. } | Event::Repeated { .. } => None,
+                    })
+                    .collect();
+                assert_eq!(velocities, [velocities[0]; 4]);
+                let ends: Vec<Sounding> = events
+                    .into_iter()
+                    .filter_map(|event| match event {
+                        Event::End(sounding) => Some(sounding),
+                        Event::Start { .. }
+                        | Event::Hit { .. }
+                        | Event::Beat { .. }
+                        | Event::Repeated { .. } => None,
+                    })
+                    .collect();
+                assert_eq!(ends.len(), 4);
+                assert!(ends.iter().all(|end| end.pitch == ends[0].pitch));
+                let gap = ends[1].end - ends[0].end;
+                assert!(
+                    ends.windows(2)
+                        .all(|ends| (ends[1].end - ends[0].end).abs_diff(gap) <= 1),
+                    "{ends:?}"
+                );
+                gap
+            })
+            .collect();
+
+        assert!(gaps.iter().any(|gap| gap.abs_diff(gaps[0]) > 1), "{gaps:?}");
+    }
+
+    #[test]
+    fn an_erase_names_a_note_by_its_stored_pitch() {
+        let straying = |ram, note| {
+            let mut rig = Rig::new(ram, [note]);
+            rig.amounts.pitch = 12;
+            rig
+        };
+        let erase = |rig: &mut Rig<'_>, pitch| {
+            rig.sequencer
+                .erase(0, SoundNumber(1), Some(Chord::note(pitch)));
+        };
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, step(4));
+        erase(&mut rig, 64);
+        let played = rig.played(20);
+        assert!(played.iter().all(|pass| pass.len() == 1), "{played:?}");
+        assert!(played.contains(&std::vec![64]), "{played:?}");
+
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, step(4));
+        erase(&mut rig, 60);
+        assert!(rig.played(20).iter().all(Vec::is_empty));
+
+        // Between the first hit and the second.
+        let ram = NoteRam::boxed();
+        let mut rig = straying(&ram, ratchet(1_920, 480, 4, 0));
+        assert_ne!(rig.starts(24_100), [(0, 1, 60, 1_920)]);
+        erase(&mut rig, 60);
+        assert_eq!(rig.heard(95_999), [Heard::End(25_500)]);
     }
 }

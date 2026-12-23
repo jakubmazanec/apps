@@ -13,7 +13,7 @@ use crate::message::{
     MAX_MESSAGES_PER_EVENT, MESSAGE_QUEUE, Message, MessageKind, NoteEngine, Target, VERSION_QUEUE,
     Version,
 };
-use crate::param::{ENTRIES, Entry, MASTER_LEVEL, Scope, TEMPO};
+use crate::param::{ENTRIES, Entry, KEY, MASTER_LEVEL, SCALE, Scope, TEMPO};
 use crate::project::file::{read_project, read_settings};
 use crate::project::pool::{Engine, SOUND_DEFAULTS, SOUND_VALUES, Sample};
 use crate::project::track::Track;
@@ -630,7 +630,8 @@ impl Control {
     /// once the project is sent. The audio part holds a new project's values (S18), so each
     /// sound, track value and slot value goes only where it differs from them. After a switch it
     /// holds the project left's instead (`resend`, S11): every track value, slot effect, the master
-    /// level, the tempo and the meter go, and `resend` clears once the project is sent.
+    /// level, the tempo, the key, the scale and the meter go, and `resend` clears once the project
+    /// is sent.
     pub(super) fn send_part(
         &mut self,
         part: Part,
@@ -711,7 +712,7 @@ impl Control {
             }
             Part::Mix => {
                 self.send_unlike(
-                    [&MASTER_LEVEL, &TEMPO],
+                    [&MASTER_LEVEL, &TEMPO, &KEY, &SCALE],
                     Target::Project,
                     |entry| entry.default,
                     self.resend,
@@ -719,6 +720,8 @@ impl Control {
                     messages,
                 );
                 self.player.set_tempo(self.project.tempo);
+                self.player.set_key(self.project.key);
+                self.player.set_scale(self.project.scale);
                 Some(Part::Pattern)
             }
             Part::Pattern => {

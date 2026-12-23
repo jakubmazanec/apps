@@ -1278,6 +1278,8 @@ fn an_opened_project_is_sent_to_the_audio_part() {
     project.tracks[2].set(MUTE.id, 1);
     project.tempo = 9_800;
     project.master = 40_000;
+    project.key = 9;
+    project.scale = 2;
     // Quantize is not the audio part's.
     project.quantize = false;
     project.patterns[0].bars = 2;
@@ -1326,6 +1328,8 @@ fn an_opened_project_is_sent_to_the_audio_part() {
         set(Target::Track(2), MUTE.id, 1),
         set(Target::Project, MASTER_LEVEL.id, 40_000),
         set(Target::Project, TEMPO.id, 9_800),
+        set(Target::Project, KEY.id, 9),
+        set(Target::Project, SCALE.id, 2),
         MessageKind::Meter {
             meter: Meter {
                 tick: 0,
