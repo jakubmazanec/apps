@@ -2,6 +2,7 @@
 
 use super::Control;
 use super::notes::{self, Plays, Source, Take};
+use crate::audio::CHUNK;
 use crate::extras::Extras;
 use crate::message::{MESSAGE_QUEUE, Message, VERSION_QUEUE, Version};
 use crate::palette::RECORD;
@@ -376,7 +377,8 @@ impl Control {
     /// `tree`, the tree of track `track` and pattern `pattern` or one made from it, with `note`
     /// put in: it holds the tree it makes before it lets go of `tree`, unless that is the track's,
     /// replaces a note of the same sound, pitch and start (counting each only when it replaced
-    /// none) and raises `moment` past `due`, the sample of the note's start in its pass (S12).
+    /// none) and raises `moment` a chunk past `due`, the sample of the note's start in its pass
+    /// (S12), as the audio part takes a version before it plays the notes since the last chunk.
     fn insert(
         &mut self,
         tree: Tree,
@@ -392,7 +394,7 @@ impl Control {
             store.release(tree, None);
         }
         self.counted(pattern, track, note.sound, i32::from(replaced.is_none()));
-        self.moment = self.moment.max(due + 1);
+        self.moment = self.moment.max(due + CHUNK as u64);
         made
     }
 

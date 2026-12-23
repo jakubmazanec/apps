@@ -5,9 +5,11 @@
 use super::pattern::{count, entered, fill_until, notes_in, put, ready, versions};
 use super::timing::{choose, on_bars};
 use super::*;
+use crate::audio::CHUNK;
 use crate::extras::Extras;
 use crate::param::CHORD;
-use crate::sequencer::Run;
+use crate::random::Amounts;
+use crate::sequencer::{Event, Run, Sequencer};
 use crate::store::note::Note;
 use crate::store::{Tree, curve};
 use view::StepCursor;
@@ -625,7 +627,34 @@ fn a_note_snapped_forward_is_not_played_again_in_its_pass() {
     hit_and_release(&mut rig, 3_100, 3_200);
 
     assert_eq!(on_t4(&rig), [played(480, 8, synth)]);
-    assert_eq!(moments(&mut rig), [(3, 6_001)]);
+    let [version] = versions(&mut rig)[..] else {
+        panic!("one version of T4");
+    };
+    let run = rig.control.player.run().unwrap();
+    // SAFETY: the reader lives while no step runs.
+    #[allow(unsafe_code)]
+    let reader = unsafe { rig.notes.reader() };
+    let mut audio = Sequencer::new();
+    audio.play(run, false, 1, &reader);
+    let mut starts = Vec::new();
+    // As the audio part does, each chunk takes the version at its start and then plays up to it.
+    for position in (0..192_000).step_by(CHUNK) {
+        if (version.moment..version.moment + CHUNK as u64).contains(&position) {
+            audio.switch(version.track, version.tree, &reader);
+        }
+        audio.advance(
+            position,
+            &reader,
+            |_| Amounts::NONE,
+            |event| {
+                if matches!(event, Event::Start { .. }) {
+                    starts.push(position);
+                }
+            },
+        );
+    }
+    // Only in the next pass, at 102,000.
+    assert_eq!(starts, [102_016]);
 }
 
 /// `recording` in one bar with T4 at SWING 75, so its second sixteenths are heard at 720 and
@@ -672,7 +701,7 @@ fn a_note_snapped_forward_to_a_swung_place_is_not_played_again() {
     hit_and_release(&mut rig, 7_500, 7_600);
 
     assert_eq!(on_t4(&rig), [played(480, 6, synth)]);
-    assert_eq!(moments(&mut rig), [(3, 9_001)]);
+    assert_eq!(moments(&mut rig), [(3, 9_032)]);
 }
 
 #[test]

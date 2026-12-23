@@ -1066,7 +1066,7 @@ fn an_early_first_step_is_recorded_for_after_its_grid_position() {
 
     assert_eq!(on_t1(&rig), [stepped(480, sound)]);
     // The pattern would play the note at 6,000, though the step sounded already.
-    assert_eq!(moments(&mut rig), [(0, 6_001)]);
+    assert_eq!(moments(&mut rig), [(0, 6_032)]);
 }
 
 #[test]
