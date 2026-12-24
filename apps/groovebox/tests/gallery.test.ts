@@ -46,6 +46,7 @@ describe('the gallery', () => {
           'pattern-list/',
           'picker-while-playing/',
           'projects/',
+          'random/',
           'ratchet/',
           'record/',
           'record-loose/',
